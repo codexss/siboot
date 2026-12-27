@@ -42,7 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 
 from . import app as app_mod
-from . import ashell, catalog, devicekind, state
+from . import ashell, catalog, devicekind, owncert, state
 from . import log as log_mod
 from .apple import anisette
 from .device import wireguard
@@ -54,10 +54,11 @@ CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline
        "frame-ancestors 'none'")
 # SideInstaller's art.
 ART = ("SibootLogo", "AppLogo", "SideStoreLogo", "LiveContainerLogo", "MadeiraLogo", "AltStoreLogo", "AppsLogo",
-       "CertsLogo", "EntitlementsLogo", "JITLogo", "PairingLogo", "SourcesLogo", "DownloadsLogo")
+       "CertsLogo", "EntitlementsLogo", "JITLogo", "PairingLogo", "SourcesLogo", "DownloadsLogo", "LocationLogo")
 HEAD_WAIT = 15      # a request's head must come this soon (browsers open connections ahead of need)
 BODY_WAIT = 60      # an upload that sends nothing for this long has stopped
 PIECE = 4 << 20
+ACTION_MOST = 6 << 20       # an action's request, with the files of a certificate in base64 at most
 # Links the page may hand to iOS (`open_url`): the apps siboot installs and
 # hands over to, Settings' Shortcuts and web pages (About's credits, the
 # App Store).
@@ -296,7 +297,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/use":
             self._body(1 << 10)
             return self._json({})
-        body = self._body(1 << 20)
+        body = self._body(ACTION_MOST)
         if body is None:
             return
         if route == "/api/action" and (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() == \
@@ -462,9 +463,20 @@ def _decoded(data):
         raise app_mod.Failure("文件没有完整收到。")
 
 
+def _files(r):
+    """Small files the page read whole: [(name, bytes)]."""
+    v = r.get("files")
+    return [(_s(f, "name"), _decoded(_s(f, "data"))) for f in v if isinstance(f, dict)] if isinstance(v, list) else []
+
+
 def _index(r, k):
     v = r.get(k)
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def app_key(r):
+    """The app a page of Customize is for: "custom", or one of SideInstaller's builds."""
+    return catalog.from_key(_s(r, "app")) or catalog.CUSTOM
 
 
 def reply(started_or_error):
@@ -521,6 +533,19 @@ def action(app, r, web):
         if a == "custom_link":
             url = _s(r, "url").strip()
             return task("install", "正在下载 IPA", lambda x: x.custom_from_link(url))
+        if a == "customize":
+            return dict(app.customizer.open(app_key(r)), ok=True)
+        if a == "customize_get":
+            key = app_key(r)
+            return task("customize", "正在下载 %s" % catalog.SHORT[key], lambda x: x.customizer.fetch(key))
+        if a == "customize_set":
+            return dict(app.customizer.set(app_key(r), _dict(r, "choices")), ok=True)
+        if a == "customize_icon":
+            return dict(app.customizer.set_icon(app_key(r), _dict(r, "pictures")), ok=True)
+        if a == "customize_entitlements":
+            return dict(app.customizer.set_entitlements(app_key(r), _s(r, "name"), _s(r, "data")), ok=True)
+        if a == "customize_reset":
+            return dict(app.customizer.reset(app_key(r)), ok=True)
         if a == "apps":
             return task("apps", "正在读取 " + devicekind.word(), lambda x: x.load_apps())
         if a == "refresh":
@@ -529,6 +554,16 @@ def action(app, r, web):
         if a == "delete_app":
             bid = _s(r, "bundle_id")
             return task("apps", "正在删除", lambda x: x.delete_app(bid))
+        if a == "signing_import":
+            return dict(app.import_signing(_files(r), _s(r, "password")), ok=True)
+        if a == "signing_choose":
+            owncert.choose(_s(r, "id"))
+            app.signing_changed()
+            return ok
+        if a == "signing_remove":
+            owncert.remove(_s(r, "id"))
+            app.signing_changed()
+            return ok
         if a == "certs":
             return task("certs", "正在读取证书", lambda x: x.load_certs())
         if a == "revoke":
@@ -604,8 +639,13 @@ def action(app, r, web):
         if a == "source_get":
             key, url = _s(r, "key"), _s(r, "url")
             return task("install", "正在从软件源下载", lambda x: x.source_download(key, url))
+        if a == "account_add":
+            return task("account", "正在登录", lambda x: x.add_account())
+        if a == "account_use":
+            app.use_account(_s(r, "email"))
+            return ok
         if a == "sign_out":
-            app.sign_out()
+            app.sign_out(_s(r, "email"))
             return ok
         if a == "forget_team":
             app.forget_team()

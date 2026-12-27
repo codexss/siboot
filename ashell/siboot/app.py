@@ -13,9 +13,9 @@ import threading
 import time
 import traceback
 
-from . import (VERSION, ashell, awake, catalog, devicekind, handoff, held, http, install, lcapps, loopback,
-               mobiledata, devportal, location, report, sources, state)
-from .apple import anisette, gsa, portal as portal_mod
+from . import (VERSION, ashell, awake, catalog, customize, devicekind, handoff, held, http, install, lcapps, loopback,
+               mobiledata, devportal, location, owncert, report, sources, state)
+from .apple import accounts, anisette, gsa, portal as portal_mod
 from .device import dvt, jit, services, session as session_mod, tcp, tls_psk, xpc
 from .log import line as log
 from .pairing import flow, imported, netinfo
@@ -76,6 +76,13 @@ def too_many_apps_guide():
         + devicekind.word() + "储存空间」里删。",
         "然后再点一次「安装」。"]}
 
+
+# The imported certificate that installs sign with can't (owncert.py).
+SIGNING_GUIDE = {"title": "你的证书签不了这个", "action": ["打开「工具 › 证书」", "#tools/certs"], "steps": [
+    "在「工具 › 证书」的「自己的证书」里导入另一张证书和描述文件，或者改选 Apple ID。",
+    "然后再点一次「安装」。"]}
+SIDESTORE_NEEDS_GROUP = ("SideStore 不能用你的证书签名：它的描述文件里没有 SideStore 的应用组，"
+                         "没有应用组 SideStore 启动不了。")
 
 # An IPA picked in Files or got from a link, until it's known to be an app (App.set_custom).
 CUSTOM_PART = "Custom.part"
@@ -196,7 +203,7 @@ def words(e):
     logged with where it happened."""
     known = (Failure, NotPairedYet, gsa.LoginError, portal_mod.PortalError, install.InstallError,
              catalog.CatalogError, session_mod.OpenError, bundle.BundleError, p12.P12Error, jit.JitError,
-             services.ServiceError, location.LocationError, dvt.DvtError, tcp.TcpError, xpc.XpcError, tls_psk.TlsError, RuntimeError, ValueError, OSError,
+             services.ServiceError, owncert.CertificateError, location.LocationError, dvt.DvtError, tcp.TcpError, xpc.XpcError, tls_psk.TlsError, RuntimeError, ValueError, OSError,
              TimeoutError)
     if isinstance(e, known):
         return str(e) or type(e).__name__
@@ -225,7 +232,7 @@ def display_name(d):
 def steps_for(build):
     name = catalog.SHORT[build]
     titles = {"network": "连接 VPN", "pair": "获取配对文件", "connect": "打开设备连接",
-              "signin": "登录 Apple ID", "download": "使用你导入的 IPA" if build == catalog.CUSTOM
+              "signin": "使用你的证书" if owncert.chosen() else "登录 Apple ID", "download": "使用你导入的 IPA" if build == catalog.CUSTOM
               else "下载 %s" % name, "sign": "为应用签名",
               "install": "安装它" if build == catalog.CUSTOM else "安装 %s" % name, "finish": "完成设置"}
     return [{"key": k, "title": titles[k], "state": PENDING} for k in STEPS]
@@ -257,9 +264,9 @@ def day(unix):
     return time.strftime("%Y-%m-%d", time.gmtime(unix))
 
 
-def saved_team():
-    """The team saved for the signed-in Apple ID: (id, name, free or None)."""
-    lines = [l.strip() for l in state.read_text("team").splitlines()]
+def saved_team(home=""):
+    """The team saved for the Apple ID in `home`: (id, name, free or None)."""
+    lines = [l.strip() for l in state.read_text(os.path.join(home, "team")).splitlines()]
     if not lines or not lines[0]:
         return None
     kind = lines[2] if len(lines) > 2 else ""
@@ -324,10 +331,11 @@ class App:
         self.mobile = mobiledata.Mode(self, Cancelled)
         self.location = location.Location(self)
         self.developer = devportal.Developer(self)
+        self.customizer = customize.Editor(self)
         self.i = {
             "device": unpaired_device(),
             "mobile": {"on": False, "connecting": False, "note": False},
-            "account": {"email": "", "team": "", "team_name": "", "free": None},
+            "account": {"email": "", "team": "", "team_name": "", "free": None}, "accounts": [],
             "choice": None, "custom": None, "run": self._run(catalog.SIDEINSTALLER), "task": None,
             "question": None, "next_id": 0, "pairing": None, "versions": None, "madeira_stable": None,
             "apps": None, "certs": None, "targets": None, "app_ids": None, "jit_apps": None, "jit_txm": False,
@@ -340,12 +348,7 @@ class App:
             self.i["device"].update(paired=True, udid=record.peer.udid, name=record.peer.name,
                                     model=record.peer.model, kind=kind, imported=record.imported or "",
                                     records=record_kinds(record))
-        account = gsa.Account.load()
-        if account is not None:
-            self.i["account"]["email"] = account.email
-        team = saved_team()
-        if team:
-            self.i["account"].update(team=team[0], team_name=team[1], free=team[2])
+        self._show_accounts()
         try:
             os.remove(install.signed_path())
         except OSError:
@@ -417,9 +420,10 @@ class App:
             apps, apps_at = self.listing()
             return {
                 "version": VERSION, "app_name": ashell.app_name(), "boot": boot_id(), "device": dict(i["device"]),
-                "account": dict(i["account"]),
+                "account": dict(i["account"]), "accounts": i["accounts"],
                 "choice": dict(choice, version=choice["version"].json() if choice["version"] else None),
-                "builds": builds, "custom": i["custom"], "run": i["run"], "task": i["task"],
+                "builds": builds, "custom": i["custom"], "customized": self.customizer.changed(),
+                "run": i["run"], "task": i["task"],
                 "question": i["question"], "pairing": i["pairing"], "versions": versions, "apps": i["apps"],
                 "certs": i["certs"], "targets": i["targets"], "app_ids": i["app_ids"], "jit_apps": i["jit_apps"],
                 "jit_txm": i["jit_txm"], "lc_apps": i["lc_apps"], "update_available": i["update_available"],
@@ -428,6 +432,7 @@ class App:
                 "sources": i["sources"], "suggested": sources.suggested(i["sources"]), "catalog": apps,
                 "catalog_at": apps_at, "refreshing": i["refreshing"], "updates": sources_updates(apps, entries),
                 "installed": [e.json() for e in entries], "downloads": downloads,
+                "signing": owncert.listed(i["device"]["udid"]),
                 "anisette": anisette.chosen() or "", "anisette_servers": anisette.SERVERS,
                 "anisette_fields": {k: [h, anisette.OWN.get(k, "")] for k, h in anisette.CLIENT_FIELDS.items()},
                 "mobile": dict(i["mobile"]), "loopback": loopback.info(), "direct": direct,
@@ -1195,6 +1200,11 @@ class App:
             "画中画会在你停留在「设置」时保持 siboot V 运行，并显示配对码。"]) is True
         if not go:
             raise Cancelled("配对已取消。")
+        # The tap on 开始配对, a-Shell still in front: ask iOS for Local
+        # Network access now, not only at startup (which a pairing already
+        # on file skips). Refused before, iOS asks no more and the announcer
+        # below says where to allow it (flow.LOCAL_NETWORK).
+        flow.ask_local_network()
 
         def on_event(kind, value):
             # Called from the announcer's threads: shown, never raised from.
@@ -1237,45 +1247,97 @@ class App:
 
     # ------------------------------------------------------------ Apple
 
-    def apple(self):
-        """The signed-in Apple ID: kept while its token lasts, the saved one
-        renewed without a password, else a sign-in popup."""
+    def _show_accounts(self):
+        """The saved Apple IDs as the page shows them, `account` the one in
+        use. With the lock."""
+        used, listed = accounts.in_use(), []
+        for a in accounts.saved():
+            team = saved_team(a.home) or ("", "", None)
+            listed.append({"email": a.email, "team": team[0], "team_name": team[1], "free": team[2]})
+        self.i["accounts"] = listed
+        self.i["account"] = next((dict(a) for a in listed if used and a["email"] == used.email),
+                                 {"email": "", "team": "", "team_name": "", "free": None})
+
+    def _apple_changed(self):
+        """What's listed from Apple isn't so any more (another Apple ID or
+        team has others): read again as its page opens. With the lock."""
+        self.i["certs"] = self.i["app_ids"] = self.i["portal"] = None
+
+    def apple(self, account=None):
+        """The signed-in Apple ID: the one in use, or `account` (a refresh's).
+        Kept while its token lasts, the saved one renewed without a password,
+        else a sign-in popup."""
         self.mobile.require_internet("apple")
         with self.apple_lock:
-            if self.apple_pair and self.apple_pair[1].token_fresh():
+            saved = account or accounts.in_use()
+            if self.apple_pair and self.apple_pair[1].token_fresh() and (
+                    saved is None or self.apple_pair[1].home == saved.home):
                 return self.apple_pair
-            saved = gsa.Account.load()
             if saved is not None:
                 self.status("正在用保存的登录状态登录")
                 try:
-                    return self._signed_in(gsa.resume(self._save_account))
+                    return self._signed_in(gsa.resume(self._save_account, saved.home))
                 except (gsa.Offline, gsa.Unreachable, Cancelled):
                     raise           # a password wouldn't get there either
                 except Exception as e:
                     log("Apple：保存的登录状态失效（%s）；正在请求输入密码" % e)
-            answer = self.ask("signin", "用你的 Apple ID 登录", "你的密码只会发送给 Apple，绝不会被保存。",
-                              email=saved.email if saved else "")
-            if not isinstance(answer, dict):
-                raise Cancelled("登录已取消。")
+            return self._sign_in(saved.email if saved else "", account is not None)
+
+    def _sign_in(self, email, only=False):
+        """Asks for a password and signs in: as `email` alone with `only`,
+        else as whichever Apple ID is typed, which is the one in use from
+        then on. With `apple_lock`."""
+        answer = self.ask("signin", "重新登录" if only else "用你的 Apple ID 登录",
+                          "你的密码只会发送给 Apple，绝不会被保存。", email=email, only=only)
+        if not isinstance(answer, dict):
+            raise Cancelled("登录已取消。")
+        if not only:
             email = str(answer.get("email") or "").strip().lower()
-            password = str(answer.get("password") or "")
-            if not email or not password:
-                raise Cancelled("登录已取消。")
+        password = str(answer.get("password") or "")
+        if not email or not password:
+            raise Cancelled("登录已取消。")
+        gs, account = self.login(email, password, accounts.home_for(email))
+        try:
+            self._save_account(account)
+            if not only:
+                accounts.use(email)
+        except OSError as e:
+            raise Failure("已登录，但登录状态没能保存：%s" % e)
+        return self._signed_in((gs, account))
 
-            def ask_code(prompt):
-                v = self.ask("code", "验证码", prompt.message,
-                             ["%s\t%s" % (value, label) for value, label in prompt.options])
-                return v if isinstance(v, str) else None
+    def login(self, email, password, home):
+        """(GrandSlam, Account): signs in with Apple, from the folder `home`,
+        asking for a verification code when Apple does. Nothing of it is
+        saved here."""
+        def ask_code(prompt):
+            v = self.ask("code", "验证码", prompt.message,
+                         ["%s\t%s" % (value, label) for value, label in prompt.options])
+            return v if isinstance(v, str) else None
 
-            try:
-                gs, account = gsa.login(email, password, ask_code, self.status, sources.client())
-            except gsa.Cancelled:
-                raise Cancelled("登录已取消。")
-            try:
-                self._save_account(account)
-            except OSError as e:
-                raise Failure("已登录，但登录状态没能保存：%s" % e)
-            return self._signed_in((gs, account))
+        try:
+            return gsa.login(email, password, ask_code, self.status, sources.client(), home)
+        except gsa.Cancelled:
+            raise Cancelled("登录已取消。")
+
+    def add_account(self):
+        """设置 › Apple ID › 添加 Apple ID。Its team is asked for now: a
+        refresh finds the Apple ID an app was signed with by it."""
+        self.mobile.require_internet("apple")
+        with self.apple_lock:
+            pair = self._sign_in("")
+        self.team(pair)
+        return "已登录 %s。" % pair[1].email
+
+    def use_account(self, email):
+        """设置 › Apple ID: what installs and the tools sign in with."""
+        with self.lock:
+            if self.working():
+                raise Failure(BUSY)
+            if accounts.find(email) is None:
+                raise Failure("那个 Apple ID 已退出登录。")
+            accounts.use(email)
+            self._show_accounts()
+            self._apple_changed()
 
     def _save_account(self, account):
         """Saves a sign-in, unless it was cancelled meanwhile: its Apple ID
@@ -1287,8 +1349,10 @@ class App:
     def _signed_in(self, pair):
         with self.lock:
             self.check_cancel()
-            self.apple_pair = pair
-            self.i["account"]["email"] = pair[1].email
+            self.apple_pair, before = pair, self.i["account"]["email"]
+            self._show_accounts()
+            if self.i["account"]["email"] != before:
+                self._apple_changed()
         return pair
 
     def portal(self, apple):
@@ -1296,7 +1360,7 @@ class App:
 
     def team(self, apple):
         """The team that signs: saved, or asked once when Apple lists several."""
-        saved = saved_team()
+        saved = saved_team(apple[1].home)
         if saved and saved[2] is not None:
             return portal_mod.Team(saved[0], saved[1], "", saved[2])
         self.status("正在读取你的开发者团队")
@@ -1313,11 +1377,11 @@ class App:
         with self.lock:
             self.check_cancel()
             try:
-                state.write_private(state.path("team"), "%s\n%s\n%s" % (team.id, team.name,
+                state.write_private(apple[1].path("team"), "%s\n%s\n%s" % (team.id, team.name,
                                                                        "free" if team.free else "paid"))
             except OSError:
                 pass
-            self.i["account"].update(team=team.id, team_name=team.name, free=team.free)
+            self._show_accounts()
         return team
 
     def sign_in_handoff(self, apple, team, cert):
@@ -1340,7 +1404,52 @@ class App:
     def context(self, apple, team):
         with self.lock:
             udid, name = self.i["device"]["udid"], self.i["device"]["name"] or devicekind.word()
-        return install.Context(self.portal(apple), team, udid, name, self.choose, self.status, self.progress)
+        return install.Context(self.portal(apple) if apple else None, team, udid, name, self.choose, self.status,
+                               self.progress)
+
+    # ------------------------------------------------------------ Signing with a certificate of the user's own
+
+    def own_certificate(self, build=None):
+        """The imported certificate installs sign with (Tools › Certificates ›
+        自己的证书), or None for the Apple ID; Failure when it can't sign for
+        this device, or can't sign `build`."""
+        try:
+            own = owncert.in_use(self.snapshot_device()["udid"])
+        except owncert.CertificateError as e:
+            raise Failure(str(e), SIGNING_GUIDE)
+        if own is not None and build == catalog.SIDESTORE and not own.signs_sidestore():
+            log("证书：描述文件“%s”没有 SideStore 能用的应用组" % own.profile_name)
+            raise Failure(SIDESTORE_NEEDS_GROUP, dict(SIGNING_GUIDE, steps=[
+                "在「工具 › 证书」的「自己的证书」里改选 Apple ID。", "然后再点一次「安装」。"]))
+        return own
+
+    def import_signing(self, files, password):
+        """Tools › Certificates › 自己的证书 › 导入证书和描述文件. `files`:
+        [(name, bytes)], what's been picked so far. What's still to pick
+        ({"needs": …}), that it takes a password ({"password": why}), or {}
+        once it's imported."""
+        try:
+            archive, profile, passwords = owncert.sort_files(files)
+            if archive is None or profile is None:
+                return {"needs": "certificate" if archive is None else "profile"}
+            pair = owncert.inspect(archive, [password] if password else passwords + [""], profile)
+        except owncert.WrongPassword as e:
+            return {"password": str(e) if password else ""}
+        except owncert.CertificateError as e:
+            log("证书：没有导入：%s" % e)
+            raise Failure(str(e))
+        return self._sign_as(pair)
+
+    def _sign_as(self, pair):
+        owncert.keep(pair)
+        self.signing_changed()
+        return {}
+
+    def signing_changed(self):
+        """The install's steps say what signs."""
+        with self.lock:
+            if not self.i["run"]["running"]:
+                self.i["run"] = self._run((self.i["choice"] or {}).get("build") or catalog.SIDEINSTALLER)
 
     # ------------------------------------------------------------ Install
 
@@ -1633,8 +1742,10 @@ class App:
     def pauses_for_vpn(self):
         """Whether an install over Loopback waits for the user to switch VPNs
         (Settings › iPhone › Pause to switch VPNs). Not on mobile data alone,
-        where Mobile Data Mode has its own steps."""
-        return state.settings()["pause_for_vpn"] and not self.mobile.on and not netinfo.links().mobile_only
+        where Mobile Data Mode has its own steps, nor with an imported
+        certificate, which needs nothing from Apple."""
+        return (state.settings()["pause_for_vpn"] and not owncert.chosen() and not self.mobile.on and
+                not netinfo.links().mobile_only)
 
     def wait_for_own_vpn(self):
         """For where Apple is only reached through another VPN: iOS runs one at
@@ -1704,14 +1815,17 @@ class App:
 
     def install_run(self, c, custom):
         build = c["build"]
+        kept = self.customizer.kept(build)
+        choices = kept.choices()
         if build == catalog.CUSTOM:
-            made_for = custom["name"] or "这个应用", custom.get("minimum_os") or ""
+            made_for = custom["name"] or "这个应用", choices["minimum_os"] or custom.get("minimum_os") or ""
         else:
             made_for = catalog.NAMES[build], str(catalog.minimum_ios(build) or "")
         # Until it's connected only the kernel tells this device's iOS, sure in its first number alone.
         why = catalog.ios_problem(made_for[0], ashell.ios_text(), made_for[1], major=True)
         if why:
             raise Failure(why)
+        own = self.own_certificate(custom["recognized"] if build == catalog.CUSTOM else build)
         record = flow.load_record()
         if record is None and not flow.can_self_pair():
             # Before anything about a network: which one it takes depends on the file.
@@ -1790,20 +1904,25 @@ class App:
         why = catalog.ios_problem(made_for[0], ios, made_for[1])
         if why:
             raise Failure(why)
+        if own is not None:
+            own = self.own_certificate()        # now that it's known which device this is
         self.set_step("connect", DONE)
 
         # 4 · Sign in to Apple ID.
         self.set_step("signin", ACTIVE)
-        switched = False
-        if self.pauses_for_vpn():
+        switched, apple, team = False, None, None
+        if own is not None:
+            log("安装：用导入的证书签名：不用登录 Apple ID")
+        elif self.pauses_for_vpn():
             if session.direct:
                 log("安装：暂停切换 VPN：不需要，设备是免回环直连上的")
             else:
                 self.wait_for_own_vpn()
                 switched = True
-        self.mobile.require_internet("install")
-        apple = self.apple()
-        team = self.team(apple)
+        if own is None:
+            self.mobile.require_internet("install")
+            apple = self.apple()
+            team = self.team(apple)
         self.set_step("signin", DONE)
 
         # 5 · Download (done already when it came before Loopback).
@@ -1821,12 +1940,12 @@ class App:
         record = flow.load_record()
         ctx = self.context(apple, team)
         try:
-            sh = install.shared(ctx)
+            sh = install.shared(ctx) if own is None else None
         except (install.InstallError, portal_mod.PortalError) as e:
             raise sign_failure(e)
         known = (custom or {}).get("recognized") if build == catalog.CUSTOM else build
-        if build == catalog.CUSTOM:
-            cost = install.app_id_cost(sh, custom["bundle_id"], team)
+        if build == catalog.CUSTOM and own is None:
+            cost = install.app_id_cost(sh, choices["bundle_id"] or custom["bundle_id"], team)
             if cost:
                 new, left, nxt = cost
                 self.set_step("sign", WAITING)
@@ -1836,7 +1955,7 @@ class App:
                     raise Cancelled("安装已取消。")
                 self.set_step("sign", ACTIVE)
         try:
-            prepared = install.sign(ctx, sh, ipa, known, record)
+            prepared = install.sign(ctx, sh, ipa, known, record, own, kept)
         except (install.InstallError, portal_mod.PortalError, bundle.BundleError, p12.P12Error) as e:
             raise sign_failure(e)
         self.set_step("sign", DONE)
@@ -1872,7 +1991,9 @@ class App:
         self.status("正在移交配对文件")
         notes = []
         if prepared.build and record is not None:
-            if prepared.build == catalog.SIDEINSTALLER:
+            if own is not None:
+                sign_in = None      # there's none to hand over
+            elif prepared.build == catalog.SIDEINSTALLER:
                 # SideInstaller takes the certificate alone, which needs no
                 # anisette identity.
                 sign_in = certificate_only(team.id, sh.cert)
@@ -1893,11 +2014,22 @@ class App:
             notes.append("它的 Apple Watch 应用被略过了：侧载应用没法把应用装到 Watch 上。")
         if build == catalog.CUSTOM:
             ipa = self.keep_custom(prepared)
-        first = all(e.team != team.id for e in install.installed())
+        signed_by = own.id if own is not None else ""
+        trust = all((e.team, e.signed_by) != (own.team if own else team.id, signed_by) for e in install.installed())
+        if own is not None:
+            # iOS checks a paid account's certificate by itself.
+            trust = trust and own.needs_trust() and (own.developer() if own.kind == owncert.ENTERPRISE else True)
         install.remember(install.Installed(
             bundle_id=prepared.bundle_id, original_id=prepared.original_id, name=prepared.name,
-            version=prepared.version, build=prepared.build or "", channel=c["channel"], ipa=ipa, team=team.id,
-            cert_serial=prepared.cert_serial, expires=prepared.expires, installed_at=install.now()))
+            version=prepared.version, build=prepared.build or "",
+            shown_version=prepared.shown_version if prepared.shown_version != prepared.version else "",
+            channel=c["channel"], ipa=ipa,
+            team=own.team if own else team.id, cert_serial=prepared.cert_serial, signed_by=signed_by,
+            expires=prepared.expires, installed_at=install.now()))
+        try:
+            kept.copy_to(customize.of_installed(prepared.bundle_id))
+        except OSError as e:
+            log("安装：自定义的选择没能留给续签：%s" % e)
         with self.lock:
             self.i["apps"] = self.i["targets"] = self.i["jit_apps"] = None
         self.set_step("finish", DONE)
@@ -1907,11 +2039,12 @@ class App:
         if prepared.build in (catalog.LIVECONTAINER, catalog.LIVECONTAINER_ONLY) \
                 or prepared.original_id == "com.kdt.livecontainer":
             try:
-                lc_certificate = livecontainer_certificate_url(
-                    p12.pkcs12(sh.cert.der, sh.cert.key, sh.cert.machine_id, "siboot"), sh.cert.machine_id)
+                password = os.urandom(16).hex() if own else sh.cert.machine_id
+                signer = (own.cert, own.key) if own else (sh.cert.der, sh.cert.key)
+                lc_certificate = livecontainer_certificate_url(p12.pkcs12(*signer, password, "siboot"), password)
             except Exception as e:
                 log("安装：没有给 LiveContainer 的证书链接：%s" % e)
-        return {"title": "%s 已安装" % prepared.name, "notes": notes, "trust": first,
+        return {"title": "%s 已安装" % prepared.name, "notes": notes, "trust": trust,
                 "open": catalog.URL_SCHEMES.get(prepared.build) if prepared.build else None,
                 "lc_certificate": lc_certificate}
 
@@ -1945,7 +2078,12 @@ class App:
                                                                          app_id.startswith(pid[:-1]))):
                     expires = max(expires, install._unix(p.get("ExpirationDate")))
             record = next((e for e in kept if e.bundle_id == bid), None)
-            listed.append({"bundle_id": bid, "name": display_name(a), "version": _text(a, "CFBundleShortVersionString"),
+            if record and record.signed_by and record.expires:
+                expires = min(expires, record.expires) if expires else record.expires
+            version = _text(a, "CFBundleShortVersionString")
+            # One changed on the Customize page isn't the version updates are compared with.
+            own = record.version if record and record.shown_version == version else version
+            listed.append({"bundle_id": bid, "name": display_name(a), "version": version, "own_version": own,
                            "app_id": app_id, "expires": expires, "refreshable": record is not None,
                            "by_siboot": record is not None, "build": record.build if record else "",
                            "original_id": record.original_id if record else ""})
@@ -1954,20 +2092,15 @@ class App:
         return ""
 
     def refresh(self, only=None):
-        """Refreshes apps siboot installed: a new profile when it's signed with
-        the certificate siboot signs with, else signed and installed again
-        from the IPA it was installed from."""
+        """Refreshes apps siboot V installed: a new profile when it's signed
+        with the certificate siboot V signs with, else signed and installed
+        again from the IPA it was installed from. Each with what signed it, an
+        Apple ID or an imported certificate: its identifier depends on it.
+        Only the Apple IDs' need Apple."""
         entries = [e for e in install.installed() if only is None or e.bundle_id == only]
         if not entries:
             raise Failure("这个应用不是 siboot V 安装的，它没有可用来重新签名的 IPA。" if only else
                           "siboot V 还没安装过应用：没有可续签的。")
-        session = self.device_for_tool()
-        self.mobile.require_internet("refresh")
-        apple = self.apple()
-        team = self.team(apple)
-        ctx = self.context(apple, team)
-        sh = install.shared(ctx)
-        # As before an install's last steps: the tunnel may have closed meanwhile.
         session = self.device_for_tool()
         try:
             on_device = [_text(a, "CFBundleIdentifier") for a in services.installed_apps(session)]
@@ -1977,25 +2110,87 @@ class App:
         if gone:
             log("续签：已不在设备上，正在忘记：%s" % ", ".join(gone))
             install.save([e for e in install.installed() if e.bundle_id not in gone])
+            for bundle_id in gone:
+                customize.of_installed(bundle_id).forget()
             entries = [e for e in entries if e.bundle_id not in gone]
         done, failed = [], []
-        record = flow.load_record()
+        groups = self.signers(entries)
+        for account, group in groups:
+            try:
+                if not self._refresh(account, group, done, failed):
+                    break           # no connection to Apple, which the others need too
+            except Cancelled:
+                raise
+            except Exception as why:
+                if len(groups) == 1:
+                    raise
+                failed.append("%s：%s" % ("、".join(e.name for e in group), why))
+        with self.lock:
+            self._apple_changed()
+        # Read again, so the list shows the new days.
+        if not self.headless:
+            try:
+                self.load_apps()
+            except Exception:
+                with self.lock:
+                    self.i["apps"] = None
+        if not failed:
+            return "已续签：%s。" % (", ".join(done) if done else "无")
+        raise Failure("已续签 %d / %d。%s" % (len(done), len(entries), " ".join(failed)))
+
+    def signers(self, entries):
+        """`entries` by what refreshes them, [(account, entries)]: an imported
+        certificate (None), the Apple ID whose team signed the app, or the one
+        in use when no saved one's did."""
+        used, by_team = accounts.in_use(), {}
+        for a in accounts.saved():
+            team = saved_team(a.home)
+            if team and (team[0] not in by_team or (used and a.email == used.email)):
+                by_team[team[0]] = a
+        groups = {}
+        for e in entries:
+            a = None if e.signed_by else by_team.get(e.team, used)
+            groups.setdefault((not e.signed_by, a.home if a else ""), (a, []))[1].append(e)
+        return [groups[k] for k in sorted(groups)]
+
+    def _refresh(self, account, entries, done, failed):
+        """Refreshes `entries`, which one Apple ID signed (or imported
+        certificates did): the names of those that worked into `done`, what
+        became of the others into `failed`. False when Apple can't be reached
+        any more."""
+        ctx, sh = self.context(None, None), None
+        if not entries[0].signed_by:
+            self.mobile.require_internet("refresh")
+            apple = self.apple(account)
+            ctx = self.context(apple, self.team(apple))
+            sh = install.shared(ctx)
+        # As before an install's last steps: the tunnel may have closed meanwhile.
+        session, record = self.device_for_tool(), flow.load_record()
         for entry in entries:
             self.status("正在续签 %s" % entry.name)
             try:
+                own = self.signer_of(entry, ctx.udid) if entry.signed_by else None
+                if own is None and entry.team not in ("", ctx.team.id):
+                    # Signed for this one it would be another app, and take one of its App IDs.
+                    raise Failure("它是用团队 %s 签名的。在「设置」里添加那个团队的 Apple ID 才能续签它，"
+                                  "或者在「安装」标签页重新安装。" % entry.team)
                 try:
-                    expires = install.refresh_profile(ctx, session, sh, entry)
+                    expires = install.refresh_profile(ctx, session, sh, entry, own)
                 except install.InstallError as why:
                     log("续签：%s 需要重新签名：%s" % (entry.name, why))
                     if not os.path.isfile(entry.ipa):
                         raise Failure("%s：它的 IPA 不见了；请在「安装」标签页重新安装" % entry.name)
                     try:
-                        prepared = install.sign(ctx, sh, entry.ipa, catalog.from_key(entry.build), record)
+                        prepared = install.sign(ctx, sh, entry.ipa, catalog.from_key(entry.build), record, own,
+                                                customize.of_installed(entry.bundle_id))
+                        if prepared.bundle_id != entry.bundle_id:
+                            raise Failure("现在用来签名它的会把它装成另一个应用（%s）。请在「安装」标签页重新安装"
+                                          % prepared.bundle_id)
                         install.install(session, prepared, lambda stage, pct: self.progress(
                             "%s %d%%" % (stage, pct), pct))
                     finally:
                         install.discard_signed()
-                    entry.cert_serial = prepared.cert_serial
+                    entry.cert_serial, entry.signed_by = prepared.cert_serial, own.id if own else ""
                     expires = prepared.expires
                 entry.expires = expires
                 done.append(entry.name)
@@ -2003,26 +2198,31 @@ class App:
             except Cancelled:
                 raise
             except portal_mod.Lost as e:
-                # The others need Apple too.
                 failed.append(e.words("（续签 %s 时）" % entry.name))
-                break
+                return False
             except Exception as e:
                 failed.append("%s：%s" % (entry.name, e))
-        # Read again, so the list shows the new days.
+        return True
+
+    def signer_of(self, entry, udid):
+        """The imported certificate that refreshes `entry`: the one it's signed
+        with or, once that has run out or is gone, the one chosen in
+        Tools › Certificates."""
         try:
-            self.load_apps()
-        except Exception:
-            with self.lock:
-                self.i["apps"] = None
-        if not failed:
-            return "已续签：%s。" % (", ".join(done) if done else "无")
-        raise Failure("已续签 %d / %d。%s" % (len(done), len(entries), " ".join(failed)))
+            return owncert.usable(entry.signed_by, udid)
+        except owncert.CertificateError as e:
+            other = owncert.chosen()
+            if other in ("", entry.signed_by):
+                raise
+            log("续签：%s：%s 改用证书页选中的那张签名" % (entry.name, e))
+            return owncert.usable(other, udid)
 
     def delete_app(self, bundle_id):
         s = self.device_for_tool()
         self.status("正在删除应用")
         services.uninstall(s, bundle_id)
         install.save([e for e in install.installed() if e.bundle_id != bundle_id])
+        customize.of_installed(bundle_id).forget()
         with self.lock:
             self.i["apps"] = None
         return "已删除。"
@@ -2053,11 +2253,11 @@ class App:
         cert = self.portal(apple).certificate_with_key(team.id, key)
         if cert is None:
             raise Failure("那个证书不在这个 Apple ID 下。它可能已被撤销，或者 SideStore 用的是另一个 Apple ID。")
-        if not portal_mod.signs_with(key) and not self.confirm(
+        if not portal_mod.signs_with(key, apple[1].home) and not self.confirm(
                 "使用 SideStore 的证书？", "siboot V 将用“%s”（…%s）签名。不会撤销任何证书。"
                 % (cert.name, cert.serial[-6:]), "使用它"):
             raise Failure("没有做任何更改。")
-        return self._sign_with(cert, key)
+        return self._sign_with(cert, key, apple[1].home)
 
     def open_certificate(self, data, password):
         """The key in a .p12 picked on the Certificates page (`data` in
@@ -2089,14 +2289,15 @@ class App:
         cert = self.portal(apple).certificate_with_key(team.id, key)
         if cert is None:
             raise Failure("那个证书不是这个 Apple ID 的：它已被撤销，或者属于另一个 Apple ID。没有做任何更改。")
-        return self._sign_with(cert, key)
+        return self._sign_with(cert, key, apple[1].home)
 
-    def _sign_with(self, cert, key):
-        """Signs with `key`, Apple's `cert`, from now on. Nothing is revoked."""
-        if portal_mod.signs_with(key):
+    def _sign_with(self, cert, key, home=""):
+        """Signs with `key`, Apple's `cert`, from now on (for the Apple ID in
+        `home`). Nothing is revoked."""
+        if portal_mod.signs_with(key, home):
             return "siboot V 已经在用“%s”了。" % cert.name
         self.check_cancel()
-        portal_mod.use_key(key)
+        portal_mod.use_key(key, home)
         log("证书：从现在起用 %s（%s）签名" % (cert.name, cert.serial))
         try:
             self.load_certs()
@@ -2503,20 +2704,18 @@ class App:
 
     # ------------------------------------------------------------ Settings
 
-    def sign_out(self):
-        """Not while something works with the Apple ID. What a cancelled task
-        still brings is dropped (`_keep`, `_signed_in`)."""
+    def sign_out(self, email=""):
+        """The Apple ID in use, or another saved one. Not while something
+        works with it. What a cancelled task still brings is dropped (`_keep`,
+        `_signed_in`)."""
         with self.lock:
             if self.working():
                 raise Failure(BUSY)
+            account = accounts.find(email) if email else accounts.in_use()
             self.apple_pair = None
-            for f in ("account.plist", "team", "anisette-server"):
-                try:
-                    os.remove(state.path(f))
-                except OSError:
-                    pass
-            self.i["account"] = {"email": "", "team": "", "team_name": "", "free": None}
-            self.i["certs"] = self.i["app_ids"] = self.i["portal"] = None
+            accounts.forget(account.home if account else "")
+            self._show_accounts()
+            self._apple_changed()
 
     def set_anisette_client(self, fields):
         """设置 › Anisette 服务器 › 客户端配置。在 Apple 眼里换了台设备，
@@ -2526,16 +2725,16 @@ class App:
                 raise Failure(BUSY)
             another = anisette.configure(fields)
             self.apple_pair = None
-            saved = gsa.Account.load()
-            again = another and saved is not None and bool(saved.xcode_token or saved.idms_token)
-            if another and saved is not None:
-                gsa.Account(saved.email).save()   # 只留邮箱，下次问密码
+            again = another and any(a.signed_in() for a in accounts.saved())
+            for a in accounts.saved() if another else ():
+                gsa.forget_session(a.home)   # 只留邮箱，下次问密码
         return "已保存。siboot V 用它重新登录，下次会问密码。" if again else "已保存。"
 
     def anisette_server_info(self):
         """anisette 服务器说它自己是什么，给客户端配置填：选的那台，
         没有就上次登录走的那台，再没有就自动列表里头几台答得上的。"""
-        picked, route = anisette.chosen(), gsa.saved_route()
+        used = accounts.in_use()
+        picked, route = anisette.chosen(), gsa.saved_route(used.home if used else "")
         servers = [picked] if picked else list(dict.fromkeys(([route[0]] if route else []) + anisette.SERVERS))[:3]
         failed = None
         for server in servers:
@@ -2554,17 +2753,18 @@ class App:
         return report.Report(self, description)
 
     def forget_team(self):
-        """Another team is asked for the next time. Its certificates and App
-        IDs aren't this one's."""
+        """Another team of the Apple ID in use is asked for the next time. Its
+        certificates and App IDs aren't this one's."""
         with self.lock:
             if self.working():
                 raise Failure(BUSY)
+            account = accounts.in_use()
             try:
-                os.remove(state.path("team"))
+                os.remove(account.path("team") if account else state.path("team"))
             except OSError:
                 pass
-            self.i["account"].update(team="", team_name="", free=None)
-            self.i["certs"] = self.i["app_ids"] = self.i["portal"] = None
+            self._show_accounts()
+            self._apple_changed()
 
     def forget_pairing(self):
         self.drop_session()

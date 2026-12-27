@@ -171,9 +171,9 @@ def bare_plist(data):
 
 
 class GrandSlam:
-    def __init__(self, server, adv, claim):
+    def __init__(self, server, adv, claim, home=""):
         self.http = http_client()
-        a = anisette.Anisette.for_claim(server, adv, claim)
+        a = anisette.Anisette.for_claim(server, adv, claim, home)
         if a is None:
             raise RuntimeError("%s 无法以 %s 身份登录" % (server, claim))
         self.anisette = a
@@ -269,36 +269,59 @@ class GrandSlam:
 
 
 class Account:
-    """What a signed-in account keeps (no password)."""
+    """What a signed-in account keeps (no password). `home`: its folder in
+    siboot V's (accounts.py)."""
 
     def __init__(self, email="", adsid="", idms_token="", session_key=b"", c=b"", first_name="", last_name="",
-                 xcode_token="", xcode_expiry_ms=0):
+                 xcode_token="", xcode_expiry_ms=0, home=""):
         self.email, self.adsid, self.idms_token = email, adsid, idms_token
         self.session_key, self.c = session_key, c
         self.first_name, self.last_name = first_name, last_name
-        self.xcode_token, self.xcode_expiry_ms = xcode_token, xcode_expiry_ms
+        self.xcode_token, self.xcode_expiry_ms, self.home = xcode_token, xcode_expiry_ms, home
+
+    def path(self, name):
+        return state.path(os.path.join(self.home, name))
+
+    def signed_in(self):
+        """Not only its email (`forget_session`)."""
+        return bool(self.xcode_token or self.idms_token)
 
     def save(self):
         d = {"email": self.email, "adsid": self.adsid, "GsIdmsToken": self.idms_token, "sk": self.session_key,
              "c": self.c, "firstName": self.first_name, "lastName": self.last_name, "xcodeToken": self.xcode_token,
              "xcodeExpiry": int(self.xcode_expiry_ms)}
-        state.write_private(state.path("account.plist"), plistlib.dumps(d, fmt=plistlib.FMT_XML))
+        state.write_private(self.path("account.plist"), plistlib.dumps(d, fmt=plistlib.FMT_XML))
 
     @classmethod
-    def load(cls):
+    def load(cls, home=""):
         try:
-            with open(state.path("account.plist"), "rb") as f:
+            with open(state.path(os.path.join(home, "account.plist")), "rb") as f:
                 d = plistlib.load(f)
         except Exception:
             return None
         s = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         b = lambda k: bytes(d.get(k)) if isinstance(d.get(k), bytes) else b""
         a = cls(s("email"), s("adsid"), s("GsIdmsToken"), b("sk"), b("c"), s("firstName"), s("lastName"),
-                s("xcodeToken"), d.get("xcodeExpiry") if isinstance(d.get("xcodeExpiry"), int) else 0)
+                s("xcodeToken"), d.get("xcodeExpiry") if isinstance(d.get("xcodeExpiry"), int) else 0, home)
         return a if a.email else None
 
     def token_fresh(self):
         return self.xcode_expiry_ms > time.time() * 1000 + 10 * 60 * 1000
+
+
+def saved_session(home=""):
+    """The account saved in `home` while it's signed in (not its email alone:
+    `forget_session`)."""
+    account = Account.load(home)
+    return account if account and account.signed_in() else None
+
+
+def forget_session(home=""):
+    """Keeps only the email of the saved sign-in: the next one asks for the
+    password."""
+    account = Account.load(home)
+    if account:
+        Account(account.email, home=home).save()
 
 
 def _session_hmac(key, label):
@@ -710,30 +733,30 @@ def login_on(gs, email, password, ask):
     return account
 
 
-def _save_route(server, claim):
+def _save_route(server, claim, home=""):
     try:
-        state.write_private(state.path("anisette-server"), "%s\n%s" % (server, claim))
+        state.write_private(state.path(os.path.join(home, "anisette-server")), "%s\n%s" % (server, claim))
     except OSError:
         pass
 
 
-def saved_route():
-    """(server, claim) that signed in last, or None."""
-    lines = [l.strip() for l in state.read_text("anisette-server").splitlines()]
+def saved_route(home=""):
+    """(server, claim) that signed the account in `home` in last, or None."""
+    lines = [l.strip() for l in state.read_text(os.path.join(home, "anisette-server")).splitlines()]
     if not lines or not lines[0]:
         return None
     claim = lines[1] if len(lines) > 1 and lines[1] in anisette.CLAIMS + (anisette.CUSTOM,) else anisette.ADVERTISED
     return lines[0], claim
 
 
-def candidate_servers(client):
+def candidate_servers(client, home=""):
     """The server chosen in Options alone; else the saved server first, then
     ours, then macOS- and Windows-library servers from SideStore's live list
     (kind 2 and 1) we do not know yet."""
     c = anisette.chosen()
     if c:
         return [c]
-    route = saved_route()
+    route = saved_route(home)
     out = [route[0]] if route else []
     out += [s for s in anisette.SERVERS if s not in out]
     try:
@@ -791,8 +814,10 @@ def _says(e):
     return 1 if isinstance(e, (ServiceRefused, IdentityRefused)) else 2
 
 
-def login(email, password, ask, status, store_client):
+def login(email, password, ask, status, store_client, home=""):
     """Signs in through every server and claim in turn until one works.
+
+    `home`: the account's folder (accounts.home_for).
 
     * -29004: Apple refused the anisette identity; another is offered, up to
       IDENTITIES of them (`login_through`). After a second server's it isn't
@@ -814,7 +839,7 @@ def login(email, password, ask, status, store_client):
     email = email.strip().lower()
     shown, online, attempts = None, False, 0
     refused, no_code, mismatched = [], [], []
-    route = saved_route()
+    route = saved_route(home)
 
     def failed(e):
         nonlocal shown
@@ -826,7 +851,7 @@ def login(email, password, ask, status, store_client):
         attempts += 1
         status("正在登录 Apple" if attempts == 1 else "正在登录 Apple（第 %d 次尝试）" % attempts)
 
-    for server in candidate_servers(store_client):
+    for server in candidate_servers(store_client, home):
         host = server.removeprefix("https://")
         try:
             adv = anisette.advertised(http_client(), server)
@@ -852,10 +877,11 @@ def login(email, password, ask, status, store_client):
                 continue
             log("gsa: trying %s as %s (%s)" % (host, claim, info["client_info"]))
             try:
-                gs = GrandSlam(server, adv, claim)
+                gs = GrandSlam(server, adv, claim, home)
                 account = login_through(gs, email, password, ask, trying, route == (server, claim) and
-                                        Account.load() is not None)
-                _save_route(server, claim)
+                                        saved_session(home) is not None)
+                account.home = home
+                _save_route(server, claim, home)
                 with gs.anisette_lock:
                     gs.anisette.signed_in()
                 return gs, account
@@ -902,22 +928,22 @@ def host_of(server):
     return server.split("://", 1)[-1].rstrip("/")
 
 
-def resume(keep=None):
-    """Reuses the saved session: refreshes the Xcode token without a
+def resume(keep=None, home=""):
+    """Reuses the session saved in `home`: refreshes the Xcode token without a
     password, through the server and claim that signed in (the token belongs
     to that anisette identity). Offline or Unreachable when no password would
     help either. `keep(account)` saves what was renewed (Account.save)."""
-    account = Account.load()
+    account = saved_session(home)
     if account is None:
         raise RuntimeError("尚未登录")
-    route = saved_route() or (anisette.chosen() or anisette.SERVERS[0], anisette.ADVERTISED)
+    route = saved_route(home) or (anisette.chosen() or anisette.SERVERS[0], anisette.ADVERTISED)
     try:
         adv = anisette.advertised(http_client(), route[0])
     except anisette.AnisetteError as e:
         if not e.reached:
             check_online()
         raise
-    gs = GrandSlam(route[0], adv, route[1])
+    gs = GrandSlam(route[0], adv, route[1], home)
     if not account.token_fresh():
         try:
             app_token(gs, account)

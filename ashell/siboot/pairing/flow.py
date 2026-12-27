@@ -7,12 +7,13 @@ notifications, and the Picture in Picture is also what keeps a-Shell running
 behind Settings. Up to five tries, each with a new code."""
 
 import os
+import socket
 import threading
 import time
 
 from .. import ashell, state
 from ..log import line as log
-from . import announcer, identity, imported, ways
+from . import announcer, identity, imported, mdns, netinfo, ways
 
 DISPLAY_NAME = "siboot V"
 # Wrong codes in a row that end it: a mistyped digit, or the device's
@@ -49,6 +50,36 @@ def load_record():
     except OSError:
         own = None
     return own if own is not None else imported.load_record()
+
+
+def ask_local_network():
+    """One mDNS question to this iPhone's own Wi-Fi address, which makes iOS
+    ask for Local Network access while a-Shell is in front (BariStore's way):
+    at startup before the first pairing (main.local_network_first) and again
+    when Pair is tapped (app.pair_now), for a pairing after one already
+    exists, when the startup ask is skipped. True when it went out, False
+    when iOS refused it (already refused once: iOS never asks again, and
+    Settings is the only way), None with no Wi-Fi address to ask through."""
+    info = netinfo.discover()
+    question = mdns.header(0, flags=0, questions=1) + mdns.name("_remotepairing._tcp.local") + b"\x00\x0c\x00\x01"
+    wifi = (info.get("wifi") or {}).get("addr")
+    if wifi:
+        family, dest = socket.AF_INET, (wifi, mdns.PORT)
+    elif info.get("v6"):
+        # A Wi-Fi that gave only IPv6: its link-local address, by interface.
+        ifindex = (info.get("wifi6") or {}).get("ifindex") or 0
+        family, dest = socket.AF_INET6, (info["v6"], mdns.PORT, 0, ifindex)
+    else:
+        return None
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    try:
+        s.sendto(question, dest)
+        return True
+    except OSError as e:
+        log("配对：尚无本地网络访问权限（%s）" % e)
+        return False
+    finally:
+        s.close()
 
 
 def can_self_pair():

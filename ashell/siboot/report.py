@@ -12,7 +12,7 @@ import platform
 import re
 import urllib.parse
 
-from . import REPOSITORY, VERSION, ashell, catalog, state
+from . import REPOSITORY, VERSION, ashell, catalog, owncert, state
 from .apple import anisette
 from .pairing import netinfo
 from .redact import redact
@@ -54,6 +54,7 @@ def details(app):
         ("开发者模式", "未知" if d.get("devmode") is None else on(d["devmode"])),
         ("Apple ID", "免费" if account["free"] else "付费" if account["free"] is False else
          "已登录" if account["email"] else "还没登录"),
+        ("签名方式", "导入的证书" if owncert.chosen() else "Apple ID"),
         # 自定义服务器可能是用户自己的，只说自定义不写地址。
         ("Anisette", "自动" if not server else urllib.parse.urlsplit(server).hostname
          if server in anisette.SERVERS else "自定义服务器"),

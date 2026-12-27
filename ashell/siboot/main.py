@@ -153,38 +153,22 @@ def local_network_first():
     mDNS question to this iPhone's own Wi-Fi address makes iOS ask now;
     refused, the window says where to allow it and waits for Return
     (BariStore's way)."""
-    from .pairing import flow, netinfo
+    from .pairing import flow
     if flow.load_record() is not None:
         return
-    wifi = (netinfo.discover().get("wifi") or {}).get("addr")
-    if not wifi:
-        return
-    if _ask_local_network(wifi):
+    if flow.ask_local_network() is not False:
         return
     say(style(BOLD + ";" + CYAN, "本地网络"))
     lines("配对需要本地网络权限：点「允许」，或到「设置 › 隐私与安全性 › 本地网络」里打开。")
     say()
     say(style(BOLD, "然后按回车键。"))
     read_line()
-    if _ask_local_network(wifi):
+    if flow.ask_local_network():
         log("配对：本地网络已允许")
     else:
         say(style(RED, "! 还是没开：配对没法进行。"))
     say()
 
-
-def _ask_local_network(addr):
-    from .pairing import mdns
-    question = mdns.header(0, flags=0, questions=1) + mdns.name("_remotepairing._tcp.local") + b"\x00\x0c\x00\x01"
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.sendto(question, (addr, mdns.PORT))
-        return True
-    except OSError as e:
-        log("配对：尚无本地网络访问权限（%s）" % e)
-        return False
-    finally:
-        s.close()
 
 class Running:
     """Where siboot answers: "<port> <key>" in ~/Documents/.siboot/running,

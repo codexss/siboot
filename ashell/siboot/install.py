@@ -15,6 +15,9 @@
   and the pairing sealed as `ALTPairingFile.dat`; StikStore's
   `Certificate.p12`; LiveContainer's keychain groups.
 
+With a certificate and profile of the user's own (owncert.py), Apple isn't
+asked: the app is signed with that profile, under the identifier it allows.
+
 Then the install (AFC to /PublicStaging, installation_proxy) and the record
 Tools › Sideloaded apps and My apps refresh from."""
 
@@ -29,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import catalog, der, devicekind, state
+from . import catalog, customize, der, devicekind, state
 from .apple import portal as portal_mod
 from .device import services
 from .log import line as log
@@ -90,7 +93,8 @@ class Shared:
 
 class Context:
     """`ask(title, message, options)`: the user's pick (None cancels);
-    `status(text)`, `progress(text, pct)` for the page."""
+    `status(text)`, `progress(text, pct)` for the page. `portal` and `team`
+    are None where a certificate of the user's own signs."""
 
     def __init__(self, portal, team, udid, device_name, ask, status, progress):
         self.portal, self.team, self.udid, self.device_name = portal, team, udid, device_name
@@ -225,10 +229,74 @@ def _unix(v):
     return 0
 
 
-def sign(ctx, sh, ipa_path, build, record):
-    """Signs the IPA at `ipa_path` for this iPhone. `record` is the pairing,
-    which AltStore 2.3 takes sealed in its bundle."""
+def apple_profile(ctx, sh, main, identifier, build, special):
+    """Has Apple allow the app `main` as `identifier`: its App ID, what that
+    may do, and the profile. (The profile, its app group or None)"""
     team = ctx.team.id
+    madeira = build == catalog.MADEIRA
+    if madeira:
+        memory = REQUIRED
+    elif special in (SIDESTORE, SIDESTORE_LC, ALTSTORE, STIKSTORE):
+        memory = OFF        # stores that register their App ID again each week without it
+    else:
+        memory = PREFERRED
+
+    # The App ID: the team's, or a new one.
+    app_id = next((a for a in sh.app_ids if a.identifier == identifier), None)
+    if app_id is None:
+        if ctx.team.free and len(sh.app_ids) >= portal_mod.FREE_APP_IDS:
+            nxt = min((a.expires for a in sh.app_ids if a.expires > 0), default=None)
+            raise InstallError("这个 Apple 账户本周的 %d 个 App ID 已全部用完。%s" % (
+                portal_mod.FREE_APP_IDS, " 另一个将于 %s 释放。" % date(nxt) if nxt else ""))
+        ctx.status("正在为 %s 注册 App ID" % main.name)
+        try:
+            app_id = ctx.portal.add_app_id(team, identifier, main.name)
+        except portal_mod.PortalError as e:
+            if e.code in (9120, 9401) or "maximum" in e.message.lower():
+                raise InstallError("Apple 本周已没有可给 %s 的 App ID（%s）。请等一个 App ID 过期。"
+                                   % (main.name, e))
+            raise refused(e, "Apple 拒绝了 App ID %s（%s）。" % (identifier, e))
+        log("install: 新建 App ID %s" % app_id.identifier)
+        sh.app_ids.append(app_id)
+
+    # Increased Memory Limit, then the app group, then the profile.
+    if memory != OFF:
+        ctx.status("正在开启增加内存上限")
+        try:
+            ctx.portal.add_capability(team, app_id, INCREASED_MEMORY)
+            log("install: 已为 %s 开启增加内存上限" % app_id.identifier)
+        except portal_mod.PortalError as e:
+            if memory == REQUIRED or isinstance(e, portal_mod.Lost):
+                raise refused(e, "Apple 拒绝开启增加内存上限，而 %s 需要它（%s）。" % (main.name, e))
+            log("install: 未开启增加内存上限：%s" % e)
+    group = None if madeira else (
+        "group.com.SideStore.SideStore.%s" % team if special == SIDESTORE_LC else "group.%s" % identifier)
+    grouped = False
+    if group:
+        ctx.status("正在设置应用组")
+        try:
+            group_id = ctx.portal.group_id(team, group)
+            if group_id:
+                grouped = ctx.portal.assign_group(team, app_id, group_id)
+            else:
+                log("install: 团队不允许使用应用组")
+        except portal_mod.Lost:
+            raise           # not without its group, for a connection that dropped
+        except portal_mod.PortalError as e:
+            log("install: 应用组 %s：%s" % (group, e))
+    ctx.status("正在获取 %s 的描述文件" % main.name)
+    try:
+        return ctx.portal.profile(team, app_id), group if grouped else None
+    except portal_mod.PortalError as e:
+        raise refused(e, "Apple 未能为 %s 签发描述文件（%s）。" % (main.name, e))
+
+
+def sign(ctx, sh, ipa_path, build, record, own=None, kept=None):
+    """Signs the IPA at `ipa_path` for this device. `record` is the pairing,
+    which AltStore 2.3 takes sealed in its bundle; `own` the certificate and
+    profile of the user's that sign it (owncert.Pair), with no `sh`: Apple
+    isn't asked then; `kept` what the user changes in the app first
+    (customize.Kept)."""
     ctx.status("正在读取应用")
     shown = [-1]
 
@@ -249,75 +317,42 @@ def sign(ctx, sh, ipa_path, build, record):
         log("install: 已略过 macOS 加进 IPA 的 %d 个文件（__MACOSX、._ 文件）" % ipa.leftovers)
     special = special_of(main, bundles)
     build = build or catalog.recognize(main.id, special == SIDESTORE_LC)
-    madeira = build == catalog.MADEIRA
-    if madeira:
-        memory = REQUIRED
-    elif special in (SIDESTORE, SIDESTORE_LC, ALTSTORE, STIKSTORE):
-        memory = OFF        # stores that register their App ID again each week without it
+    original, extra = main, None
+    if kept is not None:
+        # What the app is was read before: another identifier doesn't change how it's set up.
+        ctx.status("正在改 %s" % main.name)
+        changes, extra = customize.apply(ipa, kept)
+        if changes:
+            log("install: 自定义：%s" % "；".join(changes))
+            main, bundles = ipa.main_app(), ipa.bundles()
+    if own is not None:
+        leaf, issuers, key, serial, machine_id = own.cert, own.chain(), own.key, own.serial, ""
+        team, prefix = own.cert_team or own.team, own.prefix
+        main_new, profile, expires = own.identifier(main.id), own.der, own.expires
+        entitlements, groups = dict(own.entitlements), own.groups() or []
+        log("install: 用导入的证书 %s 和描述文件“%s”（App ID %s.%s）把 %s 签成 %s" % (
+            own.name, own.profile_name, prefix, own.pattern, main.id, main_new))
     else:
-        memory = PREFERRED
-    main_new = new_identifier(main.id, team)
-
-    # The App ID: the team's, or a new one.
-    app_id = next((a for a in sh.app_ids if a.identifier == main_new), None)
-    if app_id is None:
-        if ctx.team.free and len(sh.app_ids) >= portal_mod.FREE_APP_IDS:
-            nxt = min((a.expires for a in sh.app_ids if a.expires > 0), default=None)
-            raise InstallError("这个 Apple 账户本周的 %d 个 App ID 已全部用完。%s" % (
-                portal_mod.FREE_APP_IDS, " 另一个将于 %s 释放。" % date(nxt) if nxt else ""))
-        ctx.status("正在为 %s 注册 App ID" % main.name)
-        try:
-            app_id = ctx.portal.add_app_id(team, main_new, main.name)
-        except portal_mod.PortalError as e:
-            if e.code in (9120, 9401) or "maximum" in e.message.lower():
-                raise InstallError("Apple 本周已没有可给 %s 的 App ID（%s）。请等一个 App ID 过期。"
-                                   % (main.name, e))
-            raise refused(e, "Apple 拒绝了 App ID %s（%s）。" % (main_new, e))
-        log("install: 新建 App ID %s" % app_id.identifier)
-        sh.app_ids.append(app_id)
-
-    # Increased Memory Limit, then the app group, then the profile.
-    if memory != OFF:
-        ctx.status("正在开启增加内存上限")
-        try:
-            ctx.portal.add_capability(team, app_id, INCREASED_MEMORY)
-            log("install: 已为 %s 开启增加内存上限" % app_id.identifier)
-        except portal_mod.PortalError as e:
-            if memory == REQUIRED or isinstance(e, portal_mod.Lost):
-                raise refused(e, "Apple 拒绝开启增加内存上限，而 %s 需要它（%s）。" % (main.name, e))
-            log("install: 未开启增加内存上限：%s" % e)
-    group = None if madeira else (
-        "group.com.SideStore.SideStore.%s" % team if special == SIDESTORE_LC else "group.%s" % main_new)
-    grouped = False
-    if group:
-        ctx.status("正在设置应用组")
-        try:
-            group_id = ctx.portal.group_id(team, group)
-            if group_id:
-                grouped = ctx.portal.assign_group(team, app_id, group_id)
-            else:
-                log("install: 团队不允许使用应用组")
-        except portal_mod.Lost:
-            raise           # not without its group, for a connection that dropped
-        except portal_mod.PortalError as e:
-            log("install: 应用组 %s：%s" % (group, e))
-    ctx.status("正在获取 %s 的描述文件" % main.name)
-    try:
-        profile = ctx.portal.profile(team, app_id)
-    except portal_mod.PortalError as e:
-        raise refused(e, "Apple 未能为 %s 签发描述文件（%s）。" % (main.name, e))
-    p = bundle.profile_plist(profile)
-    expires = _unix(p.get("ExpirationDate"))
-    entitlements = p.get("Entitlements")
-    if not isinstance(entitlements, dict):
-        raise InstallError("Apple 的描述文件里没有权限信息")
-    entitlements = dict(entitlements)
+        cert, team = sh.cert, ctx.team.id
+        leaf, issuers, key, serial, machine_id = cert.der, chain(cert.der), cert.key, cert.serial, cert.machine_id
+        prefix, main_new = team, new_identifier(main.id, team)
+        profile, group = apple_profile(ctx, sh, main, main_new, build, special)
+        groups = [group] if group else []
+        p = bundle.profile_plist(profile)
+        expires = _unix(p.get("ExpirationDate"))
+        if not isinstance(p.get("Entitlements"), dict):
+            raise InstallError("Apple 的描述文件里没有权限信息")
+        entitlements = dict(p["Entitlements"], **{"application-identifier": "%s.%s" % (team, main_new),
+                                                  "com.apple.developer.team-identifier": team})
     increased_memory = entitlements.get(INCREASED_MEMORY_ENTITLEMENT) is True
-    entitlements["application-identifier"] = "%s.%s" % (team, main_new)
-    entitlements["com.apple.developer.team-identifier"] = team
     if special in (SIDESTORE_LC, LIVECONTAINER):
-        entitlements["keychain-access-groups"] = ["%s.com.kdt.livecontainer.shared" % team] + [
-            "%s.com.kdt.livecontainer.shared.%d" % (team, n) for n in range(1, 128)]
+        if own is None or own.keeps_keychains_apart():
+            entitlements["keychain-access-groups"] = ["%s.com.kdt.livecontainer.shared" % prefix] + [
+                "%s.com.kdt.livecontainer.shared.%d" % (prefix, n) for n in range(1, 128)]
+        else:
+            log("install: 描述文件不允许 LiveContainer 的钥匙串组，它的应用将共用一个")
+    if extra:
+        entitlements = customize.merge_entitlements(entitlements, extra, prefix)
 
     # Every app and extension bundle: the app's profile and entitlements.
     planned = {}
@@ -325,15 +360,18 @@ def sign(ctx, sh, ipa_path, build, record):
         if b.kind == bundle.FRAMEWORK:
             continue
         new_id = main_new if b.dir == main.dir else extension_identifier(b.id, main.id, main_new)
-        planned[b.dir] = bundle.Signing(new_id, profile, dict(entitlements))
+        granted = dict(entitlements)
+        if own is not None and own.wildcard:
+            granted["application-identifier"] = "%s.%s" % (prefix, new_id)
+        planned[b.dir] = bundle.Signing(new_id, profile, granted)
 
-    # What AltServer gives AltStore-family apps.
-    cert = sh.cert
+    # What AltServer gives AltStore-family apps. A certificate of the user's own isn't put in them: they only sign with
+    # one of their Apple ID's.
     info_edits, add_files = {}, []
-    if grouped and group and special in (SIDESTORE, SIDESTORE_LC, ALTSTORE):
+    if groups and special in (SIDESTORE, SIDESTORE_LC, ALTSTORE):
         for b in bundles:
             if b.kind != bundle.FRAMEWORK:
-                info_edits.setdefault(b.dir, {})["ALTAppGroups"] = [group]
+                info_edits.setdefault(b.dir, {})["ALTAppGroups"] = list(groups)
     if special == ALTSTORE:
         info_edits.setdefault(main.dir, {})["ALTDeviceID"] = ctx.udid
     if special in (SIDESTORE, SIDESTORE_LC, ALTSTORE, STIKSTORE):
@@ -341,19 +379,16 @@ def sign(ctx, sh, ipa_path, build, record):
         if special == SIDESTORE_LC:
             target = next((b for b in bundles if b.kind == bundle.FRAMEWORK and b.id == "com.SideStore.SideStore"),
                           None)
-        if target is not None and cert.machine_id and cert.serial:
-            key, name = ("MachineID", "Certificate.p12") if special == STIKSTORE else (
+        if target is not None and machine_id and serial:
+            names, file = ("MachineID", "Certificate.p12") if special == STIKSTORE else (
                 "ALTCertificateID", "ALTCertificate.p12")
-            info_edits.setdefault(target.dir, {})[key] = cert.serial
-            add_files.append(("%s/%s" % (target.dir, name), p12.pkcs12(cert.der, cert.key, cert.machine_id, "siboot")))
-        if special == ALTSTORE and cert.machine_id and record is not None:
-            add_files.append(("%s/ALTPairingFile.dat" % main.dir, seal_pairing(record.handed_over(),
-                                                                                cert.machine_id)))
+            info_edits.setdefault(target.dir, {})[names] = serial
+            add_files.append(("%s/%s" % (target.dir, file), p12.pkcs12(leaf, key, machine_id, "siboot")))
+        if special == ALTSTORE and machine_id and record is not None:
+            add_files.append(("%s/ALTPairingFile.dat" % main.dir, seal_pairing(record.handed_over(), machine_id)))
 
-    leaf_info = der.cert_info(cert.der)
-    common_name = der.name_value(leaf_info.subject, "2.5.4.3") or ""
-    plan = bundle.Plan(codesign.Identity(cert.der, chain(cert.der), cert.key, team, common_name),
-                       planned, info_edits, add_files)
+    common_name = der.name_value(der.cert_info(leaf).subject, "2.5.4.3") or ""
+    plan = bundle.Plan(codesign.Identity(leaf, issuers, key, team, common_name), planned, info_edits, add_files)
     ctx.status("正在签名")
     started = time.monotonic()
     out = signed_path()
@@ -368,8 +403,9 @@ def sign(ctx, sh, ipa_path, build, record):
     log("install: 签名并打包用时 %.1f 秒（%.1f MB%s）" % (time.monotonic() - started, size / 1e6,
                                                              "，含增加内存上限" if increased_memory else ""))
     framework = next((b for b in bundles if b.kind == bundle.FRAMEWORK and b.id == "com.SideStore.SideStore"), None)
-    return Prepared(ipa=out, source=ipa_path, bundle_id=main_new, original_id=main.id, name=main.name,
-                    version=main.version, build=build, expires=expires, cert_serial=cert.serial,
+    return Prepared(ipa=out, source=ipa_path, bundle_id=main_new, original_id=original.id, name=main.name,
+                    version=original.version, shown_version=main.version, build=build, expires=expires,
+                    cert_serial=serial,
                     info=dict(main.info), executable="%s/%s" % (main.dir, main.executable),
                     sidestore_executable="%s/%s" % (framework.dir, framework.executable) if framework else None,
                     watch_apps=list(ipa.watch_apps))
@@ -418,9 +454,13 @@ def install(session, prepared, status):
 # (installed.json): `build` which of SideInstaller's builds it is ("" for
 # another app), `ipa` the IPA it was signed from, kept for signing it again.
 # `jit_requests`: the kinds of JIT request found in its code (bundle.jit_requests), read once at its first JIT
-# (`jit_read`).
-FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "build": "", "channel": "", "ipa": "",
-          "team": "", "cert_serial": "", "expires": 0, "installed_at": 0, "jit_requests": [], "jit_read": False}
+# (`jit_read`). `shown_version`: the version it says it is, when that was changed on the Customize page.
+# `signed_by`: the imported certificate that signs it (owncert.Pair.id), which its identifier depends
+# on; "" for the Apple ID.
+FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "shown_version": "", "build": "",
+          "channel": "", "ipa": "",
+          "team": "", "cert_serial": "", "signed_by": "", "expires": 0, "installed_at": 0, "jit_requests": [],
+          "jit_read": False}
 
 
 class Installed:
@@ -486,17 +526,19 @@ def profiles_on(session):
     return out
 
 
-def current_profile(session, bundle_id):
+def current_profile(session, bundle_id, team=None):
     """The profile an installed app runs under: its App ID's, the one that
-    lasts longest when the iPhone keeps several. None when there's none, or
-    the iPhone doesn't say."""
+    lasts longest when the device keeps several. `team`: that team's only, as
+    a wildcard App ID (`*`) can be anyone's. None when there's none, or the
+    device doesn't say."""
     try:
         kept = profiles_on(session)
     except Exception as e:
         log("refresh: 没能读取设备上的描述文件（%s）" % e)
         return None
-    return max((p for p in kept if _app_id_of(p) == bundle_id), key=lambda p: _unix(p.get("ExpirationDate")),
-               default=None)
+    return max((p for p in kept if _app_id_of(p) == bundle_id and
+                (team is None or team in (p.get("TeamIdentifier") or []))),
+               key=lambda p: _unix(p.get("ExpirationDate")), default=None)
 
 
 def _grants(new, old):
@@ -532,28 +574,35 @@ def replacement_problem(old, new, bundle_id, udid, at):
     return None
 
 
-def refresh_profile(ctx, session, sh, entry):
+def refresh_profile(ctx, session, sh, entry, own=None):
     """The quick refresh AltStore and SideStore do: an app signed with the
     certificate siboot still signs with only needs a new profile for its App
-    ID, which misagent installs; nothing is signed or uploaded. The profile's
-    expiry; InstallError says why it needs signing again."""
-    if entry.cert_serial != sh.cert.serial:
+    ID, which misagent installs; nothing is signed or uploaded. With `own`,
+    the user's certificate, that's the profile imported with it, a renewed one
+    since maybe. When the app then expires; InstallError says why it needs
+    signing again."""
+    if entry.cert_serial != (own or sh.cert).serial or entry.signed_by != (own.id if own else ""):
         raise InstallError("它是用另一张证书签名的")
-    app_id = next((a for a in sh.app_ids if a.identifier == entry.bundle_id), None)
-    if app_id is None:
-        raise InstallError("它的 App ID 已过期")
-    try:
-        profile = ctx.portal.profile(ctx.team.id, app_id)
-    except portal_mod.PortalError as e:
-        raise refused(e, str(e))
-    p = bundle.profile_plist(profile)
-    if not any(c == sh.cert.der for c in p.get("DeveloperCertificates") or []):
-        raise InstallError("新描述文件里没有列出它的证书")
-    problem = replacement_problem(current_profile(session, entry.bundle_id), p, entry.bundle_id, ctx.udid, now())
+    if own is not None:
+        profile, identifier = own.der, own.pattern
+        p = bundle.profile_plist(profile)
+    else:
+        identifier = entry.bundle_id
+        app_id = next((a for a in sh.app_ids if a.identifier == identifier), None)
+        if app_id is None:
+            raise InstallError("它的 App ID 已过期")
+        try:
+            profile = ctx.portal.profile(ctx.team.id, app_id)
+        except portal_mod.PortalError as e:
+            raise refused(e, str(e))
+        p = bundle.profile_plist(profile)
+        if not any(c == sh.cert.der for c in p.get("DeveloperCertificates") or []):
+            raise InstallError("新描述文件里没有列出它的证书")
+    problem = replacement_problem(current_profile(session, identifier, own and own.team), p, identifier, ctx.udid, now())
     if problem:
         raise InstallError(problem)
     try:
         services.install_profile(session, profile)
     except services.ServiceError as e:
         raise InstallError(str(e))
-    return _unix(p.get("ExpirationDate"))
+    return own.expires if own is not None else _unix(p.get("ExpirationDate"))

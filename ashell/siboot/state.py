@@ -86,10 +86,13 @@ def read_text(name, default=""):
 # app inside LiveContainer under "lc:" and its identifier), the page's theme
 # (Ann's mist by default) and its two colors, six hex digits each ("": the
 # theme's own), Pause to switch VPNs, 后台保活, and the anisette client
-# config (anisette.CLIENT_FIELDS).
+# config (anisette.CLIENT_FIELDS), the email of the Apple ID in use
+# (apple/accounts.py; "": the first), and the imported certificate installs
+# sign with (owncert.py; "": the Apple ID).
 DEFAULTS = {"jit_scripts": {}, "theme": "mist", "keepalive": True,
             "pause_for_vpn": False, "main_color": "", "secondary_color": "",
-            "auto_hotspot": False, "hotspot_delay": 5, "anisette_client": {}}
+            "auto_hotspot": False, "hotspot_delay": 5, "anisette_client": {}, "apple_id": "",
+            "signing_certificate": ""}
 
 _settings_lock = threading.Lock()
 

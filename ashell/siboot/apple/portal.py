@@ -7,6 +7,7 @@ import base64
 import calendar
 import datetime
 import json
+import os
 import plistlib
 import uuid
 
@@ -136,21 +137,26 @@ def spki_matches(spki, pkcs1_public):
     return pkcs1_public in spki
 
 
-def load_key():
+def _key_path(home, name="signing-key.der"):
+    """Each Apple ID has its own key (accounts.py)."""
+    return state.path(os.path.join(home, name))
+
+
+def load_key(home=""):
     try:
-        with open(state.path("signing-key.der"), "rb") as f:
+        with open(_key_path(home), "rb") as f:
             return crypto.rsa_from_der(f.read())
     except (OSError, ValueError, TypeError):
         return None
 
 
-def load_or_create_key():
-    key = load_key()
+def load_or_create_key(home=""):
+    key = load_key(home)
     if key is not None:
         return key
     log("portal: generating a 2048-bit signing key")
     key = crypto.rsa_generate(2048)
-    state.write_private(state.path("signing-key.der"), crypto.rsa_to_der(key))
+    state.write_private(_key_path(home), crypto.rsa_to_der(key))
     return key
 
 
@@ -207,6 +213,7 @@ def ios_certificate(c):
 class Portal:
     def __init__(self, gs, account):
         self.gs, self.account = gs, account
+        self.home = account.home if account else ""
 
     def _headers(self):
         try:
@@ -274,7 +281,7 @@ class Portal:
         """The team's iOS development certificates (`ios_certificate`), newest
         expiry last; `current` on the one made from `key` (siboot's own when
         None)."""
-        key = key if key is not None else load_key()
+        key = key if key is not None else load_key(self.home)
         modulus = crypto.rsa_public_pkcs1(key) if key is not None else None
         out = CertList()
         for c in self.certificates(team):
@@ -301,7 +308,7 @@ class Portal:
     def own_certificate(self, team):
         """The certificate siboot signs with, while Apple still lists it;
         never makes one (Tools › Certificates › Export)."""
-        key = load_key()
+        key = load_key(self.home)
         if key is None:
             return None
         modulus = crypto.rsa_public_pkcs1(key)
@@ -324,7 +331,7 @@ class Portal:
         nothing is revoked here: a certificate siboot cannot sign with is
         another tool's, or siboot's on another device with this Apple ID,
         and revoking it stops that one's apps; the caller asks (CERTS_FULL)."""
-        key = load_or_create_key()
+        key = load_or_create_key(self.home)
         modulus = crypto.rsa_public_pkcs1(key)
         for c in self.certificates(team):
             content = c.get("certContent")
@@ -481,20 +488,20 @@ class Portal:
         raise PortalError("Apple 拒绝了 %s（HTTP %d）：%s" % (capability, r.status, detail))
 
 
-def signs_with(key):
+def signs_with(key, home=""):
     """Whether siboot signs with `key` already."""
-    own = load_key()
+    own = load_key(home)
     return own is not None and crypto.rsa_public_pkcs1(own) == crypto.rsa_public_pkcs1(key)
 
 
-def use_key(key):
+def use_key(key, home=""):
     """Signs with `key` from now on: the key of a certificate Apple lists for
     the team (Tools › Certificates › Use SideStore's certificate), so siboot
     stops making a certificate of its own. The key it had is kept beside it."""
-    path = state.path("signing-key.der")
+    path = _key_path(home)
     try:
         with open(path, "rb") as f:
-            state.write_private(state.path("signing-key.previous.der"), f.read())
+            state.write_private(_key_path(home, "signing-key.previous.der"), f.read())
     except OSError:
         pass
     state.write_private(path, crypto.rsa_to_der(key))

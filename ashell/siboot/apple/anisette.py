@@ -253,8 +253,10 @@ class Headers:
 
 
 class Anisette:
-    def __init__(self, server, info):
-        self.server = server
+    """`home`: the folder of the Apple ID it's for (accounts.py)."""
+
+    def __init__(self, server, info, home=""):
+        self.server, self.home = server, home
         self.info = info
         self.config = client_config()
         self.keychain_id = os.urandom(16)
@@ -271,17 +273,17 @@ class Anisette:
             pass
 
     @classmethod
-    def for_claim(cls, server, adv, claim):
+    def for_claim(cls, server, adv, claim, home=""):
         """None when the claim does not fit (`claim_info`)."""
         info = claim_info(claim, adv)
-        return cls(server, info) if info else None
+        return cls(server, info, home) if info else None
 
     def state_path(self):
         host = self.server.removeprefix("https://").replace("/", "_").replace(":", "_")
         device = [self.info["client_info"]] + ["%s=%s" % (k, self.config[k]) for k in DEVICE_FIELDS[1:]
                                                if k in self.config]
         kind = hashlib.sha256("\n".join(device).encode()).hexdigest()[:8]
-        return state.path("anisette-%s-%s.plist" % (host, kind))
+        return state.path(os.path.join(self.home, "anisette-%s-%s.plist" % (host, kind)))
 
     def device_id(self):
         return self.config.get("customDeviceID") or str(uuid.UUID(bytes=self.keychain_id))

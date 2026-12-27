@@ -252,6 +252,12 @@ def open_p12(p12, password):
     """(certificate DER, RSA key) a .p12 holds: PBES2 encryption, as siboot,
     OpenSSL 3 and current Apple tools write it, PKCS#12's own Triple-DES and
     RC2, as OpenSSL 1.x and LibreSSL do, or none (SideSign's)."""
+    return open_all(p12, password)[:2]
+
+
+def open_all(p12, password):
+    """open_p12, and the archive's other certificates (DER): the issuer's, say
+    (owncert.py, a certificate of the user's own)."""
     try:
         return _open(p12, password)
     except ValueError as e:
@@ -321,7 +327,7 @@ def _open(p12, password):
     for c in certs:
         try:
             if public in der.cert_info(c).spki:
-                return c, key
+                return c, key, [other for other in certs if other is not c]
         except ValueError:
             pass
     raise P12Error("此 .p12 中没有与私钥对应的证书。")

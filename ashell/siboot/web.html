@@ -126,7 +126,7 @@ a { color: var(--accent); text-decoration: none; }
                background: var(--card); }
 .brand .titles { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .brand h1 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 600; }
-.brand .sub { color: var(--secondary); font-size: 15px; margin-top: -4px; }
+.brand .sub { color: var(--secondary); font-size: 15px; margin-top: -4px; max-width: 100%; overflow-wrap: anywhere; }
 .dotline { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--secondary); }
 .brand .note { color: var(--secondary); font-size: 15px; font-style: italic; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; transition: color .5s; }
@@ -139,6 +139,7 @@ a { color: var(--accent); text-decoration: none; }
 .section-title .icon { color: var(--accent); }
 .section-toggle { display: flex; align-items: center; justify-content: space-between; background: none; border: 0;
                   padding: 0; width: 100%; text-align: left; }
+.section-toggle .said { margin: 0 8px; flex: none; }
 .chev { transition: transform .35s var(--ease); }
 [aria-expanded="true"] > .chev { transform: rotate(90deg); }
 
@@ -156,6 +157,7 @@ a { color: var(--accent); text-decoration: none; }
 select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-size: 13px; font-weight: 600;
               color: var(--accent); background: var(--control); border: 0; border-radius: 999px; padding: 5px 11px;
               margin-top: 4px; max-width: 100%; }
+.row > select.pick { margin-top: 0; flex: none; }
 .pick input, .keptpick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 .menu { border-radius: 14px; background: var(--raised); border: 1px solid var(--hairline2); overflow: hidden;
@@ -185,6 +187,7 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .btn.primary:disabled { background: var(--control); color: var(--muted); opacity: 1; }
 .btn.small { min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; flex: none; }
 .btn.danger { color: var(--negative); }
+.btn span { overflow-wrap: anywhere; }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn, .field, .tool-tile, .row, .round, .linkish, .x {
   transition: transform .22s var(--ease), background-color .3s, color .3s, opacity .3s, border-color .3s, filter .22s;
@@ -221,6 +224,7 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
                 background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .25); transition: transform .25s; }
 .switch.on { background: var(--accent); border-color: var(--accent); }
 .switch.on .knob { transform: translateX(20px); }
+.switch:disabled { opacity: .4; }
 .row .text { display: flex; flex-direction: column; gap: 2px; }
 .record-mark { display: inline-flex; vertical-align: -3px; margin-left: 5px; }
 .record-mark .icon { width: 16px; height: 16px; stroke-width: 2.6; }
@@ -282,6 +286,12 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgb(var(--tint) / .25);
            border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* 开发者门户加载：三点跳动（和重新连接弹窗同一套动画），不转圈。 */
+.load-dots { display: inline-flex; gap: 5px; align-items: center; height: 10px; flex: none; }
+.load-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none;
+  animation: reconnect-dot 1.2s ease-in-out infinite; }
+.load-dots span:nth-child(2) { animation-delay: .18s; }
+.load-dots span:nth-child(3) { animation-delay: .36s; }
 .bar { height: 4px; border-radius: 2px; background: var(--control); overflow: hidden; }
 .bar > div { height: 100%; border-radius: 2px; background: var(--accent); transition: width .6s var(--ease); }
 .bar.indet > div { width: 35%; animation: indet 1.3s ease-in-out infinite; }
@@ -350,6 +360,18 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
 .popup .tip { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
 .popup .tip .icon { margin-top: 1px; }
 .popup .wait { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--secondary); }
+/* 开发者门户弹窗页面：整页高，顶栏和底栏钉住，中间列表滚动。 */
+.popup.portal { max-width: 560px; height: 100%; padding: 0; gap: 0; overflow: hidden; }
+.portal-bar { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+              padding: 14px 20px; background: var(--sheet-head); border-bottom: 1px solid var(--hairline);
+              -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.portal-bar h2 { font-size: 17px; }
+.portal-bar .linkish { justify-self: end; font-size: 17px; font-weight: 600; }
+.portal-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+               padding: 16px 20px 20px; overscroll-behavior: contain; }
+.portal-foot { flex: none; display: flex; justify-content: center; padding: 12px 20px calc(env(safe-area-inset-bottom) + 12px);
+               background: var(--sheet-head); border-top: 1px solid var(--hairline);
+               -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .popup .wait.warning { color: var(--warning); }
 .popup h2 .badge { vertical-align: 3px; }
 .popup.reconnecting { align-items: center; text-align: center; padding: 32px 24px 28px;
@@ -434,7 +456,7 @@ pre.log { margin: 0; max-height: 50vh; overflow: auto; font: 11px/1.45 var(--mon
   .popup { animation-name: fade; }
   .sheet { transition: none; }
   .spinner { animation-duration: 2.4s; }
-  .reconnect-dots span { animation: none; opacity: .55; }
+  .reconnect-dots span, .load-dots span { animation: none; opacity: .55; }
   .bar.indet > div { animation: none; width: 100%; opacity: .4; }
 }
 @keyframes fade { from { opacity: 0; } }
@@ -556,13 +578,14 @@ function icon(name, cls) {
 const card = (...kids) => h('section', {class: 'card'}, kids);
 const sectionTitle = (ic, text, extra) => h('div', {class: 'section-title'}, icon(ic), h('span', {class: 'grow'}, text), extra);
 const spinner = () => h('span', {class: 'spinner', 'aria-hidden': 'true'});
+const loadDots = () => h('span', {class: 'load-dots', 'aria-hidden': 'true'}, h('span'), h('span'), h('span'));
 const meta = (...kids) => h('p', {class: 'meta'}, kids);
 const kv = (k, v) => v == null || v === '' ? null : h('div', {class: 'row', 'data-k': k}, h('span', {class: 'k'}, k), h('span', {class: 'v'}, v));
 
 function button(label, onclick, o = {}) {
   const cls = 'btn ' + (o.primary ? 'primary' : 'secondary') + (o.small ? ' small' : '') + (o.danger ? ' danger' : '');
   return h('button', {class: cls, type: 'button', disabled: !!o.disabled, onclick, 'data-k': o.key,
-                      'aria-label': o.aria}, o.icon && icon(o.icon), h('span', null, label));
+                      'aria-label': o.aria}, o.spin && spinner(), o.dots && loadDots(), o.icon && icon(o.icon), h('span', null, label));
 }
 const primary = (label, onclick, o = {}) => button(label, onclick, Object.assign({primary: true}, o));
 const secondary = (label, onclick, o = {}) => button(label, onclick, o);
@@ -804,10 +827,11 @@ let quit = false;      // quit from this page
 const ui = {
   route: 'install', settings: false, picker: false, advanced: false, homeHelp: false, keptOpen: false, pickOpen: false, dlOpen: false, aniOpen: false,
   link: '', sourceUrl: '', anisetteUrl: '', clientOpen: false, client: null, asking: false,
-  reportOpen: false, report: null, portalOpen: false, cmdOpen: false, lat: '', lon: '',
+  reportOpen: false, report: null, portalOpen: false, portalLoading: false, portalExpand: false,
+  portalError: null, cmdOpen: false, lat: '', lon: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
-  search: {}, history: null, unsaved: null,
+  search: {}, history: null, unsaved: null, pair: null, custom: null, open: {},
 };
 
 // How siboot gets to this device, in the words every place uses (SideInstaller's ConnectionHelp): with a pairing file
@@ -838,6 +862,8 @@ const myDevice = () => deviceKind() === '设备' ? '我的设备' : '我的 ' + 
 const cancelled = error => /cancelled\.$/i.test(error || '');
 const buildOf = key => (S.builds.find(b => b.key === key) || S.builds[0]);
 const taskFor = tool => (S.task && S.task.tool === tool ? S.task : null);
+/** The imported certificate installs sign with (Tools › Certificates › 自己的证书), when it isn't the Apple ID. */
+const signedWith = () => (S.signing || []).find(c => c.id === S.settings.signing_certificate);
 const appArt = key => 'assets/' + (ART[key] || 'DownloadsLogo') + '.png?v=5';
 
 
@@ -1247,6 +1273,8 @@ function track(old, next) {
   else if (old.run.running && (next.run.error ? !cancelled(next.run.error) : stepsLeft(next.run.done))) ui.runPopup = true;
   const t = old.task, n = next.task;
   if (t && t.running && n && !n.running && n.tool === t.tool && !toolShown(n.tool)) toast(n.error || n.result, !!n.error);
+  // 开发者门户读完了才弹窗：点开时先加载，数据到了再打开弹窗页面。
+  if (ui.portalLoading && t && t.running && t.tool === 'settings' && !(n && n.running)) portalLoaded(n);
   if (ui.local && ui.local.loopback && ui.local.closeWhenOn && next.device.vpn === true) {
     ui.local = null;
     toast('回环已开启' + (next.device.via ? ' · ' + next.device.via : '') + '。');
@@ -1257,6 +1285,7 @@ function toolShown(tool) {
   const r = ui.route;
   if (tool === 'settings') return r === 'about';
   if (tool === 'about') return ui.settings || r === 'about';
+  if (tool === 'customize') return r === 'install/customize';
   if (tool === 'install') return r === 'install' || r.startsWith('tools/sources');
   if (tool === 'apps') return r === 'myapps' || r === 'tools/apps';
   return r === 'tools/' + tool;
@@ -1278,7 +1307,7 @@ function toast(text, bad) {
 function readHash() {
   let r = decodeURIComponent(location.hash.slice(1)) || 'install';
   if (r === 'certs') r = 'tools/certs';
-  const ok = ['install', 'myapps', 'tools', 'about'].includes(r) || TOOLS.some(t => r === 'tools/' + t.id)
+  const ok = ['install', 'install/customize', 'myapps', 'tools', 'about'].includes(r) || TOOLS.some(t => r === 'tools/' + t.id)
              || r.startsWith('tools/sources/');
   ui.route = ok ? r : 'install';
   ui.picker = false;
@@ -1347,15 +1376,23 @@ function render() {
   if (r === 'install') {
     fill('top', J(['top', busy()]), topBar);
     fill('header', J([S.device, S.self_pair, S.direct, S.update_available, taskFor('about'), busy()]), installHeader);
-    fill('app', J([S.choice, S.builds, S.custom, S.downloads, S.run.running, taskFor('install'), ui.picker, ui.upload, ui.keptOpen, busy()]), appCard);
+    fill('app', J([S.choice, S.builds, S.custom, S.customized, S.downloads, S.run.running, taskFor('install'), ui.picker, ui.upload, ui.keptOpen, busy()]), appCard);
     fill('req', J([S.device, S.self_pair, S.direct, S.run.running, busy(), ui.importing]), requirement);
-    fill('surface', J([S.run, S.choice, S.custom, busy(), !!ui.upload, S.builds, ui.runPopup]), surface);
-    fill('advanced', J([ui.advanced, S.choice, S.versions, S.builds, S.run.running]), advanced);
+    fill('surface', J([S.run, S.choice, S.custom, busy(), !!ui.upload, S.builds, ui.runPopup, signedWith()]), surface);
+    fill('advanced', J([ui.advanced, S.choice, S.customized, S.versions, S.builds, S.run.running]), advanced);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, '原作 FrizzleM · siboot V 由 vaeann 维护'));
+  } else if (r === 'install/customize') {
+    loadCustom();
+    const c = ui.custom;
+    fill('top', 'back', () => topBar('安装', 'install'));
+    fill('header', J([c.of, c.n]), customizeHeader);
+    fill('body', J([c.of, c.n, ui.open, ui.importing, S.run.running, taskFor('customize'), S.account.team, signedWith(),
+                    busy()]), customizeBody);
   } else if (r === 'myapps') {
     fill('top', J(['top', busy()]), topBar);
     fill('header', J([myApps(), S.update_available, taskFor('about'), busy()]), myAppsHeader);
-    fill('body', J([S.task, S.run.running, S.device.paired, S.apps, S.installed.length, S.catalog.length]), myAppsBody);
+    fill('body', J([S.task, S.run.running, S.device.paired, S.apps, S.installed.length, S.catalog.length, signedWith(),
+                    S.account.free]), myAppsBody);
   } else if (r === 'tools') {
     fill('top', J(['top', busy()]), topBar);
     fill('title', 'title', () => h('h1', {class: 'page-title'}, '工具'));
@@ -1363,10 +1400,11 @@ function render() {
   } else if (r === 'about') {
     fill('top', J(['top', busy()]), topBar);
     fill('header', J(['header', S.update_available, taskFor('about'), busy()]), () => [h('h1', {class: 'page-title'}, '设置'), updateBanner()]);
-    fill('body', J([S.account, S.anisette, S.anisette_servers, S.device, S.direct, S.downloads, ui.log,
+    fill('body', J([S.account, S.accounts, S.anisette, S.anisette_servers, S.device, S.direct, S.downloads, ui.log,
                     taskFor('settings'), taskFor('about'), S.version, busy(), S.loopback.wireguard && S.loopback.wireguard.error,
                     ui.homeHelp, ui.dlOpen, ui.aniOpen, S.settings, ui.clientOpen, ui.client, ui.asking,
-                    ui.reportOpen, ui.report, S.anisette_fields, ui.portalOpen, S.portal, S.app_ids, ui.cmdOpen]), settingsBody);
+                    ui.reportOpen, ui.report, S.anisette_fields, ui.portalOpen, ui.portalLoading, ui.portalError,
+                    S.portal, S.app_ids, ui.cmdOpen]), settingsBody);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, '原作 FrizzleM · siboot V 由 vaeann 维护'));
   } else if (r === 'tools/location') {
     fill('top', 'back', () => topBar('工具', 'tools'));
@@ -1384,7 +1422,7 @@ function render() {
     fill('header', tool.id, () => brand(tool.art, tool.title));
     fill('body', J([S.task, S.run.running, S.device, S.account, S[dataOf(tool.id)], S.installed, S.sources,
                     S.suggested, S.catalog, S.updates, S.refreshing, ui.appId, ui.importing, [...ui.caps], S.lc_apps,
-                    ui.search]), TOOL_BODIES[tool.id]);
+                    ui.search, S.signing, S.settings.signing_certificate, ui.pair]), TOOL_BODIES[tool.id]);
   }
   const dirty = jobs.filter(([el, sig]) => el._sig !== sig);
   if (dirty.length) {
@@ -1436,7 +1474,7 @@ function drawTabbar() {
     bar.replaceChildren(...TABS.map(([id, label, ic]) => h('button', {type: 'button', 'data-tab': id, onclick: () => go(id)},
       icon(ic), h('span', null, label))));
   }
-  const tab = ui.route.startsWith('tools') ? 'tools' : ui.route;
+  const tab = ui.route.startsWith('tools') ? 'tools' : ui.route.startsWith('install') ? 'install' : ui.route;
   for (const b of bar.children) {
     const on = b.getAttribute('data-tab') === tab;
     b.classList.toggle('on', on);
@@ -1486,9 +1524,19 @@ function appCard() {
         onclick: () => { if (i !== at) choose(b.key, ch); },
       }, channelName(ch)))));
   }
+  if (b.key !== 'custom' && S.customized[b.key]) kids.push(customizeRow(b.key, b.short));
   if (taskFor('install')) kids.push(taskBox('install'));
   return card(kids);
 }
+
+/** Leads to what's changed in the app before it's signed, and says what is. */
+const customizeRow = (key, name) => h('div', {class: 'rows', 'data-k': 'customize'},
+  h('button', {class: 'row choice', type: 'button', 'data-k': 'customize',
+               onclick: () => { if (S.choice.build !== key) choose(key, S.choice.channel); go('install/customize'); }},
+    icon('sliders', 'accent'),
+    h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, '自定义 ' + name),
+      h('div', {class: 'meta ellipsis'}, S.customized[key] ? '已改：' + S.customized[key] : '它的名称、图标等')),
+    icon('chevron', 'muted')));
 
 function importControl() {
   const c = S.custom, up = ui.upload;
@@ -1503,6 +1551,7 @@ function importControl() {
       h('div', {class: 'strong ellipsis'}, c.name + (c.version ? ' ' + c.version : '')),
       h('div', {class: 'meta ellipsis'}, [c.bundle_id, fmtSize(c.size)].filter(Boolean).join(' · ')),
       c.recognized && h('div', {class: 'meta'}, '将按 ' + buildOf(c.recognized).name + ' 设置'))),
+    c && customizeRow('custom', c.name),
     h('label', {class: 'field pick', 'data-k': 'choose'}, file, icon(c ? 'refresh' : 'file', 'muted'),
       h('span', {class: 'grow'}, up ? '正在发送 ' + up.name : c ? '选择其他 IPA' : '选择一个 IPA'),
       up && h('span', {class: 'meta'}, up.pct + '%')),
@@ -1581,7 +1630,7 @@ function surface() {
   const r = S.run;
   const out = [];
   if (r.running || r.error || r.done) out.push(progressCard(r));
-  else out.push(installButton());
+  else out.push(installButton(), signedWith() && meta('用你的证书「' + signedWith().name + '」签名，不用登录 Apple ID。'));
   return out;
 }
 
@@ -1639,7 +1688,7 @@ function advanced() {
     if (ui.advanced) loadVersions();
     render();
   }}, sectionTitle('sliders', '高级'), icon('chevron', 'chev muted'));
-  if (!open) return card(head);
+  if (!open) return card(head, !S.customized[b.key] && customizeRow(b.key, b.short));
   const key = b.key + '|' + S.choice.channel;
   const v = S.versions && S.versions.key === key ? S.versions : null;
   if (!v) setTimeout(loadVersions);
@@ -1659,7 +1708,7 @@ function advanced() {
   else body = [h('div', {class: 'rows'}, row('latest', '最新版', '', !picked, () => pick(null, null)),
     v.list.map((rel, i) => row(rel.url, rel.version, fmtDay(rel.date), !!picked && picked.url === rel.url, () => pick(i, rel)))),
     v.list.length === 0 && meta(S.choice.channel === 'nightly' ? '每夜构建始终安装最新构建。' : '没有其他版本。')];
-  return card(head, body);
+  return card(head, !S.customized[b.key] && customizeRow(b.key, b.short), body);
 }
 
 /** Asks for the releases of what's picked, once each time the pick changes. */
@@ -1669,6 +1718,207 @@ function loadVersions() {
   if ((S.versions && S.versions.key === key) || ui.versionsAsked === key) return;
   ui.versionsAsked = key;
   act('load_versions', null, true);
+}
+
+
+// ----------------------------------------------------- Install › Customize
+// What the app picked on the Install tab is changed to before it's signed (customize.py), as on SideInstaller's page. A
+// change is kept as it's made, so a page iOS loads again loses none.
+
+/** Reads what siboot has of the app picked: again once another is, or its IPA was downloaded. */
+function loadCustom() {
+  const key = S.choice.build, of = JSON.stringify([key, key === 'custom' ? S.custom : [S.choice, S.downloads]]);
+  if (ui.custom && ui.custom.of === of) return;
+  // `n`: how often what's shown changed; `sent`: the change sent last, the only one whose answer is shown.
+  const read = ui.custom = {of, key, data: null, error: '', n: 0, sent: Promise.resolve()};
+  act('customize', {app: key}, true).then(j => {
+    if (j.ok) read.data = j; else read.error = j.message || 'siboot V 没有回应。';
+    read.n++;
+    render();
+  });
+}
+
+/** Sends a change, after those before it. siboot answers with all the choices as they are now. */
+function customSend(action, args) {
+  const c = ui.custom;
+  const sent = c.sent = c.sent.then(() => act(action, Object.assign({app: c.key}, args))).then(j => customAnswer(c, sent, j));
+  return sent;
+}
+function customAnswer(c, sent, j) {
+  if (ui.custom === c && !j.ok) ui.custom = null;       // what's shown may not be so: read again
+  else if (c.sent === sent) for (const k of ['choices', 'icon', 'entitlements']) c.data[k] = j[k];
+  c.n++;
+  render();
+  return j;
+}
+/** A switch or a list: shown as it'll be at once. */
+function customSet(patch) {
+  Object.assign(ui.custom.data.choices, patch);
+  ui.custom.n++;
+  render();
+  return customSend('customize_set', {choices: patch});
+}
+
+/** The app as it'll be. */
+function customizeHeader() {
+  const d = ui.custom.data;
+  if (!d || d.missing) return brand(ART[S.choice.build], '自定义应用', null, buildOf(S.choice.build).name);
+  const own = d.contents, now = d.choices;
+  const art = d.icon || own.icon;
+  return brand(art || 'DownloadsLogo', '自定义应用', null, (now.name || own.name) + ' ' + (now.version || own.version));
+}
+
+function customizeBody() {
+  const c = ui.custom, b = buildOf(c.key), d = c.data, off = S.run.running;
+  if (c.error) {
+    return card(h('p', {class: 'error'}, c.error),
+                h('div', {class: 'btns'}, secondary('重试', () => { ui.custom = null; render(); }, {icon: 'refresh'})));
+  }
+  if (!d) return h('div', {class: 'center'}, spinner(), meta('正在读取应用'));
+  if (d.missing && c.key === 'custom') {
+    return card(meta('请先选择一个 IPA。'), h('div', {class: 'btns'}, secondary('前往安装', () => go('install'), {icon: 'install'})));
+  }
+  if (d.missing) {
+    return [taskBox('customize'), card(meta('siboot V 先下载 ' + b.name + '，看看里面有什么。安装时就用这一份。'),
+      h('div', {class: 'btns'}, primary('下载 ' + b.name, () => act('customize_get', {app: c.key}), {icon: 'install', disabled: busy()})))];
+  }
+  const own = d.contents, now = d.choices, name = now.name || own.name;
+  return [
+    off && card(meta('安装正在进行。结束后才能改。')),
+    card(sectionTitle('sliders', '应用'),
+      h('div', {class: 'btns'},
+        fileButton('选择图标', file => readFile(file, data => customIcon('data:' + (file.type || 'image/png') + ';base64,' + data)),
+                   {disabled: off, accept: 'image/*'}),
+        own.icons.length > 0 && secondary('备选图标', customAlternates, {disabled: off}),
+        d.icon && secondary('用它自己的图标', () => customSend('customize_icon', {pictures: {}}), {disabled: off})),
+      h('div', {class: 'rows'}, customValue('名称', 'name', own.name, '', {autocapitalize: 'words'}),
+        customValue('包名', 'bundle_id', own.bundle_id, signedWith()
+          ? '新包名会装成另一个副本，有它自己的数据。'
+          : '签名会在末尾加上你的团队 ID' + (S.account.team ? '（.' + S.account.team + '）' : '') + '。新包名会装成另一个副本，' +
+            '有它自己的数据，还会用掉你 Apple ID 的一个 App ID。'),
+        customValue('版本', 'version', own.version, ''))),
+    customFold('contents', 'apps', '框架和扩展', keptCount(own.frameworks.length + own.plugins.length, now.removed.length),
+      () => own.frameworks.length + own.plugins.length ? [
+        own.frameworks.length > 0 && [h('div', {class: 'subhead'}, '框架'), customKeep('removed', own.frameworks, off)],
+        own.plugins.length > 0 && [h('div', {class: 'subhead'}, '扩展'), customKeep('removed', own.plugins, off)],
+        meta('关掉一个就不装进应用。组件、分享等扩展去掉没事；应用少了它需要的框架就打不开。')]
+        : meta('这个应用没有框架和扩展。')),
+    customFold('dylibs', 'link', '它加载的库', keptCount(own.dylibs.length, now.removed_dylibs.length), () => [
+      own.dylibs.length > 0 ? customKeep('removed_dylibs', own.dylibs.map(path => ({path})), off) : meta('应用没加载它自己的库。'),
+      own.dylibs.length > 0 && meta('关掉一个，应用就不再加载它：被塞进应用的库就是这样去掉的。关掉应用需要的，它就打不开。'),
+      own.system > 0 && meta(own.system + ' 个系统库没显示。')]),
+    customFold('entitlements', 'seal', '权限', now.entitlements ? '来自文件' : '无', () => [
+      now.entitlements && h('div', {class: 'rows'}, h('div', {class: 'row', 'data-k': 'file'}, h('div', {class: 'grow strong break'}, now.entitlements),
+        secondary('移除', () => customSend('customize_entitlements', {name: '', data: ''}), {small: true, danger: true, disabled: off})),
+        d.entitlements.map(([k, v]) => h('div', {class: 'row', 'data-k': k}, h('div', {class: 'grow text'}, h('div', {class: 'break'}, k),
+          h('div', {class: 'meta break'}, v))))),
+      h('div', {class: 'btns'}, fileButton(now.entitlements ? '选另一个文件' : '选权限文件', customEntitlements, {disabled: off})),
+      meta('它们会签在描述文件给的权限之上，同名的替换。App ID 和团队始终来自描述文件。描述文件不允许的会让应用装不上，' +
+           '免费 Apple ID 允许的很少。')]),
+    customFold('properties', 'gear', '属性', '', () => customProperties(own, now, off)),
+    primary('安装 ' + name, () => { go('install'); act('install'); }, {icon: 'install', disabled: busy()}),
+    S.customized[c.key] && secondary('重置', () => localPopup({title: '撤销全部改动？', ok: '重置', danger: true,
+      message: '为它选的图标和权限文件也会去掉。', onok: () => customSend('customize_reset')}),
+      {danger: true, disabled: off}),
+  ];
+}
+
+/** "12", or "9 / 12" once some are left out. */
+const keptCount = (all, without) => without ? all - without + ' / ' + all : String(all);
+
+/** A part of the page that opens with a tap. */
+function customFold(id, ic, title, said, body) {
+  const open = !!ui.open[id];
+  return h('section', {class: 'card', 'data-k': id}, h('button', {class: 'section-toggle', type: 'button', 'aria-expanded': String(open),
+    onclick: () => { ui.open[id] = !open; render(); }}, h('div', {class: 'grow'}, sectionTitle(ic, title)),
+    said && h('span', {class: 'meta said'}, said), icon('chevron', 'chev muted')), open && body());
+}
+
+const customSwitch = (label, on, off, change, note) => h('div', {class: 'row', 'data-k': label},
+  h('div', {class: 'grow text'}, h('div', {class: 'break'}, label), note && h('div', {class: 'meta'}, note)),
+  h('button', {class: 'switch' + (on ? ' on' : ''), type: 'button', role: 'switch', disabled: off,
+               'aria-checked': on ? 'true' : 'false', 'aria-label': label, onclick: () => change(!on)},
+    h('span', {class: 'knob'})));
+/** Switches for what's in the app: on keeps a part, off leaves it out. */
+function customKeep(field, list, off) {
+  const without = ui.custom.data.choices[field];
+  return h('div', {class: 'rows'}, list.map(x => customSwitch(x.path.replace(/^(Frameworks|PlugIns|Extensions)\//, ''),
+    !without.includes(x.path), off, on => customSet({[field]: without.filter(p => p !== x.path).concat(on ? [] : [x.path])}), fmtSize(x.size))));
+}
+function customPick(label, field, options, off) {
+  const now = ui.custom.data.choices[field];
+  return h('label', {class: 'row', 'data-k': field}, h('span', {class: 'grow'}, label), h('select', {class: 'pick', disabled: off,
+    'aria-label': label, value: now, onchange: e => { e.target.blur(); customSet({[field]: e.target.value}); }},
+    options.map(([value, text]) => h('option', {value, selected: value === now}, text))));
+}
+
+/** A value of the app's own, which a popup types over. Typed as it was, it's the app's own again. */
+function customValue(label, field, own, message, input) {
+  const now = ui.custom.data.choices[field];
+  const save = async typed => {
+    if (!typed.trim()) { toast('请先输入。', true); return false; }
+    if (field === 'bundle_id' && !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$/.test(typed.trim())) {
+      toast('包名只能有字母、数字、连字符和点。', true);
+      return false;
+    }
+    return (await customSend('customize_set', {choices: {[field]: typed.trim() === own ? '' : typed.trim()}})).ok === true;
+  };
+  return h('button', {class: 'row choice', type: 'button', 'data-k': field, disabled: S.run.running, onclick: () => localPopup({
+    icon: 'sliders', title: label, message, ok: '保存', check: save,
+    input: Object.assign({type: 'text', value: now || own, placeholder: own || label, enterkeyhint: 'done'}, input),
+    also: now && ['用应用自己的：' + own, () => customSend('customize_set', {choices: {[field]: ''}})]})},
+    h('div', {class: 'grow text'}, h('div', {class: 'meta'}, label), h('div', {class: 'break'}, now || own || '未知',
+      now && h('span', {class: 'badge'}, '已改'))), icon('chevron', 'muted'));
+}
+
+/** A picture, filling a square, as each of the files an icon has. */
+function customIcon(src) {
+  return new Promise(done => {
+    const img = new Image();
+    const refuse = () => { toast('这张图片读不了。', true); done(); };
+    img.onerror = refuse;
+    img.onload = () => {
+      const w = img.naturalWidth, high = img.naturalHeight, pictures = {};
+      if (!w || !high) return refuse();
+      for (const side of ui.custom.data.icon_sides) {
+        const cv = document.createElement('canvas'), pen = cv.getContext('2d'), fill = Math.max(side / w, side / high);
+        cv.width = cv.height = side;
+        pen.imageSmoothingQuality = 'high';
+        pen.drawImage(img, (side - w * fill) / 2, (side - high * fill) / 2, w * fill, high * fill);
+        pictures[side] = cv.toDataURL('image/png').split(',')[1];
+      }
+      done(customSend('customize_icon', {pictures}));
+    };
+    img.src = src;
+  });
+}
+function customAlternates() {
+  const pick = src => { closeLocal(); customIcon(src); };
+  localPopup({build: () => popup({icon: 'apps', title: '备选图标', body: h('div', {class: 'rows'},
+    ui.custom.data.contents.icons.map(i => h('button', {class: 'row choice', type: 'button', onclick: () => pick(i.icon)},
+      h('img', {class: 'appicon', src: i.icon, alt: ''}), h('span', {class: 'grow break'}, i.name)))),
+    actions: secondary('取消', closeLocal)})});
+}
+/** Entitlements to sign the app with, as a plist: Xcode's .entitlements, or what another signer exported. */
+function customEntitlements(file) {
+  if (file.size > 1 << 18) return toast(file.name + ' 不是权限列表。', true);
+  readFile(file, data => customSend('customize_entitlements', {name: file.name, data}));
+}
+
+function customProperties(own, now, off) {
+  const flip = (label, field, note) => customSwitch(label, now[field], off, on => customSet({[field]: on}), note);
+  return [
+    h('div', {class: 'rows'},
+      customPick('外观', 'appearance', [['', '默认'], ['Light', '浅色'], ['Dark', '深色']], off),
+      customPick('最低 iOS', 'minimum_os', [['', '默认' + (own.minimum_os ? '（' + own.minimum_os + '）' : '')]].concat(
+        ['18.0', '17.0', '16.0', '15.0', '14.0'].map(v => [v, 'iOS ' + v])), off),
+      customPick('Liquid Glass', 'liquid_glass', [['', '默认'], ['off', '关'], ['on', '开']], off)),
+    meta('Liquid Glass 关：保持 iOS 26 之前的样子。开：让应用报 iOS 26 的 SDK，iOS 就用 Liquid Glass 画它；不是每个应用都受得了。'),
+    h('div', {class: 'rows'}, flip('在「文件」中显示它的文件', 'files_access'), flip('文档浏览器', 'document_browser'),
+      flip('ProMotion（120 Hz）', 'promotion'), flip('游戏模式', 'game_mode'), flip('iPad 全屏', 'full_screen'),
+      own.url_schemes && flip('去掉 URL 方案', 'no_url_schemes', '指向它的链接不再打开它。'),
+      flip('翻译里的名称也改', 'rename_translations',
+           '新名称也会写进应用的翻译名称，主屏幕先显示那个。'))];
 }
 
 // ------------------------------------------------------------- My apps tab
@@ -1704,7 +1954,8 @@ function myAppIcon(a) {
 
 function myAppsBody() {
   const mine = myApps();
-  const lasts = meta(S.account.free === false ? '付费团队的应用有效期为一年。'
+  const lasts = meta(signedWith() ? '用你的证书签名的应用，有效期到证书或描述文件到期为止。'
+                   : S.account.free === false ? '付费团队的应用有效期为一年。'
                                               : '免费 Apple ID 的应用有效期为 7 天，续签后重新计时。');
   if (!S.device.paired) {
     return [taskBox('apps'), S.installed.length
@@ -1827,16 +2078,78 @@ function certsBody() {
   };
   return [
     taskBox('certs'),
-    card(h('div', {class: 'btns'}, secondary(certs ? '重新加载' : '加载证书', () => act('certs'), {disabled: busy()})),
+    signingCard(),
+    card(sectionTitle('person', 'Apple ID 的证书'),
+      h('div', {class: 'btns'}, secondary(certs ? '重新加载' : '加载证书', () => act('certs'), {disabled: busy()})),
       certs && (certs.length ? h('div', {class: 'rows'}, certs.map(row)) : meta('没有证书。'))),
-    card(sectionTitle('file', '来自其他设备'),
-      meta('在另一台 iPhone 或 iPad 上导出了这个 Apple ID 的证书？导入 .p12 文件，siboot V 在这里也用它签名，' +
-           '这样免费 Apple ID 下两台设备都不会吊销对方的证书。'),
-      h('div', {class: 'btns'}, fileButton('导入证书', importCertificate))),
+    card(sectionTitle('file', '同一 Apple ID 的另一台设备'),
+      meta('在另一台 iPhone 或 iPad 上导出了这个 Apple ID 的证书？导入那个 .p12 文件，siboot V 在这里也用它签名，' +
+           '这样免费 Apple ID 下两台设备都不会吊销对方的证书。这和上面「自己的证书」不同：这个还是要登录这个 Apple ID。'),
+      h('div', {class: 'btns'}, fileButton('导入另一台设备的 .p12', importCertificate))),
     card(sectionTitle('seal', 'SideStore 的证书'),
       meta('使用 SideStore 的证书签名，这样两个应用就不会互相吊销对方的证书。'),
       secondary('使用 SideStore 的证书', askSideStore, {icon: 'seal', disabled: busy()})),
   ];
+}
+
+// ------------------------------------------------------ Tools › Certificates › 自己的证书
+// What installs sign with: the Apple ID, or a certificate and provisioning profile of the user's own (owncert.py).
+// `ui.pair`: the files picked so far, and which one is still needed. Not the .p12 from another device below: that one
+// is this Apple ID's, and signing in is still needed.
+function signingCard() {
+  const now = S.settings.signing_certificate, needs = ui.pair && ui.pair.needs;
+  const row = (id, title, said, remove) => h('div', {class: 'row choice' + (now === id ? ' on' : ''), role: 'button',
+      'aria-pressed': String(now === id), 'data-k': id || 'apple', onclick: () => {
+        if (now === id || busy()) return;
+        S.settings = Object.assign({}, S.settings, {signing_certificate: id});    // until siboot's answer
+        render();
+        act('signing_choose', {id});
+      }},
+    h('div', {class: 'grow text'}, h('div', {class: 'strong break'}, title), said),
+    now === id && icon('check', 'accent'), remove);
+  return card(sectionTitle('seal', '自己的证书（不用 Apple ID）'),
+    meta('安装时用什么签名。续签一个应用时，用签它时用的那张。'),
+    h('div', {class: 'rows'}, row('', 'Apple ID', h('div', {class: 'meta break'}, S.account.email || '还没登录')),
+      (S.signing || []).map(c => {
+        const e = expiry(c.expires, true);
+        return row(c.id, c.name, c.broken ? h('div', {class: 'meta warning'}, '读不了了，请重新导入。') : [
+          h('div', {class: 'meta break'}, c.kind + ' · ' + c.team), h('div', {class: 'meta ' + e.tone}, e.text),
+          c.here === false && h('div', {class: 'meta warning'}, thisDevice() + '不在它的描述文件里。')],
+          secondary('删除', ev => { ev.stopPropagation(); removeSigning(c); },
+                    {small: true, danger: true, disabled: busy()}));
+      })),
+    h('div', {class: 'btns'},
+      fileButton(needs === 'certificate' ? '选 .p12 文件' : needs === 'profile' ? '选 .mobileprovision 文件'
+                                         : '导入证书和描述文件',
+                 importSigning, {multiple: true, key: 'signing-import'}),
+      needs && secondary('取消', () => { ui.pair = null; render(); })),
+    meta(needs ? '已选 ' + ui.pair.files.map(f => f.name).join('、') + '。还需要它的' +
+                 (needs === 'profile' ? '描述文件（.mobileprovision）' : '证书（.p12）') + '。'
+               : '现成的个人、企业或付费证书：.p12 和它的描述文件（.mobileprovision）一起选，或一个一个选，' +
+                 '或选它们所在的 .zip。导入后安装不用登录 Apple ID，应用有效期到证书或描述文件到期为止。'));
+}
+function importSigning(picked) {
+  if (picked.reduce((all, f) => all + f.size, 0) > 4 << 20) return toast('这太大了，不像是证书文件。', true);
+  readFiles(picked, async read => {
+    const files = [...(ui.pair ? ui.pair.files : []), ...read];
+    const send = async password => {
+      const j = await act('signing_import', {files, password});
+      if (j.password) toast(j.password, true);
+      if (j.ok && !j.needs && j.password == null) toast('安装改用这张证书签名了。');
+      return j;
+    };
+    const j = await send('');
+    ui.pair = j.needs ? {files, needs: j.needs} : null;
+    render();
+    if (j.password != null) localPopup({art: 'CertsLogo', title: '导入证书和描述文件', ok: '导入',
+      message: '请输入这个 .p12 的密码。密码是给你证书的人定的。',
+      input: {type: 'password', placeholder: '密码', autocomplete: 'off'},
+      check: async password => { const again = await send(password); return again.ok === true && again.password == null; }});
+  });
+}
+function removeSigning(c) {
+  localPopup({title: '删除这张证书？', ok: '删除', danger: true, onok: () => act('signing_remove', {id: c.id}),
+    message: '「' + c.name + '」和它的描述文件会从 siboot V 里删掉。已经用它签名的应用，在到期之前还能继续用。'});
 }
 
 function exportCert() {
@@ -1856,7 +2169,7 @@ function exportCert() {
 function importCertificate(file) {
   if (file.size > 1 << 16) return toast(file.name + ' 不是 .p12 证书文件。', true);
   readFile(file, data => localPopup({
-    art: 'CertsLogo', title: '导入证书', ok: '导入',
+    art: 'CertsLogo', title: '导入另一台设备的证书', ok: '导入',
     message: file.name + '。请输入导出时设置的密码；如果当时没有设置密码，请留空。',
     input: {type: 'password', placeholder: '密码（可选）', autocomplete: 'off'},
     check: async password => (await act('import_cert', {data, password})).ok === true,
@@ -1875,27 +2188,31 @@ async function askSideStore() {
 /** A button that picks a small file in Files, for `picked`. A label around the file input, as the IPA picker: no
  *  `accept`, which would grey out .mobiledevicepairing files. */
 function fileButton(label, picked, o = {}) {
-  if (busy() || ui.importing) return button(label, null, Object.assign({icon: 'file', disabled: true}, o));
-  const file = h('input', {type: 'file', onchange: e => {
-    const f = e.target.files[0];
+  if (busy() || ui.importing || o.disabled) return button(label, null, Object.assign({}, o, {icon: 'file', disabled: true}));
+  const file = h('input', {type: 'file', multiple: !!o.multiple, accept: o.accept, onchange: e => {
+    const files = [...e.target.files];
     e.target.value = '';
-    if (!f) return;
-    if (busy()) toast('siboot V 正忙。', true); else picked(f);
+    if (!files.length) return;
+    if (busy()) toast('siboot V 正忙。', true); else picked(o.multiple ? files : files[0]);
   }});
   return h('label', {class: 'btn pick ' + (o.primary ? 'primary' : 'secondary') + (o.small ? ' small' : ''),
                      'data-k': o.key || label}, file, icon('file'), h('span', null, label));
 }
-/** A small file whole, in base64, for `done`. */
-function readFile(file, done) {
+/** Small files whole, in base64: `done([{name, data}])`. */
+async function readFiles(files, done) {
+  const read = file => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({name: file.name, data: String(reader.result).split(',')[1] || ''});
+    reader.onerror = () => reject(new Error('无法读取 ' + file.name + '。'));
+    reader.readAsDataURL(file);
+  });
   ui.importing = true;
   render();
-  const reader = new FileReader();
-  reader.onload = async () => {
-    try { await done(String(reader.result).split(',')[1] || ''); } finally { ui.importing = false; render(); }
-  };
-  reader.onerror = () => { ui.importing = false; render(); toast('无法读取 ' + file.name + '。', true); };
-  reader.readAsDataURL(file);
+  try { await done(await Promise.all(files.map(read))); } catch (e) { toast(e.message, true); }
+  ui.importing = false;
+  render();
 }
+const readFile = (file, done) => readFiles([file], ([f]) => done(f.data));
 
 /** Import pairing file, as SideInstaller has it: a pairing file a computer made, picked in Files and sent whole (a
  *  few KB, in base64). Below iOS 27, which can't pair with itself, the way to pair; from 27 on, optional. */
@@ -2413,7 +2730,45 @@ function reportSection() {
   ];
 }
 
-function portalSection() {
+/** 开发者门户读完（或读失败）：停动画，要弹窗的这时才弹窗。 */
+function portalLoaded(task) {
+  if (!ui.portalLoading) return;
+  ui.portalLoading = false;
+  ui.portalError = (task && task.tool === 'settings' && task.error) || null;
+  if (ui.portalExpand) ui.portalOpen = true;
+  ui.portalExpand = false;
+  render();
+}
+
+/** 读取开发者门户。没弹窗时先加载、读好再弹窗，弹窗里就是有数据的；
+ *  已弹窗时点「刷新数据」，旧数据留着，按钮上三点跳动。 */
+function loadPortal() {
+  if (ui.portalLoading || !S.account.email) return;
+  if (busy()) return toast('siboot V 正忙。', true);
+  ui.portalLoading = true;
+  ui.portalExpand = !ui.portalOpen;
+  ui.portalError = null;
+  render();
+  act('portal').then(j => {
+    if (!j.ok) { ui.portalLoading = false; ui.portalExpand = false; render(); return; }
+    // 兜底：任务快到轮询没看见它跑过时，track 等不到结束，这里收尾。
+    const check = () => {
+      if (!ui.portalLoading) return;
+      if (S && S.task && S.task.tool === 'settings' && S.task.running) return setTimeout(check, 1000);
+      portalLoaded(S && S.task);
+    };
+    setTimeout(check, 1500);
+  });
+}
+
+function togglePortal() {
+  if (ui.portalLoading && !ui.portalOpen) return;   // 正在加载，读好自己弹窗
+  if (ui.portalOpen) { ui.portalOpen = false; render(); return; }
+  if (S.portal || !S.account.email) { ui.portalOpen = true; render(); return; }
+  loadPortal();
+}
+
+function portalPopup() {
   const p = S.portal, refused = (p && p.refused) || {};
   const list = (title, part, items, row) => [
     h('div', {class: 'strong', style: 'padding-top:10px'}, title),
@@ -2422,20 +2777,29 @@ function portalSection() {
       : items.length ? h('div', {class: 'rows'}, items.map(row)) : meta('没有。')];
   const simple = (name, sub) => h('div', {class: 'row'}, h('div', {class: 'grow text'},
     h('div', {class: 'strong ellipsis'}, name), sub && h('div', {class: 'meta ellipsis'}, sub)));
-  return h('div', null,
-    meta('这个团队在 Apple 那里有什么，只看不改。' + (p && p.left != null ? '免费团队还剩 ' + p.left + ' 个 App ID 名额。' : '')),
-    h('div', {class: 'btns'}, secondary(p ? '重新读取' : '读取', () => act('portal'), {disabled: busy() || !S.account.email})),
-    !S.account.email && meta('先登录 Apple ID。'),
-    list('App ID', 'app_ids', S.app_ids, a => simple(a.name || a.identifier,
-      [a.identifier, (a.capabilities || []).join('、')].filter(Boolean).join(' · '))),
-    list('描述文件', 'profiles', p && p.profiles, f => h('div', {class: 'row', 'data-k': f.id},
-      h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, f.name || f.identifier),
-        h('div', {class: 'meta ellipsis'}, [f.identifier, f.managed ? 'Apple 管理' : '手动'].filter(Boolean).join(' · '))),
-      secondary('下载', async () => { const j = await act('portal_profile', {id: f.id});
-        if (j.ok && j.file) offerFile(j.file); }, {small: true, disabled: busy()}))),
-    list('应用组', 'groups', p && p.groups, g => simple(g.name || g.identifier, g.identifier)),
-    list('设备', 'devices', p && p.devices, d => simple(d.name || d.kind,
-      [d.kind, d.disabled ? '已停用' : ''].filter(Boolean).join(' · '))));
+  // 读失败又没旧数据：弹窗里只有红字原因和底部「刷新数据」，不摆四张空列表。
+  const shown = !!p;
+  return h('div', {class: 'popup portal'},
+    h('div', {class: 'portal-bar'}, h('span'), h('h2', null, '开发者门户'),
+      h('button', {class: 'linkish', type: 'button',
+                   onclick: () => { ui.portalOpen = false; render(); }}, '完成')),
+    h('div', {class: 'portal-body'},
+      meta('这个团队在 Apple 那里有什么，只看不改。' + (p && p.left != null ? '免费团队还剩 ' + p.left + ' 个 App ID 名额。' : '')),
+      ui.portalError && h('p', {class: 'error'}, ui.portalError),
+      !S.account.email && meta('先登录 Apple ID。'),
+      shown && list('App ID', 'app_ids', S.app_ids, a => simple(a.name || a.identifier,
+        [a.identifier, (a.capabilities || []).join('、')].filter(Boolean).join(' · '))),
+      shown && list('描述文件', 'profiles', p && p.profiles, f => h('div', {class: 'row', 'data-k': f.id},
+        h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, f.name || f.identifier),
+          h('div', {class: 'meta ellipsis'}, [f.identifier, f.managed ? 'Apple 管理' : '手动'].filter(Boolean).join(' · '))),
+        secondary('下载', async () => { const j = await act('portal_profile', {id: f.id});
+          if (j.ok && j.file) offerFile(j.file); }, {small: true, disabled: busy()}))),
+      shown && list('应用组', 'groups', p && p.groups, g => simple(g.name || g.identifier, g.identifier)),
+      shown && list('设备', 'devices', p && p.devices, d => simple(d.name || d.kind,
+        [d.kind, d.disabled ? '已停用' : ''].filter(Boolean).join(' · ')))),
+    h('div', {class: 'portal-foot'},
+      secondary('刷新数据', loadPortal,
+                {small: true, dots: ui.portalLoading, disabled: busy() || ui.portalLoading || !S.account.email})));
 }
 
 // ------------------------------------------------ 设置 › 命令
@@ -2477,6 +2841,35 @@ function commandsSection() {
   ];
 }
 
+// 设置 › Apple ID：保存的账号（apple/accounts.py），点一个就切换成当前账号，和 SideInstaller 一样。
+function accountCard() {
+  const a = S.account, several = (S.accounts || []).length > 1;
+  const signs = x => !x.team ? '用到它时再问它的团队。' :
+    (x.free == null ? '' : x.free ? '免费 · ' : '付费 · ') + x.team_name + ' (' + x.team + ')';
+  return card(sectionTitle('person', several ? 'Apple ID（多个）' : 'Apple ID'),
+    several ? [meta('安装和工具用带对勾的那个。续签应用时用签了它的那个。'),
+      h('div', {class: 'rows'}, S.accounts.map(x => {
+        const on = x.email === a.email;
+        return h('button', {class: 'row choice' + (on ? ' on' : ''), type: 'button', 'data-k': x.email,
+                            'aria-pressed': String(on), disabled: busy(),
+                            onclick: () => { if (!on) act('account_use', {email: x.email}); }},
+          h('div', {class: 'grow text'}, h('div', {class: 'strong break'}, x.email),
+            h('div', {class: 'meta break'}, signs(x))),
+          on && icon('check', 'accent'));
+      }))]
+    : a.email ? h('div', {class: 'rows'}, kv('Apple ID', a.email),
+                  kv('团队', a.team ? a.team_name + ' (' + a.team + ')' : ''),
+                  kv('类型', a.free == null ? '' : a.free ? '免费' : '付费'))
+              : meta('未登录。'),
+    taskBox('account'),
+    h('div', {class: 'btns'},
+      secondary(a.email ? '添加 Apple ID' : '登录', () => act('account_add'), {disabled: busy()}),
+      a.team && secondary('更换团队', () => act('forget_team'), {disabled: busy()}),
+      a.email && secondary('退出登录', () => localPopup({title: '要退出 ' + a.email + ' 吗？', ok: '退出登录', danger: true,
+        message: '已安装的应用在到期前仍可继续使用。续签它签的应用时需要它再登录。',
+        onok: () => act('sign_out', {email: a.email})}), {danger: true, disabled: busy()})));
+}
+
 function settingsBody() {
   const a = S.account, d = S.device;
   const radio = (label, on, pick) => h('button', {class: 'row choice' + (on ? ' on' : ''), type: 'button', 'data-k': label, onclick: pick},
@@ -2495,23 +2888,15 @@ function settingsBody() {
     });
   };
   return [
-    card(sectionTitle('person', 'Apple ID'),
-      a.email ? h('div', {class: 'rows'}, kv('Apple ID', a.email), kv('团队', a.team ? a.team_name + ' (' + a.team + ')' : ''),
-                  kv('类型', a.free == null ? '' : a.free ? '免费' : '付费'))
-              : meta('未登录。'),
-      a.email && h('div', {class: 'btns'},
-        a.team && secondary('更换团队', () => act('forget_team'), {disabled: busy()}),
-        secondary('退出登录', () => localPopup({title: '要退出登录吗？', ok: '退出登录', danger: true,
-          message: '已安装的应用在到期前仍可继续使用。', onok: () => act('sign_out')}), {danger: true, disabled: busy()}))),
-    card(sectionTitle('list', '开发者门户'),
+    accountCard(),
+    card(sectionTitle('seal', '开发者门户'),
       h('div', {class: 'rows'},
         h('button', {class: 'row choice', type: 'button', 'data-k': '开发者门户',
-                     'aria-expanded': ui.portalOpen ? 'true' : 'false',
-                     onclick: () => { ui.portalOpen = !ui.portalOpen; render(); }},
-          h('span', {class: 'grow'}, '开发者门户'),
-          h('span', {class: 'meta'}, '只读'),
-          icon('chevron', 'chev muted'))),
-      ui.portalOpen && portalSection()),
+                     'aria-haspopup': 'dialog', onclick: togglePortal},
+          h('span', {class: 'grow text'}, h('span', null, '团队资料'),
+            h('span', {class: 'meta'}, 'App ID、描述文件、应用组、设备')),
+          ui.portalLoading && !ui.portalOpen ? loadDots()
+            : [h('span', {class: 'meta'}, '只读'), icon('chevron', 'chev muted')]))),
     card(sectionTitle('lock', 'Anisette 服务器'),
       ui.aniOpen && meta('自动模式会依次尝试每个服务器。'),
       !ui.aniOpen && h('div', {class: 'rows'},
@@ -2753,6 +3138,10 @@ function drawOverlay() {
   } else if (ui.runPopup && !S.run.running && (S.run.done || S.run.error)) {
     sig = shape = 'run' + JSON.stringify([S.run.done, S.run.error, S.run.guide]);
     build = runPopup;
+  } else if (ui.portalOpen) {
+    sig = JSON.stringify([S.portal, S.app_ids, ui.portalLoading, ui.portalError, S.account.email, busy()]);
+    shape = 'portal';
+    build = portalPopup;
   } else if (S.mobile.note && !busy()) {
     sig = shape = 'mobile-note';
     build = notePopup;
@@ -2781,12 +3170,14 @@ function drawOverlay() {
 function questionPopup(q) {
   const cancel = () => answer(q.id, null);
   if (q.kind === 'signin') {
-    const email = textInput('q-email', {type: 'email', placeholder: 'Apple ID', value: q.email, autocomplete: 'username', inputmode: 'email'});
+    // q.only：续签需要这个 Apple ID（签了那个应用的那个），只能输它的密码。
+    const email = q.only ? h('div', {class: 'strong break'}, q.email)
+      : textInput('q-email', {type: 'email', placeholder: 'Apple ID', value: q.email, autocomplete: 'username', inputmode: 'email'});
     const pass = h('input', {class: 'field input', type: 'password', placeholder: '密码', autocomplete: 'current-password',
                              'data-key': 'q-pass', enterkeyhint: 'go'});
     const send = () => {
-      const e = email.value.trim(), p = pass.value;
-      if (!e || !p) return toast('请输入你的 Apple ID 和密码。', true);
+      const e = q.only ? q.email : email.value.trim(), p = pass.value;
+      if (!e || !p) return toast(q.only ? '请输入它的密码。' : '请输入你的 Apple ID 和密码。', true);
       pass.value = '';
       answer(q.id, {email: e, password: p});
     };
@@ -3033,19 +3424,23 @@ function localBuild(l) {
   if (field) field.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
   return popup({art: l.art, icon: l.art ? null : l.icon || (l.danger ? 'warn' : 'about'), tone: l.danger ? 'negative' : null,
                 title: l.title, body: [l.message && h('p', {class: 'msg'}, l.message), field],
-                actions: [button(l.ok || '好', ok, {primary: !l.danger, danger: l.danger}), secondary('取消', closeLocal)]});
+                actions: [button(l.ok || '好', ok, {primary: !l.danger, danger: l.danger}),
+                          l.also && secondary(l.also[0], () => { closeLocal(); l.also[1](); }),
+                          secondary('取消', closeLocal)]});
 }
 
 function runPopup() {
   const r = S.run;
-  const close = () => { ui.runPopup = false; if (r.done) dismissRun(); else render(); };
+  const close = () => { ui.runPopup = false; render(); };
   const open = url => openLink(url);
   if (r.done) {
     const d = r.done;
     return popup({art: appArt(r.build), title: d.trust ? (d.lc_certificate ? '最后几步：' : '最后一步：') + '信任 ' + r.name
                                              : d.lc_certificate ? '最后一步：LiveContainer 的证书' : d.title,
+      // `trust`: true, or the enterprise developer's name.
       body: [d.trust && steps(['打开「设置」›「通用」›「VPN 与设备管理」。',
-                               '点按「开发者 App」下的你的 Apple ID，然后点按「信任」。',
+                               d.trust === true ? '点按「开发者 App」下的你的 Apple ID，然后点按「信任」。'
+                                                : '点按「企业级 App」下的「' + d.trust + '」，然后点按「信任」。',
                                '打开 ' + r.name + '。']),
              notes(d.notes),
              d.lc_certificate && h('p', {class: 'msg'}, 'LiveContainer 的无 JIT 模式需要 siboot V 的证书。')],

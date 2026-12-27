@@ -190,6 +190,35 @@ class Bundles(unittest.TestCase):
             self.assertEqual(sorted(res["files2"]), ["._legit", "embedded.mobileprovision"])
         helpers.rmtree(d)
 
+    def test_links_out_of_the_app_and_special_modes_are_left_out(self):
+        """A link only stays when reading it shows it leads somewhere in the
+        app; setuid, setgid and sticky bits go."""
+        inside = bundle.link_stays_inside
+        self.assertTrue(all(inside(t, 1) for t in ("A", "Versions/Current/X", "../Shared", "./a", "../a/./b")))
+        self.assertFalse(any(inside(t, 1) for t in ("", "/etc/passwd", "../../x", "a/../b", "a/../../x")))
+        d = scratch("links")
+        src, out_path = os.path.join(d, "in.ipa"), os.path.join(d, "out.ipa")
+        link = 0o120777
+        make_ipa(src, [
+            ("Payload/A.app/Info.plist", info("com.a", "A"), 0o644),
+            ("Payload/A.app/A", macho(0x8000), 0o106755),
+            ("Payload/A.app/data", b"x", 0o104644),
+            ("Payload/A.app/embedded.mobileprovision", b"../../Library/x", link),
+            ("Payload/A.app/sub/up", b"../data", link),
+            ("Payload/A.app/sub/out", b"../../data", link)])
+        ipa = bundle.Ipa(src)
+        self.assertEqual(ipa.stray_links, ["Payload/A.app/embedded.mobileprovision", "Payload/A.app/sub/out"])
+        plan = bundle.Plan(self.id, {"Payload/A.app": bundle.Signing("com.a.T", b"profile",
+                                                                     {"application-identifier": "T.com.a.T"})})
+        ipa.write(bundle.sign(ipa, plan, out_path))
+        with zipfile.ZipFile(out_path) as z:
+            modes = {i.filename: i.external_attr >> 16 for i in z.infolist()}
+            self.assertEqual(z.read("Payload/A.app/embedded.mobileprovision"), b"profile")
+        self.assertEqual({n.rsplit("/", 1)[-1]: oct(m & 0o7777) for n, m in modes.items() if n.endswith(("/A", "data"))},
+                         {"A": "0o755", "data": "0o644"})
+        self.assertEqual([n for n, m in modes.items() if m & 0o170000 == 0o120000], ["Payload/A.app/sub/up"])
+        helpers.rmtree(d)
+
     def test_peek_counts_and_refusals(self):
         d = scratch("peek")
         path = os.path.join(d, "a.ipa")

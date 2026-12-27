@@ -36,6 +36,8 @@ SLOT_DER_ENTITLEMENTS = 7
 SLOT_SIGNATURE = 0x10000
 
 MOST_COMMANDS = 4 << 20     # the most of a Mach-O's load commands siboot reads
+ROOM = 8 << 10              # read after them: where a signature's goes, and what macho.py changes
+ZERO_FILL = (0x1, 0xC, 0x12)        # kinds of section that take no room in the file
 
 # The JIT requests an app makes of a debugger, as the little-endian words of
 # their instructions: `brk #0xf00d` (StikDebug's universal.js) and `brk
@@ -132,13 +134,15 @@ class Thin:
                 seg = _Segment(_le64(head, off + 32), _le64(head, off + 40), _le64(head, off + 48), off)
                 if seg.filesize > 0:
                     last = max(last, seg.fileoff)
-                for i in range(_le32(head, off + 64)):
+                sections = _le32(head, off + 64)
+                starts = [seg.fileoff] if not sections and seg.filesize else []
+                for i in range(sections):
                     s = off + 72 + i * 80
                     if s + 80 > off + size:
                         break
-                    o = _le32(head, s + 48)
-                    if o:
-                        first_section = o if first_section is None else min(first_section, o)
+                    if _le32(head, s + 64) & 0xFF not in ZERO_FILL:
+                        starts.append(_le32(head, s + 48))
+                first_section = min([o for o in starts + [first_section] if o], default=None)
                 if name.startswith(b"__TEXT\0"):
                     text = seg
                 elif name.startswith(b"__LINKEDIT\0"):
@@ -211,16 +215,45 @@ def read_exact(f, n):
 def read_head(f, length, first=b""):
     """A thin Mach-O's first bytes, from `f` (at its start, after `first`;
     `length` bytes in all): a page at least, and its load commands with room
-    for one more."""
+    for more."""
     head = bytes(first)
     want = min(length, PAGE)
     if len(head) < want:
         head += read_exact(f, want - len(head))
     if len(head) >= 24:
-        commands = min(32 + _le32(head, 20) + 16, length, MOST_COMMANDS)
+        commands = min(32 + _le32(head, 20) + ROOM, length, MOST_COMMANDS)
         if len(head) < commands:
             head += read_exact(f, commands - len(head))
     return head
+
+
+def head_of(data):
+    """The same first bytes of a thin Mach-O that's whole in memory."""
+    return read_head(_Bytes(data), len(data))
+
+
+def first_head(f, length):
+    """A Mach-O's first architecture, from `f` at its start: (its first
+    bytes, as `read_head` gives them, and its size)."""
+    first = read_exact(f, 4)
+    if first in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+        wide = first[3] == 0xBF
+        fat = first + read_exact(f, 36)
+        if len(fat) < 40:
+            raise SignError("二进制文件被截断")
+        at, length = struct.unpack_from(">QQ" if wide else ">II", fat, 16)
+        if at < len(fat):
+            raise SignError("fat 头无效")
+        for skipped in range(len(fat), at, 1 << 20):
+            read_exact(f, min(1 << 20, at - skipped))
+        first = read_exact(f, 4)
+    return read_head(f, length, first), length
+
+
+def first_slice(data):
+    """The first bytes of a Mach-O's first architecture, from a whole file or
+    from the first bytes of a thin one."""
+    return data if is_thin(data) else first_head(_Bytes(data), len(data))[0]
 
 
 def _blob(magic, payload):
@@ -336,15 +369,19 @@ def cms(cd, identity, sign=True):
     return der.seq(der.oid("1.2.840.113549.1.7.2"), der.ctx(0, signed_data))
 
 
-def sign_thin(f, length, target, identity, out, first=b""):
+def sign_thin(f, length, target, identity, out, first=b"", changed=None):
     """Signs one architecture in one pass, as its `length` bytes come from
     `f` (`first` already read from it), writing the signed file to `out` as
     it goes; returns the signature (its SuperBlob). The signature's size is
     known before any page is hashed (the CMS has the same size whatever it
     signs), so the header that announces it is written first, every page
     hashed once on its way out, and one RSA signature made. Only the header
-    and the page hashes are kept: a big binary is never whole in memory."""
+    and the page hashes are kept: a big binary is never whole in memory.
+    `changed`: its first bytes with other load commands (macho.py), signed in
+    place of its own."""
     head = read_head(f, length, first)
+    if changed is not None:
+        head = changed + head[len(changed):]
     mach = Thin(head, length)
     code_end = mach.code_end()
     dataoff = (code_end + 15) & ~15
