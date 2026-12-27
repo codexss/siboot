@@ -228,6 +228,8 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .record-mark.warn { color: var(--warning); }
 .record-mark.off { color: var(--muted); }
 .row.record-missing .v { color: var(--muted); }
+.cmd { font: 600 15px/1.35 var(--mono); overflow-wrap: anywhere; }
+.cmd-copy { color: var(--accent); font-size: 13px; flex: none; }
 
 .badge { display: inline-block; margin-left: 8px; padding: 2px 7px; border-radius: 6px; font-size: 12px;
          font-weight: 600; color: var(--accent); background: rgb(var(--tint) / .12); vertical-align: 1px; }
@@ -520,6 +522,7 @@ const ICONS = {
   antenna: 'M12 10.4V21M12 10.4a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8zM9 6a4.2 4.2 0 0 0 0 6M15 6a4.2 4.2 0 0 1 0 6' +
            'M6.2 3.5a7.8 7.8 0 0 0 0 11M17.8 3.5a7.8 7.8 0 0 1 0 11',
   wifi: 'M3.8 9.6a11.6 11.6 0 0 1 16.4 0M6.8 12.8a7.4 7.4 0 0 1 10.4 0M9.8 15.9a3.1 3.1 0 0 1 4.4 0M12 19.2v.01',
+  terminal: 'M3.5 5h17v14h-17zM7 9.5l3 2.5-3 2.5M12.5 15H17',
 };
 
 /** Four app tiles, for My apps (SideInstaller's square.grid.2x2). */
@@ -776,6 +779,7 @@ const TOOLS = [
   {id: 'entitlements', title: '权限', art: 'EntitlementsLogo'},
   {id: 'apps', title: '侧载应用', art: 'AppsLogo'},
   {id: 'sources', title: '软件源', art: 'SourcesLogo'},
+  {id: 'location', title: '模拟定位', art: 'LocationLogo'},
 ];
 /** The capabilities a free Apple ID can be granted, as SideInstaller lists them. */
 const CAPS = [
@@ -800,7 +804,7 @@ let quit = false;      // quit from this page
 const ui = {
   route: 'install', settings: false, picker: false, advanced: false, homeHelp: false, keptOpen: false, pickOpen: false, dlOpen: false, aniOpen: false,
   link: '', sourceUrl: '', anisetteUrl: '', clientOpen: false, client: null, asking: false,
-  reportOpen: false, report: null,
+  reportOpen: false, report: null, portalOpen: false, cmdOpen: false, lat: '', lon: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
   search: {}, history: null, unsaved: null,
@@ -1362,8 +1366,12 @@ function render() {
     fill('body', J([S.account, S.anisette, S.anisette_servers, S.device, S.direct, S.downloads, ui.log,
                     taskFor('settings'), taskFor('about'), S.version, busy(), S.loopback.wireguard && S.loopback.wireguard.error,
                     ui.homeHelp, ui.dlOpen, ui.aniOpen, S.settings, ui.clientOpen, ui.client, ui.asking,
-                    ui.reportOpen, ui.report, S.anisette_fields]), settingsBody);
+                    ui.reportOpen, ui.report, S.anisette_fields, ui.portalOpen, S.portal, S.app_ids, ui.cmdOpen]), settingsBody);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, '原作 FrizzleM · siboot V 由 vaeann 维护'));
+  } else if (r === 'tools/location') {
+    fill('top', 'back', () => topBar('工具', 'tools'));
+    fill('header', 'location', () => brand('LocationLogo', '模拟定位'));
+    fill('body', J([S.task, S.location, busy()]), locationBody);
   } else if (r.startsWith('tools/sources/')) {
     const key = r.slice('tools/sources/'.length);
     fill('top', 'back', () => topBar('软件源', 'tools/sources'));
@@ -1736,6 +1744,30 @@ function toolGrid() {
   return h('div', {class: 'grid'}, TOOLS.map((t, i) => h('button', {class: 'tool-tile', type: 'button', style: '--t:' + i,
     onclick: () => go('tools/' + t.id)}, h('img', {src: 'assets/' + t.art + '.png?v=5', alt: ''}), h('span', null, t.title),
     t.id === 'sources' && S.updates.length > 0 && h('span', {class: 'count', 'aria-label': S.updates.length + ' updates'}, S.updates.length))));
+}
+
+function locationBody() {
+  const loc = S.location || {};
+  const set = () => {
+    const lat = parseFloat(ui.lat), lon = parseFloat(ui.lon);
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+      return toast('这不是有效的经纬度。', true);
+    act('location_set', {lat, lon}).then(j => { if (j.ok && j.message) toast(j.message); });
+  };
+  return [
+    taskBox('location'),
+    card(meta(loc.active && loc.at
+        ? '位置已设定为 ' + loc.at[0].toFixed(5) + ', ' + loc.at[1].toFixed(5) + '，保持中。切后台靠保活维持，关掉 siboot V 自动恢复真实位置。'
+        : '输入经纬度定点模拟。需要开发者模式和开发者磁盘镜像（和 JIT 同一个，只下载一次）。纯蜂窝靠热点时，热点闲置停广播定位会断、自动恢复真实位置。'),
+      h('div', {class: 'linkrow'},
+        textInput('lat', {placeholder: '纬度，如 31.23040', value: ui.lat, inputmode: 'decimal',
+          oninput: e => { ui.lat = e.target.value; }}),
+        textInput('lon', {placeholder: '经度，如 121.47370', value: ui.lon, inputmode: 'decimal',
+          oninput: e => { ui.lon = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') set(); }})),
+      h('div', {class: 'btns'},
+        primary(loc.active ? '改到这里' : '设定位置', set, {disabled: busy()}),
+        loc.active && secondary('恢复真实位置', () => act('location_reset'), {disabled: busy()}))),
+  ];
 }
 
 /** A tool's task: its progress while it runs, then what came of it. */
@@ -2281,7 +2313,7 @@ function clientSection() {
   return [
     meta('siboot V 向 Apple 报的登录设备。字段空着就是 siboot V 自己的值；填了别的，Apple 可能拒绝登录。'),
     h('div', {class: 'btns'},
-      secondary(ui.asking ? '询问中…' : '用服务器的', askServer, {disabled: !idle}),
+      secondary(ui.asking ? '询问中…' : '从服务器获取', askServer, {disabled: !idle}),
       fileButton('导入', importClient),
       secondary('导出', async () => { const j = await act('anisette_export'); if (j.ok) offerFile(j.file); },
                 {disabled: changed})),
@@ -2372,9 +2404,76 @@ function reportSection() {
       secondary('打开 GitHub 报告', issue, {disabled: !ready}),
       secondary('保存报告文件', async () => { const j = await ask('file'); if (j) offerFile(j.file); },
                 {disabled: !ready}),
-      secondary('预览', async () => { const j = await ask('text'); if (j) set({preview: j.text}); })),
+      secondary(r.preview != null ? '收起' : '预览', async () => {
+        if (r.preview != null) return set({preview: null});
+        const j = await ask('text'); if (j) set({preview: j.text});
+      })),
     meta(ready || ui.asking ? 'GitHub 报告打开就是填好的。日志太长装不下时先复制，你粘在末尾。' : '先写发生了什么。'),
     r.preview != null && h('pre', {class: 'log'}, r.preview),
+  ];
+}
+
+function portalSection() {
+  const p = S.portal, refused = (p && p.refused) || {};
+  const list = (title, part, items, row) => [
+    h('div', {class: 'strong', style: 'padding-top:10px'}, title),
+    refused[part] ? meta('Apple 拒绝读取：' + refused[part])
+      : items == null ? meta('还没读取。')
+      : items.length ? h('div', {class: 'rows'}, items.map(row)) : meta('没有。')];
+  const simple = (name, sub) => h('div', {class: 'row'}, h('div', {class: 'grow text'},
+    h('div', {class: 'strong ellipsis'}, name), sub && h('div', {class: 'meta ellipsis'}, sub)));
+  return h('div', null,
+    meta('这个团队在 Apple 那里有什么，只看不改。' + (p && p.left != null ? '免费团队还剩 ' + p.left + ' 个 App ID 名额。' : '')),
+    h('div', {class: 'btns'}, secondary(p ? '重新读取' : '读取', () => act('portal'), {disabled: busy() || !S.account.email})),
+    !S.account.email && meta('先登录 Apple ID。'),
+    list('App ID', 'app_ids', S.app_ids, a => simple(a.name || a.identifier,
+      [a.identifier, (a.capabilities || []).join('、')].filter(Boolean).join(' · '))),
+    list('描述文件', 'profiles', p && p.profiles, f => h('div', {class: 'row', 'data-k': f.id},
+      h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, f.name || f.identifier),
+        h('div', {class: 'meta ellipsis'}, [f.identifier, f.managed ? 'Apple 管理' : '手动'].filter(Boolean).join(' · '))),
+      secondary('下载', async () => { const j = await act('portal_profile', {id: f.id});
+        if (j.ok && j.file) offerFile(j.file); }, {small: true, disabled: busy()}))),
+    list('应用组', 'groups', p && p.groups, g => simple(g.name || g.identifier, g.identifier)),
+    list('设备', 'devices', p && p.devices, d => simple(d.name || d.kind,
+      [d.kind, d.disabled ? '已停用' : ''].filter(Boolean).join(' · '))));
+}
+
+// ------------------------------------------------ 设置 › 命令
+// 全部命令（main.py 的 USAGE）：点一行复制，快捷指令里粘贴就能用。
+const COMMANDS = [
+  ['sibootv', '打开 siboot V'],
+  ['sibootv apps', '列出侧载应用和剩余天数'],
+  ['sibootv refresh', '续签全部应用'],
+  ['sibootv refresh 包名', '只续签一个应用，包名换成它的'],
+  ['sibootv openjit APP [script]', '用 JIT 打开 APP，填它的包名；script 可不填'],
+  ['sibootv openjit lc APP [script]', '在 LiveContainer 里用 JIT 打开 APP，填它的标识'],
+  ['sibootv install APP [nightly]', '装应用：sidestore、livecontainer、sideinstaller、madeira、altstore；单独版 LiveContainer 写 livecontainer-only；加 nightly 装每夜版'],
+  ['sibootv install 文件或链接', '装一个 .ipa，填文件路径或下载链接'],
+  ['sibootv pairing', '看配对状态'],
+  ['sibootv pairing save [文件夹]', '保存配对文件，文件夹可不填'],
+  ['sibootv pairing import 文件', '导入配对文件'],
+  ['sibootv pairing apps', '把配对写入你的应用'],
+  ['sibootv update', '更新 siboot V'],
+  ['sibootv log', '打印日志'],
+  ['sibootv --version', '看版本号'],
+];
+
+function commandsSection() {
+  return [
+    h('div', {class: 'subhead'}, '快捷指令用法'),
+    h('ol', {class: 'guide'},
+      h('li', null, h('span', null, '打开「快捷指令」，新建一个快捷指令。')),
+      h('li', null, h('span', null, '添加操作：' + APP() + ' 的「执行命令」（Execute Command）。')),
+      h('li', null, h('span', null, '命令填下面任意一条，「打开应用」选是。'))),
+    meta('例：命令填 sibootv refresh，运行就续签全部应用；只续签一个填 sibootv refresh 包名。'),
+    meta('「打开应用」一定要选是，保持 ' + APP() + ' 在前台直到跑完。不打开应用在后台跑，约 10 秒就会被系统掐断，连设备、下载、签名的命令跑不完。'),
+    h('div', {class: 'subhead'}, '全部命令（点一行复制）'),
+    meta('在 ' + APP() + ' 终端里直接输入也能用。命令里的 APP、包名、文件换成你自己的。'),
+    h('div', {class: 'rows'}, COMMANDS.map(([cmd, what]) =>
+      h('button', {class: 'row choice', type: 'button', 'data-k': cmd, 'aria-label': '复制 ' + cmd,
+                   onclick: () => copyText(cmd)},
+        h('span', {class: 'grow text'}, h('span', {class: 'cmd'}, cmd), h('span', {class: 'meta'}, what)),
+        h('span', {class: 'cmd-copy'}, '复制')))),
   ];
 }
 
@@ -2404,6 +2503,15 @@ function settingsBody() {
         a.team && secondary('更换团队', () => act('forget_team'), {disabled: busy()}),
         secondary('退出登录', () => localPopup({title: '要退出登录吗？', ok: '退出登录', danger: true,
           message: '已安装的应用在到期前仍可继续使用。', onok: () => act('sign_out')}), {danger: true, disabled: busy()}))),
+    card(sectionTitle('list', '开发者门户'),
+      h('div', {class: 'rows'},
+        h('button', {class: 'row choice', type: 'button', 'data-k': '开发者门户',
+                     'aria-expanded': ui.portalOpen ? 'true' : 'false',
+                     onclick: () => { ui.portalOpen = !ui.portalOpen; render(); }},
+          h('span', {class: 'grow'}, '开发者门户'),
+          h('span', {class: 'meta'}, '只读'),
+          icon('chevron', 'chev muted'))),
+      ui.portalOpen && portalSection()),
     card(sectionTitle('lock', 'Anisette 服务器'),
       ui.aniOpen && meta('自动模式会依次尝试每个服务器。'),
       !ui.aniOpen && h('div', {class: 'rows'},
@@ -2517,6 +2625,15 @@ function settingsBody() {
       colorRows('secondary_color', '副色', '页面和卡片背景'),
       colorMode() &&
         h('div', {class: 'btns'}, secondary('恢复主题', clearColors))),
+    card(sectionTitle('terminal', '命令'),
+      h('div', {class: 'rows'},
+        h('button', {class: 'row choice', type: 'button', 'data-k': '命令',
+                     'aria-expanded': ui.cmdOpen ? 'true' : 'false',
+                     onclick: () => { ui.cmdOpen = !ui.cmdOpen; render(); }},
+          h('span', {class: 'grow'}, '全部命令与快捷指令用法'),
+          h('span', {class: 'meta'}, COMMANDS.length + ' 条'),
+          icon('chevron', 'chev muted'))),
+      ui.cmdOpen && commandsSection()),
     card(sectionTitle('power', 'siboot V ' + S.version), taskBox('about'),
       h('div', {class: 'btns'},
         secondary('检查更新', () => act('update'), {disabled: busy()}),

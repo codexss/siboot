@@ -26,6 +26,9 @@ lists them."""
 import hashlib
 import json
 import os
+import re
+import ssl
+import time
 import zipfile
 
 from . import VERSION, http, state
@@ -516,57 +519,155 @@ def amount(done, total):
     return "%d / %d MB" % (mb, max(total // 1000000, mb)) if total > 0 else "%d MB" % mb
 
 
+# 下载等服务器回答、等下一块文件的时间（秒）。
+ANSWER, STALLED = 60, 30
+# 断了再要一次之前等多久（秒）：文件还没开始到时，和已经到了一部分时。
+# 一直没有新的到，就按这个表等完为止；有新的到，重新数。
+FIRST_PAUSES, PAUSES = (1, 3), (2, 4, 8, 15)
+IDENTITY = {"Accept-Encoding": "identity"}      # 要原样字节，剩下的才能按位置接着要
+
+
+class _Part:
+    """已经到的一部分下载，在 `dest` 里：`etag`、`total` 是整个文件的大小，
+    服务器不说时是 None 和 0。"""
+
+    def __init__(self, dest):
+        self.file, self.etag, self.changed = open(dest, "wb"), None, None
+        self.start_over()
+
+    def start_over(self):
+        self.file.seek(0)
+        self.file.truncate()
+        self.digest, self.size, self.total, self.pending, self.held = hashlib.sha256(), 0, 0, [], 0
+
+    def add(self, piece):
+        self.digest.update(piece)
+        self.size += len(piece)
+        self.pending.append(piece)
+        self.held += len(piece)
+        if self.held >= 4 << 20:
+            self.flush()
+
+    def flush(self):
+        self.file.write(b"".join(self.pending))
+        self.pending, self.held = [], 0
+
+    def request(self):
+        """要缺的那一段、且是同一个文件的请求头。"""
+        if not self.size:
+            return IDENTITY
+        same = self.changed if (self.etag or "W/").startswith("W/") else self.etag     # 弱 ETag 不能放这里
+        return dict(IDENTITY, Range="bytes=%d-" % self.size, **({"If-Range": same} if same else {}))
+
+    def takes(self, r):
+        """这个回答接着已有的往下写，还是从头开始写。服务器不支持续传时
+        它回 200 整份，就从头写；回 206 但位置、总大小或 ETag 对不上，
+        说明不是接着的那一段或已经换了文件，不接，退回重下。"""
+        etag = r.headers.get("ETag")
+        if r.status == 200:
+            self.start_over()
+            self.total, self.etag, self.changed = r.content_length() or 0, etag, r.headers.get("Last-Modified")
+            return True
+        # "bytes <first>-<last>/<size>"。GitHub 的存储不理 If-Range：靠 ETag 认出换了文件。
+        said = re.match(r"bytes (\d+)-(\d+)/(\d+)?$", (r.headers.get("Content-Range") or "").strip())
+        if not said or int(said[1]) != self.size or (self.etag and etag not in (None, self.etag)):
+            return False
+        total = int(said[3]) if said[3] else 0
+        length = r.content_length()
+        if (total and self.total and total != self.total) or \
+                (length is not None and total and self.size + length != total) or \
+                (length is not None and self.total and self.size + length != self.total):
+            return False
+        if total:
+            self.total = total
+        return True
+
+
 def fetch(url, dest, progress):
     """`url` into `dest`, written 4 MB at a time; its size and SHA-256.
     `progress` gets the bytes done and the total, 0 when the server doesn't
-    say it. What ends it early, a cancel raised by `progress` included,
-    leaves no part of a file behind."""
+    say it. A download that drops or stalls goes on from where it stopped, as
+    SideInstaller's does (ResumingDownload): the rest is asked of the storage
+    link `url` redirects to, and of `url` again once that has expired. What
+    ends it early, a cancel raised by `progress` included, leaves no part of a
+    file behind."""
+    part = None
     try:
-        r = client(20 * 60).get(url)
-    except http.HttpError as e:
-        raise CatalogError("无法从 %s 下载：%s" % (host_of(url), e))
-    if not r.ok:
-        r.read()
-        raise CatalogError("%s 返回了 HTTP %d" % (host_of(url), r.status))
-    total = r.content_length() or 0
-    digest = hashlib.sha256()
-    received = 0
-    try:
-        # In this order: a cancel from here on finds the download to end.
-        r.stoppable()
-        progress(0, total)
-        with open(dest, "wb") as f:
-            pending = []
-            held = 0
-            while True:
-                piece = r.chunk()
-                if not piece:
-                    break
-                digest.update(piece)
-                received += len(piece)
-                pending.append(piece)
-                held += len(piece)
-                if held >= 4 << 20:
-                    f.write(b"".join(pending))
-                    pending, held = [], 0
-                progress(received, total)
-            f.write(b"".join(pending))
-        progress(received, total)       # a cancel looks like the end when the size isn't known
-    except http.HttpError as e:
-        _remove(dest)
-        raise CatalogError("下载中断了：%s" % e)
+        part = _Part(dest)
+        _fetch(url, part, progress)
+        part.flush()
     except OSError as e:
-        _remove(dest)
+        _discard(part, dest)
         raise CatalogError("无法写入下载文件：%s" % (e.strerror or e))
     except BaseException:
-        _remove(dest)
+        _discard(part, dest)
         raise
-    finally:
-        r.close()
-    if total and received != total:
-        _remove(dest)
-        raise CatalogError("下载停在了 %d / %d 字节。" % (received, total))
-    return received, digest.hexdigest()
+    part.file.close()
+    return part.size, part.digest.hexdigest()
+
+
+def _discard(part, dest):
+    if part is not None:
+        part.file.close()
+    _remove(dest)
+
+
+def _fetch(url, part, progress):
+    begun, tries, storage = False, 0, None
+    while True:
+        before, link, r = part.size, storage or url, None
+        try:
+            r = client(STALLED if begun else ANSWER).get(link, headers=part.request())
+            if r.status == 416 and part.total and part.size == part.total:
+                return
+            if r.status in (200, 206):
+                if part.takes(r):
+                    begun, storage = True, r.url
+                    # In this order: a cancel from here on finds the download to end.
+                    r.stoppable()
+                    r.patience(STALLED)
+                    progress(part.size, part.total)
+                    for piece in iter(r.chunk, b""):
+                        part.add(piece)
+                        progress(part.size, part.total)
+                    progress(part.size, part.total)     # a cancel looks like the end when the size isn't known
+                    if part.size >= part.total:
+                        return
+                    why = "下载停在了 %d / %d 字节。" % (part.size, part.total)
+                else:
+                    part.start_over()
+                    storage, why = None, "%s 发来的不是接着的那一段，或已经是另一个文件。" % host_of(link)
+            else:
+                refusal = CatalogError("%s 返回了 HTTP %d" % (host_of(link), r.status))
+                later = r.headers.get("Retry-After")
+                r.read()
+                if link == storage and not later:
+                    storage = None      # 多半是过期了：回到 url 拿新的，或者由它直接回这个错
+                    continue
+                if later or r.status not in range(500, 600):
+                    raise refusal
+                why = str(refusal)
+        except http.HttpError as e:
+            progress(part.size, part.total)     # 取消就是在这里把连接挂断的
+            broke = CatalogError(("下载中断了：%s" % e) if begun else
+                                 "无法从 %s 下载：%s" % (host_of(link), e))
+            # 没人回答、或证书不受信任，等再久也一样。
+            if e.__cause__ is None or isinstance(e.__cause__, ssl.SSLCertVerificationError) or (e.timeout and not begun):
+                raise broke
+            why = str(broke)
+        finally:
+            if r is not None:
+                r.close()
+        tries = 0 if part.size > before else tries + 1
+        pauses = PAUSES if begun else FIRST_PAUSES
+        if tries > len(pauses):
+            raise CatalogError(why)
+        pause = pauses[tries - 1] if tries else 1
+        log("目录：%s；%d 秒后%s" % (why, pause, "接着下剩下的" if part.size else "重新下载"))
+        until = time.monotonic() + pause
+        while time.monotonic() < until:
+            time.sleep(min(0.2, pause))
+            progress(part.size, part.total)
 
 
 def hash_file(path):

@@ -562,6 +562,20 @@ def action(app, r, web):
             caps = [c for c in r.get("capabilities") or [] if isinstance(c, str)] \
                 if isinstance(r.get("capabilities"), list) else []
             return task("entitlements", "正在询问 Apple", lambda x: x.add_capabilities(app_id, caps))
+        if a == "location_set":
+            lat, lon = r.get("lat"), r.get("lon")
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lat, lon)):
+                return {"ok": False, "message": "这不是有效的经纬度。"}
+            moved = app.location.move([lat, lon])
+            if moved:
+                return {"ok": True, "message": moved}
+            return task("location", "正在设定模拟定位", lambda x: x.location.set([lat, lon]))
+        if a == "location_reset":
+            return task("location", "正在恢复真实位置", lambda x: x.location.reset())
+        if a == "portal":
+            return task("settings", "正在读取开发者门户", lambda x: x.developer.load())
+        if a == "portal_profile":
+            return {"ok": True, "file": app.developer.profile(_s(r, "id"))}
         if a == "jit_apps":
             return task("jit", "正在读取应用", lambda x: x.load_jit_apps())
         if a == "lc_apps":
@@ -684,6 +698,7 @@ def action(app, r, web):
             return {"ok": True, "hidden": bool(bridge and bridge.hide_nav())}
         if a == "quit":
             log("quit from the page")
+            app.location.shut()
             threading.Thread(target=lambda: (time.sleep(0.3), web.quit()), daemon=True).start()
             return ok
         return {"ok": False, "message": "siboot V 不认识“%s”。" % a}

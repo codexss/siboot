@@ -18,6 +18,19 @@ MACHINE_NAME = "siboot V"
 CERTS_FULL = 7460           # submitDevelopmentCSR's code when the team has no room for a certificate
 FREE_APP_IDS = 10           # App IDs a free team may hold at once (they expire 7 days after creation)
 
+# An App ID's capabilities, by the keys Apple's `features` has them under
+# (fastlane's spaceship, AppService), named as the page shows them.
+APP_GROUPS = "APG3427HIY"
+FEATURES = {
+    APP_GROUPS: "应用组", "SKC3T5S89Y": "关联域名", "CPEQ28MX4E": "密码自动填充",
+    "AWEQ28MY3E": "访问 Wi-Fi 信息", "OM633U5T5G": "Apple Pay", "PKTJAN2017": "ClassKit",
+    "dataProtection": "数据保护", "gameCenter": "Game Center", "HK421J6T7P": "HealthKit", "homeKit": "HomeKit",
+    "HSC639VEI8": "热点", "iCloud": "iCloud", "inAppPurchase": "App 内购买", "IAD53UNK2F": "App 间音频",
+    "MP49FN762P": "多路径", "NWEXT04537": "网络扩展", "NFCTRMAY17": "NFC 标签读取",
+    "V66P55NK2I": "个人 VPN", "push": "推送通知", "SI015DKUHP": "Siri", "passbook": "钱包",
+    "WC421J6T7P": "无线配件配置",
+}
+
 
 class PortalError(Exception):
     def __init__(self, message, code=0):
@@ -91,9 +104,20 @@ def _list(d, k):
 
 
 def _unix(v):
+    if isinstance(v, str):          # listProvisioningProfiles' dates come either way (SideSign)
+        try:
+            v = datetime.datetime.fromisoformat(v[:-1] + "+00:00" if v.endswith("Z") else v)
+        except ValueError:
+            return 0
     if isinstance(v, datetime.datetime):
         return calendar.timegm(v.utctimetuple()) if v.tzinfo else calendar.timegm(v.timetuple())
     return 0
+
+
+def capabilities(features):
+    """The names of the capabilities an App ID's `features` have on."""
+    on = lambda v: v is True or isinstance(v, str) and v.lower() not in ("", "false", "off")
+    return [name for key, name in FEATURES.items() if on(features.get(key))]
 
 
 def to_app_id(d):
@@ -229,6 +253,13 @@ class Portal:
         r = self.call("listTeams")
         return [Team(_s(t, "teamId"), _s(t, "name"), _s(t, "type"), is_free(t)) for t in _list(r, "teams")]
 
+    def devices(self, team):
+        """The team's devices, read only. `status` is Apple's: "c" for one in
+        use, "r" ("d" in SideSign) for a disabled one."""
+        return [{"id": _s(d, "deviceId"), "udid": _s(d, "deviceNumber"), "name": _s(d, "name"),
+                 "kind": _s(d, "deviceClass"), "status": _s(d, "status"), "disabled": _s(d, "status") in ("r", "d")}
+                for d in _list(self.call("listDevices", team), "devices")]
+
     def ensure_device(self, team, udid, name):
         """Registers the device unless the team already has it."""
         norm = lambda u: u.replace("-", "").lower()
@@ -322,7 +353,14 @@ class Portal:
         raise PortalError("Apple 已签发证书，但尚未列出；请稍后再试")
 
     def app_ids(self, team):
-        return [to_app_id(d) for d in _list(self.call("listAppIds", team), "appIds")]
+        return self.app_ids_and_room(team)[0]
+
+    def app_ids_and_room(self, team):
+        """The team's App IDs, and how many more Apple lets it register now
+        (None: it didn't say)."""
+        r = self.call("listAppIds", team)
+        left = r.get("availableQuantity")
+        return [to_app_id(d) for d in _list(r, "appIds")], max(left, 0) if type(left) is int else None
 
     def add_app_id(self, team, identifier, name):
         r = self.call("addAppId", team, {"identifier": identifier, "name": clean_name(name)})
@@ -335,6 +373,12 @@ class Portal:
         body["appIdId"] = app.id
         r = self.call("updateAppId", team, body)
         return to_app_id(r["appId"]) if isinstance(r.get("appId"), dict) else app
+
+    def groups(self, team):
+        """The team's app groups, read only. `id` is the portal's,
+        `identifier` the one apps use (group.…)."""
+        return [{"id": _s(g, "applicationGroup"), "identifier": _s(g, "identifier"), "name": _s(g, "name")}
+                for g in _list(self.call("listApplicationGroups", team), "applicationGroupList")]
 
     def group_id(self, team, group):
         """The portal's id of an app group, created when missing; None when
@@ -373,11 +417,34 @@ class Portal:
             return False
 
     def profile(self, team, app):
-        r = self.call("downloadTeamProvisioningProfile", team, {"appIdId": app.id})
+        """The App ID's profile, which Apple keeps for the team as Xcode has
+        it: made or renewed as it's asked for, so the read-only portal page
+        never asks this way (devportal)."""
+        return self._profile("downloadTeamProvisioningProfile", team, {"appIdId": app.id})
+
+    def _profile(self, endpoint, team, body):
+        r = self.call(endpoint, team, body)
         p = r.get("provisioningProfile") if isinstance(r.get("provisioningProfile"), dict) else {}
         if not isinstance(p.get("encodedProfile"), bytes):
             raise PortalError("Apple 未返回描述文件")
         return bytes(p["encodedProfile"])
+
+    def profiles(self, team):
+        """The team's provisioning profiles, read only: those Apple keeps for
+        Xcode (`managed`) and those made by hand."""
+        out = []
+        for p in _list(self.call("listProvisioningProfiles", team, {"includeTeamProfiles": True}),
+                       "provisioningProfiles"):
+            app = p.get("appId")
+            out.append({"id": _s(p, "provisioningProfileId"), "name": _s(p, "name"), "uuid": _s(p, "UUID"),
+                        "identifier": _s(app, "identifier"), "kind": _s(p, "type"),
+                        "managed": p.get("isTeamProfile") is True, "expires": _unix(p.get("dateExpire"))})
+        return out
+
+    def profile_by_id(self, team, profile_id):
+        """One listed profile as it stands at Apple, read only: downloading
+        it neither makes nor renews one."""
+        return self._profile("downloadProvisioningProfile", team, {"provisioningProfileId": profile_id})
 
     def add_capability(self, team, app, capability):
         """Turns `capability` (Apple's id: INCREASED_MEMORY_LIMIT, …) on for an

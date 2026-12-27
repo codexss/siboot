@@ -6,6 +6,8 @@
     siboot openjit APP open APP with JIT
     siboot openjit lc APP
                        open an app inside LiveContainer with JIT
+    sibootv apps, install, pairing
+                       快捷指令基础命令（commands.py）
     siboot update      update siboot
     siboot log         print the log
     siboot --version
@@ -40,6 +42,7 @@ from .log import line as log
 UPDATED = 75        # main()'s answer when siboot is to start again into a new build
 
 USAGE = """sibootv         打开 siboot V
+sibootv apps     列出侧载应用
 sibootv refresh  续签你的应用
 sibootv refresh BUNDLE-ID
                 续签一个应用
@@ -50,6 +53,22 @@ sibootv openjit lc APP [script]
                 在 LiveContainer 里
                 用 JIT 打开 APP
                 （填它的标识）
+sibootv install APP [nightly]
+                装应用：sidestore、
+                livecontainer、
+                sideinstaller、
+                madeira、altstore，
+                单独版 LiveContainer
+                写 livecontainer-only
+sibootv install 文件或链接
+                装一个 .ipa
+sibootv pairing  配对状态
+sibootv pairing save [文件夹]
+                保存配对文件
+sibootv pairing import 文件
+                导入配对文件
+sibootv pairing apps
+                配对写入你的应用
 sibootv update  更新 siboot V
 sibootv log      打印日志
 sibootv --version"""
@@ -251,11 +270,20 @@ def leave_group_folder():
 
 def main(argv, restarted=False, kept=None):
     os.makedirs(state.home(), exist_ok=True)
+    try:
+        folder = os.getcwd()    # commands.py 的文件参数相对输入命令处
+    except OSError:
+        folder = os.path.dirname(state.home())
     leave_group_folder()
     command = argv[0] if argv else None
     if command in ("--version", "-V"):
         say("siboot V %s" % VERSION)
         return 0
+    from . import commands
+    if command in commands.KNOWN:
+        running = Running.load()
+        there = running if running and running.answers() else None
+        return commands.run(argv, folder, there)
     lc = argv[1:2] == ["lc"]
     known = {None: 1, "update": 1, "log": 1, "refresh": 2, "openjit": 4 if lc else 3}
     if command in ("-h", "--help", "help") or command not in known or len(argv) > known[command] or \
@@ -311,25 +339,43 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
-def ended(task, asked=None, failing=FAILING):
+def ended(task, asked=None, failing=FAILING, said=None):
     """A task's answer in one plain line (a Shortcut gets the command's
-    output: BariStore 1.2.4-alpha.1); whether it went well."""
+    output: BariStore 1.2.4-alpha.1); whether it went well. `said`: what to
+    say instead when it did, nothing when that's empty (commands.py)."""
     error = one_line(task.get("error") or "")
     if asked:
         where = "然后到「我的应用」里续签" if failing == FAILING else "再到那里重试"
         say("%s：%s 需要你在 siboot V 页面上确认。输入 sibootv，%s。" % (failing, asked, where))
     elif error:
         say("%s: %s" % (failing, error[:1].lower() + error[1:]))
-    else:
+    elif said is None:
         say(one_line(task.get("result") or "完成。"))
+    elif said:
+        say(said)
     return not error and not asked
 
 
-def follow(snapshot, on_question, failing=FAILING):
+def the_task(s):
+    return s.get("task")
+
+
+def the_install(s):
+    """An install run, as `follow` reads a task (commands.py)."""
+    r = s.get("run") or {}
+    if not (r.get("running") or r.get("error") or r.get("done")):
+        return None
+    return {"title": "正在安装", "running": r.get("running"), "status": r.get("status"),
+            "error": r.get("error"), "result": "%s。" % (r.get("done") or {}).get("title", "已安装")}
+
+
+def follow(snapshot, on_question, failing=FAILING, said=None, what=the_task):
     """A task (a refresh, a JIT launch) followed to its end: its answer said;
     0 when it went well. `snapshot()`: siboot's state, None when it didn't
     answer. `on_question(question)`: what to do with a question it asks;
-    the title to report it by when it was answered with Cancel."""
+    the title to report it by when it was answered with Cancel. `said`: what
+    to say once it went well, or a function of siboot's state that does, else
+    the task's own answer. `what(state)`: what's followed (the install run)."""
     lost, seen, asked = 0, None, None
     while True:
         time.sleep(0.5)
@@ -345,23 +391,27 @@ def follow(snapshot, on_question, failing=FAILING):
         if q and q.get("id") != seen:
             seen = q.get("id")
             asked = on_question(q) or asked
-        task = s.get("task")
+        task = what(s)
         if task is None:
             say("已结束：结果在 siboot V 页面上。")
             return 0
         if not task.get("running"):
-            return 0 if ended(task, asked, failing) else 1
+            return 0 if ended(task, asked, failing, said(s) if callable(said) else said) else 1
 
 
-def run_there(running, request, failing):
+def run_there(running, request, failing, said=None, what=the_task):
     """A task of the siboot running in another window: started there, its
     page showing it too; a question it asks is answered on the page, shown
-    here."""
+    here. `said`, `what`: `follow`'s."""
     reply = running.ask("api/action", request, timeout=8)
     if not reply or reply.get("ok") is not True:
         say("%s: %s" % (failing, one_line((reply or {}).get("message") or "siboot V 没有响应。")))
         return 1
-    return follow(lambda: running.ask("api/state", timeout=8), lambda q: show_page(running.url()), failing)
+    if "message" in reply:          # done at once: there's no task to follow
+        say(said if isinstance(said, str) else one_line(reply["message"] or "完成。"))
+        return 0
+    return follow(lambda: running.ask("api/state", timeout=8), lambda q: show_page(running.url()),
+                  failing, said, what)
 
 
 def refresh_there(running, only):
@@ -382,12 +432,13 @@ def loopback(on):
         wireguard.start()
 
 
-def run_here(tool, title, job, failing, wait=lambda: None):
+def run_here(tool, title, job, failing, wait=lambda: None, said=None):
     """A task with no siboot running: done in this window, without the page.
     A question it asks (a sign-in, a team, a download) needs the page: it's
     answered with Cancel, and said. Mobile Data Mode isn't offered
     (`headless`): on mobile data alone, it says so. `wait()`: what to wait
-    for once it ended, before the tunnel closes (an app JIT serves)."""
+    for once it ended, before the tunnel closes (an app JIT serves).
+    `said`: `follow`'s."""
     from . import app as app_mod
     held.start()
     loopback(True)
@@ -400,7 +451,7 @@ def run_here(tool, title, job, failing, wait=lambda: None):
             app.answer(q.get("id"), None)
             return q.get("title") or "一个问题"
 
-        code = follow(app.snapshot, cancel, failing)
+        code = follow(app.snapshot, cancel, failing, said)
         wait()
         return code
     finally:
@@ -494,7 +545,7 @@ def serve(saved, restarted, kept):
     reader of the build before would take a Return meant for this one."""
     from . import app as app_mod
     from . import bridge as bridge_mod
-    from . import web
+    from . import commands, web
     if not restarted:
         say(style(BOLD, "siboot V %s" % VERSION))
         say(style(DIM, "vaeann 的中文版 · 原作 FrizzleM"))
@@ -560,15 +611,25 @@ def serve(saved, restarted, kept):
                 continue
             word = line.strip()
             parts = word.split()
+            words = parts[1:] if parts[:1] == ["sibootv"] else parts
             if word in ("q", "quit", "exit"):
                 event = "quit"
                 break
             if word in ("log", "siboot log", "sibootv log"):
                 say(state.read_text("siboot.log").rstrip())
+            elif word in ("help", "--help", "sibootv --help", "sibootv help"):
+                say(USAGE)
             elif parts[:1] == ["refresh"] or parts[:2] == ["siboot", "refresh"]:
                 refresh_typed(app, running, parts)
+            elif words and words[0] in commands.KNOWN:
+                # apps / install / pairing typed here: this siboot does it,
+                # its answer said here (commands.py), off the window's loop.
+                threading.Thread(target=commands.run,
+                                 args=(words, os.path.dirname(state.home()), running),
+                                 daemon=True, name="command").start()
             else:
-                lines("siboot V 在这里运行：输入 quit 关闭它，输入 log 打印日志，输入 refresh 续签你的应用。")
+                lines("siboot V 在这里运行：输入 quit 关闭它，输入 log 打印日志，输入 refresh 续签你的应用，"
+                      "输入 help 看全部命令。")
     except KeyboardInterrupt:
         event = "quit"
     except BaseException:

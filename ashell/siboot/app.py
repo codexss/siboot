@@ -14,9 +14,9 @@ import time
 import traceback
 
 from . import (VERSION, ashell, awake, catalog, devicekind, handoff, held, http, install, lcapps, loopback,
-               mobiledata, report, sources, state)
+               mobiledata, devportal, location, report, sources, state)
 from .apple import anisette, gsa, portal as portal_mod
-from .device import jit, services, session as session_mod, tcp, tls_psk, xpc
+from .device import dvt, jit, services, session as session_mod, tcp, tls_psk, xpc
 from .log import line as log
 from .pairing import flow, imported, netinfo
 from .sign import bundle, p12
@@ -196,7 +196,7 @@ def words(e):
     logged with where it happened."""
     known = (Failure, NotPairedYet, gsa.LoginError, portal_mod.PortalError, install.InstallError,
              catalog.CatalogError, session_mod.OpenError, bundle.BundleError, p12.P12Error, jit.JitError,
-             services.ServiceError, tcp.TcpError, xpc.XpcError, tls_psk.TlsError, RuntimeError, ValueError, OSError,
+             services.ServiceError, location.LocationError, dvt.DvtError, tcp.TcpError, xpc.XpcError, tls_psk.TlsError, RuntimeError, ValueError, OSError,
              TimeoutError)
     if isinstance(e, known):
         return str(e) or type(e).__name__
@@ -322,6 +322,8 @@ class App:
         self.facts = None           # the iPhone's model and iOS (RSD's ProductType, OSVersion), once connected
         self.listed = None          # `listing`'s last answer, and what it was made from
         self.mobile = mobiledata.Mode(self, Cancelled)
+        self.location = location.Location(self)
+        self.developer = devportal.Developer(self)
         self.i = {
             "device": unpaired_device(),
             "mobile": {"on": False, "connecting": False, "note": False},
@@ -329,7 +331,7 @@ class App:
             "choice": None, "custom": None, "run": self._run(catalog.SIDEINSTALLER), "task": None,
             "question": None, "next_id": 0, "pairing": None, "versions": None, "madeira_stable": None,
             "apps": None, "certs": None, "targets": None, "app_ids": None, "jit_apps": None, "jit_txm": False,
-            "lc_apps": None, "update_available": None,
+            "lc_apps": None, "update_available": None, "portal": None,
             "catalog": sources.cached_catalog(), "sources": sources.sources(), "refreshing": False,
         }
         record = flow.load_record()
@@ -421,6 +423,7 @@ class App:
                 "question": i["question"], "pairing": i["pairing"], "versions": versions, "apps": i["apps"],
                 "certs": i["certs"], "targets": i["targets"], "app_ids": i["app_ids"], "jit_apps": i["jit_apps"],
                 "jit_txm": i["jit_txm"], "lc_apps": i["lc_apps"], "update_available": i["update_available"],
+                "portal": i["portal"], "location": self.location.shown(),
                 "settings": state.settings(),
                 "sources": i["sources"], "suggested": sources.suggested(i["sources"]), "catalog": apps,
                 "catalog_at": apps_at, "refreshing": i["refreshing"], "updates": sources_updates(apps, entries),
@@ -2338,8 +2341,11 @@ class App:
         return jit.enable(s, lambda: self._dial(record), bundle_id, name, self.status, script)
 
     def jit_device(self):
-        """The iPhone's services for JIT: the developer disk image on it
-        (downloaded once, asked first)."""
+        return self.developer_device("JIT")
+
+    def developer_device(self, what):
+        """The iPhone's developer services for `what` (JIT, 模拟定位): the
+        developer disk image on it (downloaded once, asked first)."""
         s, size = self.device_for_tool(), 0
         if not jit.ddi_installed(s):
             # iOS 26.4 and later take a cryptex; iOS 17 to 26.3 (an imported
@@ -2352,9 +2358,9 @@ class App:
             # Part of it may be missing: a download that was cancelled.
             if size > 0 or not kept:
                 mb = "（%d MB）" % max(size // 1000000, 1) if size > 0 else ""
-                if not self.confirm("下载开发者磁盘镜像？", "JIT 需要它在%s上。siboot V "
-                                    "只下载一次%s。" % (devicekind.this_spaced(), mb), "下载"):
-                    raise Cancelled("JIT 已取消。")
+                if not self.confirm("下载开发者磁盘镜像？", "%s 需要它在%s上。siboot V "
+                                    "只下载一次%s。" % (what, devicekind.this_spaced(), mb), "下载"):
+                    raise Cancelled("%s 已取消。" % what)
             # Downloaded or not, Apple signs it for this iPhone.
             self.mobile.require_internet("disk image")
         if jit.ensure_ddi(s, sources.client(), self.progress, size):
@@ -2510,7 +2516,7 @@ class App:
                 except OSError:
                     pass
             self.i["account"] = {"email": "", "team": "", "team_name": "", "free": None}
-            self.i["certs"] = self.i["app_ids"] = None
+            self.i["certs"] = self.i["app_ids"] = self.i["portal"] = None
 
     def set_anisette_client(self, fields):
         """设置 › Anisette 服务器 › 客户端配置。在 Apple 眼里换了台设备，
@@ -2558,7 +2564,7 @@ class App:
             except OSError:
                 pass
             self.i["account"].update(team="", team_name="", free=None)
-            self.i["certs"] = self.i["app_ids"] = None
+            self.i["certs"] = self.i["app_ids"] = self.i["portal"] = None
 
     def forget_pairing(self):
         self.drop_session()
@@ -2598,6 +2604,7 @@ class App:
 
         def restart():
             time.sleep(1.5)     # time for the page to see the task's end
+            self.location.shut()
             log("更新：%s 已就位；正在启动它" % version)
             if self.on_updated:
                 self.on_updated()

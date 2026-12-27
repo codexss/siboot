@@ -200,6 +200,11 @@ class Response:
             self._reader = threading.get_ident()
             _reading[self._reader] = self._sock
 
+    def patience(self, seconds):
+        """How long a read waits for more of the body."""
+        if self._sock is not None:
+            self._sock.settimeout(seconds)
+
     def close(self, keep=False):
         if self._reader is not None:
             _reading.pop(self._reader, None)
