@@ -43,9 +43,33 @@ AKD_USER_AGENT = "akd/1.0 CFNetwork/808.1.4"
 # `<Mac OS X;26.6;25F84>` is taken.
 CURRENT_MAC_CLIENT_INFO = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 CURRENT_MAC_USER_AGENT = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+XCODE_VERSION = "14.2 (14C18)"
 # Stock client infos of anisette-v3-server/omnisette: every public server
 # that still hands them out runs Apple's Android library.
 STOCK_CLIENTS = ("<MacBookPro13,2> <macOS;13.1;22C65>", "<MacBookPro15,1> <Mac OS X;10.15.2;19C57>")
+
+# 设置 › Anisette 服务器 › 客户端配置：siboot V 向 Apple 报的自己，手动填。
+# 字段是 SideStore 的，名字和它配置文件里一样（AnisetteConfig），两个应用
+# 互相能读；每个字段带它对应的请求头。
+CLIENT_FIELDS = {"clientInfo": "X-Mme-Client-Info", "userAgent": "User-Agent",
+                 "customDeviceID": "X-Mme-Device-Id", "customLocalUserID": "X-Apple-I-MD-LU",
+                 "customSerialNumber": "X-Apple-I-SRL-NO", "customRoutingInfo": "X-Apple-I-MD-RINFO",
+                 "customLocale": "X-Apple-Locale", "customTimeZone": "X-Apple-I-TimeZone",
+                 "customXcodeVersion": "X-Xcode-Version"}
+# 说清是哪台设备的几个：身份和用它登录都归这几个管。
+DEVICE_FIELDS = ("clientInfo", "customDeviceID", "customLocalUserID", "customSerialNumber")
+# 填了才发的几个。
+EXTRA_FIELDS = ("customLocalUserID", "customSerialNumber", "customRoutingInfo", "customLocale", "customTimeZone")
+# siboot V 自己的值，哪个服务器都一样的那几个。
+OWN = {"clientInfo": CURRENT_MAC_CLIENT_INFO, "userAgent": CURRENT_MAC_USER_AGENT, "customXcodeVersion": XCODE_VERSION}
+# 配置文件里还可能叫的名字，照 SideStore 读的。
+OTHER_NAMES = {"clientInfo": ("client_info",), "userAgent": ("user_agent",),
+               "customDeviceID": ("custom_device_id", "deviceUniqueIdentifier"),
+               "customLocalUserID": ("custom_local_user_id", "localUserID"),
+               "customSerialNumber": ("custom_serial_number", "serialNumber"),
+               "customRoutingInfo": ("custom_routing_info", "routingInfo"),
+               "customLocale": ("custom_locale", "locale"), "customTimeZone": ("custom_time_zone", "timeZone"),
+               "customXcodeVersion": ("custom_xcode_version", "xcodeVersion")}
 
 
 class AnisetteError(RuntimeError):
@@ -84,6 +108,52 @@ def choose(url):
     state.write_private(state.path("anisette-choice"), url)
 
 
+def client_config():
+    """手动填的字段，按名字；{} 是 siboot V 报自己的值。"""
+    saved = state.settings()["anisette_client"]
+    return {k: saved[k] for k in CLIENT_FIELDS if saved.get(k)}
+
+
+def configure(fields):
+    """把 `fields` 存成客户端配置；空着或没给的回到 siboot V 自己的值。
+    返回：这样 siboot V 在 Apple 眼里是不是换了台设备。请求头装不下的
+    值报 ValueError。"""
+    new = {}
+    for k, header in CLIENT_FIELDS.items():
+        v = fields.get(k)
+        v = v.strip() if isinstance(v, str) else ""
+        if not (v.isascii() and v.isprintable()):
+            raise ValueError("%s 不能填这个：只能是普通字母、数字和符号，一行写完。" % header)
+        if v and v != OWN.get(k):
+            new[k] = v
+    old = client_config()
+    state.save_settings({"anisette_client": new})
+    return any(old.get(k) != new.get(k) for k in DEVICE_FIELDS)
+
+
+def read_config(data):
+    """配置文件的字段，siboot V 的或 SideStore 的。"""
+    try:
+        d = json.loads(data)
+    except ValueError:
+        d = None
+    fields = {}
+    for k in CLIENT_FIELDS if isinstance(d, dict) else ():
+        v = next((d[n] for n in (k,) + OTHER_NAMES[k] if isinstance(d.get(n), str)), "").strip()
+        if v:
+            fields[k] = v
+    if not fields:
+        raise ValueError("这不是 anisette 客户端配置。SideStore 和 siboot V 导出的都是 .json 文件。")
+    return fields
+
+
+def config_file():
+    """客户端配置做成文件。SideStore 没有 client info 和 user agent 就不收，
+    没填时把 siboot V 自己的写进去。"""
+    own = {k: OWN[k] for k in ("clientInfo", "userAgent")}
+    return json.dumps(dict(own, **client_config()), indent=2).encode()
+
+
 def android_adi(info):
     c = info["client_info"].strip()
     return any(c.startswith(s) for s in STOCK_CLIENTS) or "<Android;" in c
@@ -105,22 +175,37 @@ def mac_version(client):
 # Which client GrandSlam is told it is talking to: a current Mac (as
 # SideStore and SideInstaller report), or exactly what the server
 # advertises. Apple's front end has answered one or another with HTTP 503 at
-# different times, so sign-in rotates through them (gsa.login).
-CURRENT_MAC, ADVERTISED = "current-mac", "advertised"
+# different times, so sign-in rotates through them (gsa.login). A client info
+# set by hand is the only one tried.
+CURRENT_MAC, ADVERTISED, CUSTOM = "current-mac", "advertised", "custom"
 CLAIMS = (CURRENT_MAC, ADVERTISED)
+
+
+def claims():
+    return (CUSTOM,) if "clientInfo" in client_config() else CLAIMS
 
 
 def claim_info(claim, advertised):
     """What Apple is told, or None when `claim` can't be made through a server
     that advertises `advertised`: only one naming a Mac can claim another, and
     a Mac spelled "macOS" (jkcoxson's since December 2026) is never claimed."""
-    if (mac_version(advertised["client_info"]) is None if claim == CURRENT_MAC
+    config = client_config()
+    if claim == CUSTOM:
+        if "clientInfo" not in config:
+            return None
+        info = {"client_info": config["clientInfo"], "user_agent": CURRENT_MAC_USER_AGENT}
+    elif (mac_version(advertised["client_info"]) is None if claim == CURRENT_MAC
             else "<macOS;" in advertised["client_info"]):
         return None
-    if claim == ADVERTISED:
+    elif claim == ADVERTISED:
         ua = advertised["user_agent"].strip()
-        return {"client_info": advertised["client_info"].strip(), "user_agent": ua or AKD_USER_AGENT}
-    return {"client_info": CURRENT_MAC_CLIENT_INFO, "user_agent": CURRENT_MAC_USER_AGENT}
+        info = {"client_info": advertised["client_info"].strip(), "user_agent": ua or AKD_USER_AGENT}
+    else:
+        info = {"client_info": CURRENT_MAC_CLIENT_INFO, "user_agent": CURRENT_MAC_USER_AGENT}
+    info["user_agent"] = config.get("userAgent") or info["user_agent"]
+    if "customXcodeVersion" in config:
+        info["xcode_version"] = config["customXcodeVersion"]
+    return info
 
 
 def advertised(client, server):
@@ -143,17 +228,26 @@ def advertised(client, server):
     return info
 
 
+def extra_headers(config):
+    """客户端配置给每个发往 Apple 的请求加的头。"""
+    return [(CLIENT_FIELDS[k], config[k]) for k in EXTRA_FIELDS if k in config]
+
+
 class Headers:
-    def __init__(self, machine_id, otp, routing_info, device_id):
-        self.machine_id, self.otp, self.routing_info, self.device_id = machine_id, otp, routing_info, device_id
+    """`config`：做这套头时用的客户端配置。"""
+
+    def __init__(self, machine_id, otp, routing_info, device_id, config=None):
+        self.machine_id, self.otp, self.device_id, self.config = machine_id, otp, device_id, config or {}
+        self.routing_info = self.config.get("customRoutingInfo") or routing_info
 
     def pairs(self):
-        return [("X-Mme-Device-Id", self.device_id), ("X-Apple-I-MD", self.otp), ("X-Apple-I-MD-M", self.machine_id)]
+        return [("X-Mme-Device-Id", self.device_id), ("X-Apple-I-MD", self.otp),
+                ("X-Apple-I-MD-M", self.machine_id)] + extra_headers(self.config)
 
     def cpd(self):
         """The cpd ("client provided data") dictionary GrandSlam requests carry."""
-        d = {"bootstrap": "true", "icscrec": "true", "loc": "en_US", "pbe": "false", "prkgen": "true",
-             "svct": "iCloud"}
+        d = {"bootstrap": "true", "icscrec": "true", "loc": self.config.get("customLocale") or "en_US",
+             "pbe": "false", "prkgen": "true", "svct": "iCloud"}
         d.update(dict(self.pairs()))
         return d
 
@@ -162,6 +256,7 @@ class Anisette:
     def __init__(self, server, info):
         self.server = server
         self.info = info
+        self.config = client_config()
         self.keychain_id = os.urandom(16)
         self.adi_pb = None
         self.earlier = False        # the one on the disk, from an earlier sign-in
@@ -183,14 +278,16 @@ class Anisette:
 
     def state_path(self):
         host = self.server.removeprefix("https://").replace("/", "_").replace(":", "_")
-        kind = hashlib.sha256(self.info["client_info"].encode()).hexdigest()[:8]
+        device = [self.info["client_info"]] + ["%s=%s" % (k, self.config[k]) for k in DEVICE_FIELDS[1:]
+                                               if k in self.config]
+        kind = hashlib.sha256("\n".join(device).encode()).hexdigest()[:8]
         return state.path("anisette-%s-%s.plist" % (host, kind))
 
     def device_id(self):
-        return str(uuid.UUID(bytes=self.keychain_id))
+        return self.config.get("customDeviceID") or str(uuid.UUID(bytes=self.keychain_id))
 
     def local_user(self):
-        return hashlib.sha256(self.keychain_id).hexdigest()
+        return self.config.get("customLocalUserID") or hashlib.sha256(self.keychain_id).hexdigest()
 
     def forget(self):
         """Gives this identity up: the next headers come from a new one."""
@@ -241,7 +338,7 @@ class Anisette:
             reply = self._get_headers(client, body)
             if reply.get("result") == "Headers":
                 return Headers(str(reply.get("X-Apple-I-MD-M") or ""), str(reply.get("X-Apple-I-MD") or ""),
-                               str(reply.get("X-Apple-I-MD-RINFO") or "17106176"), self.device_id())
+                               str(reply.get("X-Apple-I-MD-RINFO") or "17106176"), self.device_id(), self.config)
             message = str(reply.get("message") or json.dumps(reply))
             log("anisette: %s get_headers: %s" % (self.server, message))
             if "-45061" in message:
@@ -280,6 +377,7 @@ class Anisette:
         except http.HttpError as e:
             raise AnisetteError("anisette 预配连接：%s" % e) from e
         extra = {"X-Apple-I-MD-LU": self.local_user(), "X-Mme-Device-Id": self.device_id()}
+        extra.update(extra_headers(self.config))
         try:
             while True:
                 try:

@@ -243,6 +243,8 @@ def sign(ctx, sh, ipa_path, build, record):
     bundles = ipa.bundles()
     if ipa.watch_apps:
         log("install: 已略过 %s 的 Apple Watch 应用（%s）" % (main.name, ", ".join(ipa.watch_apps)))
+    if ipa.stray_links:
+        log("install: 已略过通到应用外面的链接（%s）" % ", ".join(ipa.stray_links[:5]))
     if ipa.leftovers:
         log("install: 已略过 macOS 加进 IPA 的 %d 个文件（__MACOSX、._ 文件）" % ipa.leftovers)
     special = special_of(main, bundles)

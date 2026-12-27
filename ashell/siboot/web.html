@@ -243,6 +243,9 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .keptpick > .row { border-bottom: 0; padding-left: 2px; padding-right: 2px; }
 .linkrow .input { flex: 1; min-width: 0; }
 .error { color: var(--negative); font-size: 15px; overflow-wrap: anywhere; }
+.labeled { display: flex; flex-direction: column; gap: 6px; }
+.labeled > span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+textarea.input { display: block; resize: none; font-family: inherit; line-height: 1.35; }
 .footer { text-align: center; color: var(--muted); font-size: 12px; padding-top: 8px; }
 .req { display: flex; gap: 12px; align-items: flex-start; }
 .req > .icon { width: 26px; height: 26px; margin-top: 1px; }
@@ -270,6 +273,8 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
                                 background: var(--hairline2); transition: background-color .4s; }
 .step.done:not(:last-child)::after { background: rgb(var(--positive-rgb) / .5); }
 .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.progress-actions { display: flex; align-items: center; gap: 12px; flex: none; }
+.progress-head .x { padding: 6px; margin: -6px -6px -6px auto; }
 .status { display: flex; flex-direction: column; gap: 8px; }
 
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgb(var(--tint) / .25);
@@ -794,7 +799,8 @@ let lost = 0;          // polls in a row siboot didn't answer
 let quit = false;      // quit from this page
 const ui = {
   route: 'install', settings: false, picker: false, advanced: false, homeHelp: false, keptOpen: false, pickOpen: false, dlOpen: false, aniOpen: false,
-  link: '', sourceUrl: '', anisetteUrl: '',
+  link: '', sourceUrl: '', anisetteUrl: '', clientOpen: false, client: null, asking: false,
+  reportOpen: false, report: null,
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
   search: {}, history: null, unsaved: null,
@@ -1013,9 +1019,17 @@ window.addEventListener('resize', () => {
   bridgeTimer = setTimeout(() => act('bridge_bar', null, true), 250);
 });
 
+/** The finished install's card stays until closed by hand or a new pick
+ *  replaces it; the install button shows only once it is gone. */
+function dismissRun() {
+  if (!S || S.run.running || (!S.run.done && !S.run.error)) return;
+  S.run.done = null; S.run.error = null; ui.runPopup = false;
+  render();
+  act('dismiss', null, true);
+}
 /** Picks what to install, shown at once; siboot's next state confirms it. */
 function choose(build, channel) {
-  if (S.run.done && !S.run.running) { clearTimeout(runDoneTimer); S.run.done = null; act('dismiss', null, true); }
+  dismissRun();
   S.choice = {build, channel, version: null};
   ui.picker = false;
   ui.versionsAsked = null;
@@ -1218,26 +1232,14 @@ function pipFollow() {
 const offerPip = () => !!pipWanted && !inPip() && (pipSeen || Date.now() - pipSince > 4000);
 
 /** What changed since the last poll that the page reacts to on its own. */
-let runDoneTimer = 0;
-/** A finished install's card goes away on its own after a few seconds, so it
- *  never sits over the next install's button as a stale 重新安装. Picking the
- *  app's card again brings the install button back. */
-function scheduleRunDismiss() {
-  clearTimeout(runDoneTimer);
-  runDoneTimer = setTimeout(() => {
-    if (S && !S.run.running && S.run.done && !ui.runPopup) act('dismiss', null, true);
-  }, 5000);
-}
 function track(old, next) {
-  if (!old) { if (next.run.done && !next.run.running && !stepsLeft(next.run.done)) scheduleRunDismiss(); return; }
-  if (!next.run.running && next.run.done && JSON.stringify(old.custom) !== JSON.stringify(next.custom)) act('dismiss', null, true);
+  if (!old) return;
   if (JSON.stringify(old.choice) !== JSON.stringify(next.choice)) ui.versionsAsked = null;
   // A list read again (after an install, say) is read when its page next opens.
   if (old.apps && !next.apps) { delete ui.loaded.myapps; delete ui.loaded['tools/apps']; }
   if (old.certs && !next.certs) delete ui.loaded['tools/certs'];
   if (old.app_ids && !next.app_ids) delete ui.loaded['tools/entitlements'];
-  if (next.run.running) { ui.runPopup = false; clearTimeout(runDoneTimer); }
-  else if (old.run.running && next.run.done && !stepsLeft(next.run.done)) scheduleRunDismiss();
+  if (next.run.running) ui.runPopup = false;
   else if (old.run.running && (next.run.error ? !cancelled(next.run.error) : stepsLeft(next.run.done))) ui.runPopup = true;
   const t = old.task, n = next.task;
   if (t && t.running && n && !n.running && n.tool === t.tool && !toolShown(n.tool)) toast(n.error || n.result, !!n.error);
@@ -1359,7 +1361,8 @@ function render() {
     fill('header', J(['header', S.update_available, taskFor('about'), busy()]), () => [h('h1', {class: 'page-title'}, '设置'), updateBanner()]);
     fill('body', J([S.account, S.anisette, S.anisette_servers, S.device, S.direct, S.downloads, ui.log,
                     taskFor('settings'), taskFor('about'), S.version, busy(), S.loopback.wireguard && S.loopback.wireguard.error,
-                    ui.homeHelp, ui.dlOpen, ui.aniOpen, S.settings]), settingsBody);
+                    ui.homeHelp, ui.dlOpen, ui.aniOpen, S.settings, ui.clientOpen, ui.client, ui.asking,
+                    ui.reportOpen, ui.report, S.anisette_fields]), settingsBody);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, '原作 FrizzleM · siboot V 由 vaeann 维护'));
   } else if (r.startsWith('tools/sources/')) {
     const key = r.slice('tools/sources/'.length);
@@ -1570,7 +1573,7 @@ function surface() {
   const r = S.run;
   const out = [];
   if (r.running || r.error || r.done) out.push(progressCard(r));
-  if (!r.running) out.push(installButton());
+  else out.push(installButton());
   return out;
 }
 
@@ -1591,9 +1594,11 @@ function progressCard(r) {
   return card(
     h('div', {class: 'progress-head'}, h('div', {class: 'strong'}, title),
       r.running ? secondary('取消', () => act('cancel'), {small: true})
-                : !ui.runPopup && !stopped && (r.error || stepsLeft(r.done)) &&
-                  h('button', {class: 'linkish', type: 'button', onclick: () => { ui.runPopup = true; render(); }},
-                    r.error ? '详情' : '剩余步骤')),
+                : h('div', {class: 'progress-actions'},
+                    !ui.runPopup && !stopped && (r.error || stepsLeft(r.done)) &&
+                      h('button', {class: 'linkish', type: 'button', onclick: () => { ui.runPopup = true; render(); }},
+                        r.error ? '详情' : '剩余步骤'),
+                    h('button', {class: 'x', type: 'button', 'aria-label': '关闭', onclick: dismissRun}, icon('close')))),
     h('ol', {class: 'steps'}, r.steps.map(s => h('li', {class: 'step ' + s.state, 'data-k': s.key}, stepMark(s.state), h('span', null, s.title)))),
     r.running && h('div', {class: 'status'}, meta(r.status || '处理中'), bar(r.progress)),
     !r.running && r.error && !stopped && h('p', {class: 'error'}, r.error),
@@ -1605,8 +1610,7 @@ function installButton() {
   const c = S.choice, b = buildOf(c.build);
   const custom = b.key === 'custom';
   const name = custom ? (S.custom ? S.custom.name : '一个 IPA') : b.short;
-  const again = S.run.done && S.run.build === b.key && !c.version;
-  const label = again ? '重新安装' : '安装 ' + name + (c.version ? ' ' + c.version.version : '');
+  const label = '安装 ' + name + (c.version ? ' ' + c.version.version : '');
   const other = b.key === 'livecontainer' ? 'livecontainer-only' : b.key === 'livecontainer-only' ? 'livecontainer' : null;
   const covering = other && (S.installed || []).some(e => e.build === other);
   const go = () => covering
@@ -1614,7 +1618,7 @@ function installButton() {
         message: 'LiveContainer 独立版与二合一版包名相同，不能共存，安装后将覆盖现有版本。用同一证书签名时数据不会丢，装回来数据还在。',
         ok: '继续安装', onok: () => act('install')})
     : act('install');
-  return primary(label, go, {icon: again ? 'refresh' : 'install',
+  return primary(label, go, {icon: 'install',
                                                disabled: (custom && !S.custom) || busy() || !!ui.upload});
 }
 
@@ -1633,6 +1637,7 @@ function advanced() {
   if (!v) setTimeout(loadVersions);
   const picked = S.choice.version;
   const pick = (index, release) => {
+    dismissRun();
     S.choice.version = release;
     render();
     act('version', {index});
@@ -2237,6 +2242,142 @@ function colorRows(key, title, desc) {
                   oninput: e => pickColor(key, digits(e.target.value))})));
 }
 
+// ------------------------------------------------ 设置 › Anisette 服务器 › 客户端配置
+// siboot V 向 Apple 报的登录设备是什么（anisette.py 的 CLIENT_FIELDS）：SideStore 的字段，名字和它配置文件里一样。
+
+/** 分组和字段，空着时显示什么（siboot V 没有固定值的）。 */
+const CLIENT = [
+  ['客户端', [['clientInfo', '客户端信息'], ['userAgent', 'User agent']]],
+  ['设备', [['customDeviceID', '设备 ID', 'siboot V 生成'], ['customLocalUserID', '本地用户 ID', 'siboot V 生成'],
+    ['customSerialNumber', '序列号', '不发送'], ['customRoutingInfo', '路由信息', '服务器的']]],
+  ['地区和 Xcode', [['customLocale', '地区', 'en_US'], ['customTimeZone', '时区', '不发送'],
+    ['customXcodeVersion', 'Xcode 版本']]],
+];
+const clientSaved = () => (S.settings || {}).anisette_client || {};
+/** 字段里现在是什么：保存的，直到打了字。 */
+const clientNow = () => ui.client || clientSaved();
+const clientChanged = () => !!ui.client && Object.keys(S.anisette_fields || {}).some(
+  k => (ui.client[k] || '').trim() !== (clientSaved()[k] || ''));
+
+function clientSection() {
+  const now = clientNow(), changed = clientChanged(), idle = !busy() && !ui.asking;
+  const field = ([key, label, empty]) => {
+    const [header, own] = (S.anisette_fields || {})[key] || ['', ''];
+    const long = key === 'clientInfo' || key === 'userAgent';
+    return h('label', {class: 'labeled', 'data-k': key}, h('span', null, label, h('span', {class: 'meta'}, header)),
+      h(long ? 'textarea' : 'input', {class: 'field input', 'data-key': key, rows: key === 'clientInfo' ? 4 : 2,
+        value: now[key] || '', placeholder: own || empty, autocapitalize: 'off', autocorrect: 'off',
+        spellcheck: 'false', enterkeyhint: 'done',
+        oninput: e => {
+          // 一行写完，请求头就是一行：粘进来的可能不是。
+          if (e.target.value.includes('\n')) e.target.value = e.target.value.replace(/\s*\n\s*/g, ' ');
+          ui.client = Object.assign({}, clientNow(), {[key]: e.target.value});
+          render();
+        },
+        onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }}),
+      key === 'clientInfo' && (now[key] || '').includes('<macOS;') &&
+        h('span', {class: 'meta warning'}, 'Apple 不接受「<macOS;…>」，改写「<Mac OS X;…>」。'));
+  };
+  return [
+    meta('siboot V 向 Apple 报的登录设备。字段空着就是 siboot V 自己的值；填了别的，Apple 可能拒绝登录。'),
+    h('div', {class: 'btns'},
+      secondary(ui.asking ? '询问中…' : '用服务器的', askServer, {disabled: !idle}),
+      fileButton('导入', importClient),
+      secondary('导出', async () => { const j = await act('anisette_export'); if (j.ok) offerFile(j.file); },
+                {disabled: changed})),
+    meta('文件是 SideStore 的格式，两个应用互相能读。'),
+    CLIENT.flatMap(([title, fields]) => [h('div', {class: 'subhead'}, title), ...fields.map(field)]),
+    h('div', {class: 'btns', 'data-k': 'client-save'},
+      secondary('保存', () => saveClient(clientNow()), {disabled: !changed || !idle}),
+      changed && secondary('放弃', () => { ui.client = null; render(); }),
+      !changed && Object.keys(clientSaved()).length > 0 && secondary('重置', () => localPopup({
+        title: '重置客户端配置吗？', ok: '重置', danger: true,
+        message: 'siboot V 重新报自己的值。', onok: () => saveClient({})}), {danger: true, disabled: !idle})),
+  ];
+}
+async function saveClient(fields) {
+  const j = await act('anisette_client', {fields});
+  if (!j.ok) return;
+  const kept = {};
+  for (const [k, v] of Object.entries(fields)) if (v.trim()) kept[k] = v.trim();
+  S.settings = Object.assign({}, S.settings, {anisette_client: kept});    // 等 siboot V 的状态回来
+  ui.client = null;
+  toast(j.message);
+  render();
+}
+/** anisette 服务器说的客户端信息和 user agent，填进字段：还没保存。 */
+async function askServer() {
+  ui.asking = true;
+  render();
+  const j = await act('anisette_server_info');
+  ui.asking = false;
+  if (j.ok) {
+    ui.client = Object.assign({}, clientNow(), j.fields);
+    toast('这是 ' + j.server + ' 说的。点「保存」才用。');
+  }
+  render();
+}
+function importClient(file) {
+  if (file.size > 1 << 20) return toast(file.name + ' 不是客户端配置。', true);
+  readFile(file, async data => {
+    const j = await act('anisette_import', {data});
+    if (!j.ok) return;
+    ui.client = j.fields;
+    toast('已读 ' + file.name + '。点「保存」才用。');
+    render();
+  });
+}
+
+// ------------------------------------------------ 设置 › 日志 › 报告问题
+// 照 SideInstaller 的：发生了什么、带什么（report.py）、然后打开填好的 GitHub 报告。
+function toggleReport() {
+  ui.reportOpen = !ui.reportOpen;
+  if (ui.reportOpen && !ui.report) {
+    ui.report = {text: '', included: null, preview: null};
+    act('report', null, true).then(j => {
+      if (j.ok && ui.report) { ui.report = Object.assign({}, ui.report, {included: j}); render(); }
+    });
+  }
+  render();
+}
+function reportSection() {
+  const r = ui.report || {text: '', included: null, preview: null};
+  const got = r.included;
+  const set = patch => { ui.report = Object.assign({}, r, patch); render(); };
+  const ready = r.text.trim().length >= 4 && !ui.asking;
+  const ask = async as => {
+    ui.asking = true; render();
+    const j = await act('report', {as, description: r.text});
+    ui.asking = false; render();
+    return j.ok ? j : null;
+  };
+  const issue = async () => {
+    const j = await ask('issue');
+    if (!j) return;
+    if (!j.paste) return openLink(j.url);
+    localPopup({icon: 'file', title: '把日志粘进报告', ok: '复制并打开 GitHub',
+      message: '日志太长装不进链接。在 GitHub 点正文末尾，选「粘贴」，再提交。完整报告也在「文件」里：' + j.where + '。',
+      onok: async () => { await copyText(j.paste); openLink(j.url); }});
+  };
+  return [
+    h('textarea', {class: 'field input', 'data-key': 'report', rows: 5, value: r.text, 'aria-label': '发生了什么？',
+      placeholder: '你刚才在做什么，哪里不对？', oninput: e => set({text: e.target.value})}),
+    meta('写清点了什么、本来应该怎样、实际怎样。'),
+    h('div', {class: 'subhead'}, '会带上这些'),
+    got ? h('div', {class: 'rows'}, got.details.map(([k, v]) => kv(k, v)), kv('日志', got.lines + ' 行（已脱敏）'))
+        : meta('读取中…'),
+    got && got.error && h('p', {class: 'error'}, got.error),
+    meta('不带你的 Apple ID、密码、验证码、密钥和设备名。日志里的账号和设备号已抹掉。'),
+    h('div', {class: 'btns', 'data-k': 'report-send'},
+      secondary('打开 GitHub 报告', issue, {disabled: !ready}),
+      secondary('保存报告文件', async () => { const j = await ask('file'); if (j) offerFile(j.file); },
+                {disabled: !ready}),
+      secondary('预览', async () => { const j = await ask('text'); if (j) set({preview: j.text}); })),
+    meta(ready || ui.asking ? 'GitHub 报告打开就是填好的。日志太长装不下时先复制，你粘在末尾。' : '先写发生了什么。'),
+    r.preview != null && h('pre', {class: 'log'}, r.preview),
+  ];
+}
+
 function settingsBody() {
   const a = S.account, d = S.device;
   const radio = (label, on, pick) => h('button', {class: 'row choice' + (on ? ' on' : ''), type: 'button', 'data-k': label, onclick: pick},
@@ -2283,7 +2424,15 @@ function settingsBody() {
         secondary('使用', useAnisette)),
       ui.aniOpen && h('div', {class: 'btns', style: 'justify-content:center;padding-top:4px'},
         h('button', {class: 'linkish', type: 'button', 'aria-expanded': 'true',
-                     onclick: () => { ui.aniOpen = false; render(); }}, '收起'))),
+                     onclick: () => { ui.aniOpen = false; render(); }}, '收起')),
+      h('div', {class: 'rows'},
+        h('button', {class: 'row choice', type: 'button', 'data-k': '客户端配置',
+                     'aria-expanded': ui.clientOpen ? 'true' : 'false',
+                     onclick: () => { ui.clientOpen = !ui.clientOpen; render(); }},
+          h('span', {class: 'grow'}, '客户端配置'),
+          h('span', {class: 'meta'}, Object.keys(clientSaved()).length ? '自定义' : '默认'),
+          icon('chevron', 'chev muted'))),
+      ui.clientOpen && clientSection()),
     card(sectionTitle('phone', deviceKind()),
       h('div', {class: 'rows'},
         kv('已配对', d.paired ? d.name || d.imported || '是' : '否'),
@@ -2351,8 +2500,16 @@ function settingsBody() {
             secondary('复制', () => copyText(ui.log), {small: true, key: 'log-copy', aria: '复制日志', disabled: !ui.log}),
             secondary('删除', deleteLog, {small: true, key: 'log-delete', aria: '删除日志', danger: true, disabled: busy()}),
             secondary('隐藏', () => { ui.log = null; render(); }, {small: true, key: 'log-hide', aria: '隐藏日志'}))),
-      meta('绝不包含密码或验证码。'),
-      ui.log != null && h('pre', {class: 'log'}, ui.log || '为空。')),
+      meta('绝不包含密码或验证码。账号和设备号已抹掉。'),
+      ui.log != null && h('pre', {class: 'log'}, ui.log || '为空。'),
+      h('div', {class: 'rows'},
+        h('button', {class: 'row choice', type: 'button', 'data-k': '报告问题',
+                     'aria-expanded': ui.reportOpen ? 'true' : 'false', onclick: toggleReport},
+          icon('warn', 'accent'),
+          h('span', {class: 'grow'}, '报告问题'),
+          h('span', {class: 'meta'}, '带脱敏日志'),
+          icon('chevron', 'chev muted'))),
+      ui.reportOpen && reportSection()),
     card(sectionTitle('palette', '外观'),
       h('div', {class: 'rows theme-row'}, ['mist', 'warm', 'cocoa'].map(name =>
         radio(THEMES[name], !colorMode() && themeNow === name, () => pickTheme(name)))),
@@ -2764,7 +2921,7 @@ function localBuild(l) {
 
 function runPopup() {
   const r = S.run;
-  const close = () => { ui.runPopup = false; render(); if (r.done) scheduleRunDismiss(); };
+  const close = () => { ui.runPopup = false; if (r.done) dismissRun(); else render(); };
   const open = url => openLink(url);
   if (r.done) {
     const d = r.done;

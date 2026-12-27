@@ -14,7 +14,7 @@ import time
 import traceback
 
 from . import (VERSION, ashell, awake, catalog, devicekind, handoff, held, http, install, lcapps, loopback,
-               mobiledata, sources, state)
+               mobiledata, report, sources, state)
 from .apple import anisette, gsa, portal as portal_mod
 from .device import jit, services, session as session_mod, tcp, tls_psk, xpc
 from .log import line as log
@@ -426,6 +426,7 @@ class App:
                 "catalog_at": apps_at, "refreshing": i["refreshing"], "updates": sources_updates(apps, entries),
                 "installed": [e.json() for e in entries], "downloads": downloads,
                 "anisette": anisette.chosen() or "", "anisette_servers": anisette.SERVERS,
+                "anisette_fields": {k: [h, anisette.OWN.get(k, "")] for k, h in anisette.CLIENT_FIELDS.items()},
                 "mobile": dict(i["mobile"]), "loopback": loopback.info(), "direct": direct,
                 "self_pair": flow.can_self_pair(), "lockdown_works": flow.lockdown_works(),
                 "this_ios": ashell.ios_text(),
@@ -1413,6 +1414,11 @@ class App:
         with self.lock:
             self.i["custom"] = custom
             self.i["choice"] = {"build": catalog.CUSTOM, "channel": catalog.STABLE, "version": None}
+            # A newly picked IPA replaces the last install's finished card.
+            # keep_custom only renames the installed file's path and never
+            # comes through here, so it cannot clear the card by mistake.
+            if not self.i["run"]["running"]:
+                self.i["run"] = self._run(catalog.CUSTOM)
         return custom
 
     def _downloaded_custom(self, url, sha256="", origin="custom"):
@@ -2505,6 +2511,41 @@ class App:
                     pass
             self.i["account"] = {"email": "", "team": "", "team_name": "", "free": None}
             self.i["certs"] = self.i["app_ids"] = None
+
+    def set_anisette_client(self, fields):
+        """设置 › Anisette 服务器 › 客户端配置。在 Apple 眼里换了台设备，
+        就得重新登录：保存的登录状态是上一台的。"""
+        with self.lock:
+            if self.working():
+                raise Failure(BUSY)
+            another = anisette.configure(fields)
+            self.apple_pair = None
+            saved = gsa.Account.load()
+            again = another and saved is not None and bool(saved.xcode_token or saved.idms_token)
+            if another and saved is not None:
+                gsa.Account(saved.email).save()   # 只留邮箱，下次问密码
+        return "已保存。siboot V 用它重新登录，下次会问密码。" if again else "已保存。"
+
+    def anisette_server_info(self):
+        """anisette 服务器说它自己是什么，给客户端配置填：选的那台，
+        没有就上次登录走的那台，再没有就自动列表里头几台答得上的。"""
+        picked, route = anisette.chosen(), gsa.saved_route()
+        servers = [picked] if picked else list(dict.fromkeys(([route[0]] if route else []) + anisette.SERVERS))[:3]
+        failed = None
+        for server in servers:
+            try:
+                info = anisette.advertised(gsa.http_client(), server)
+            except anisette.AnisetteError as e:
+                log("anisette: %s" % e)
+                failed = e
+                continue
+            return {"server": gsa.host_of(server), "fields": {"clientInfo": info["client_info"].strip(),
+                                                              "userAgent": info["user_agent"].strip()}}
+        raise Failure("anisette 服务器没说：%s" % failed)
+
+    def make_report(self, description):
+        """设置 › 日志 › 报告问题：现在的报告。"""
+        return report.Report(self, description)
 
     def forget_team(self):
         """Another team is asked for the next time. Its certificates and App

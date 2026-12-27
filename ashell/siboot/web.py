@@ -39,6 +39,7 @@ import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 
 from . import app as app_mod
 from . import ashell, catalog, devicekind, state
@@ -46,6 +47,7 @@ from . import log as log_mod
 from .apple import anisette
 from .device import wireguard
 from .log import line as log
+from .redact import redact
 
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
        "img-src 'self' data: https:; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; "
@@ -62,12 +64,18 @@ PIECE = 4 << 20
 OPENABLE = ("sideinstaller://", "sidestore://", "livecontainer://", "altstore-classic://", "shortcuts://",
             "https://")
 # What the page may save in the Files app's siboot folder.
-SAVABLE = (".plist", ".p12")
+SAVABLE = (".plist", ".p12", ".json", ".txt")
 
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def server_bind(self):
+        # 不用 HTTPServer 的：它会查这个地址的名字，siboot V 用不上，
+        # DNS 不答时页面就被拖住（模拟器里 20 秒）。
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         # a-Shell's browser drops a request it no longer needs (a poll cut
@@ -256,8 +264,10 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/ping":
             return self._json({"siboot": True, "boot": app_mod.boot_id(), "busy": app.busy()})
         if route == "/api/log":
+            # 旧日志行写入时还没脱敏，显示和复制前再抹一遍。
             text = state.read_text("siboot.log")
-            return self._send(200, "".join(l + "\n" for l in text.splitlines()[-400:]), "text/plain; charset=utf-8")
+            return self._send(200, "".join(redact(l) + "\n" for l in text.splitlines()[-400:]),
+                              "text/plain; charset=utf-8")
         self._send(404)
 
     def do_POST(self):
@@ -440,6 +450,18 @@ def _s(r, k):
     return v if isinstance(v, str) else ""
 
 
+def _dict(r, k):
+    v = r.get(k)
+    return v if isinstance(v, dict) else {}
+
+
+def _decoded(data):
+    try:
+        return base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        raise app_mod.Failure("文件没有完整收到。")
+
+
 def _index(r, k):
     v = r.get(k)
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
@@ -580,6 +602,29 @@ def action(app, r, web):
         if a == "anisette":
             anisette.choose(_s(r, "url"))
             return ok
+        if a == "anisette_client":
+            return {"ok": True, "message": app.set_anisette_client(_dict(r, "fields"))}
+        if a == "anisette_server_info":
+            return dict(app.anisette_server_info(), ok=True)
+        if a == "anisette_import":
+            return {"ok": True, "fields": anisette.read_config(_decoded(_s(r, "data")))}
+        if a == "anisette_export":
+            return {"ok": True, "file": {"name": "anisette-config.json", "type": "application/json",
+                                         "data": base64.b64encode(anisette.config_file()).decode()}}
+        if a == "report":
+            # 页面先问带什么；带了 description 就是报告本身：文本、文件，或 GitHub 报告。
+            made = app.make_report(_s(r, "description"))
+            if r.get("as") == "text":
+                return {"ok": True, "text": made.text()}
+            if r.get("as") == "file":
+                return {"ok": True, "file": {"name": made.file_name, "type": "text/plain",
+                                             "data": base64.b64encode(made.text().encode()).decode()}}
+            if r.get("as") == "issue":
+                where = made.save()
+                link, paste = made.issue()
+                log("报告：已保存 %s，给 GitHub 报告%s" % (made.file_name, "，日志要粘贴" if paste else ""))
+                return {"ok": True, "url": link, "paste": paste, "where": where}
+            return {"ok": True, "details": made.details, "error": made.error, "lines": len(made.lines)}
         if a == "delete_download":
             catalog.delete_kept(_s(r, "file"))
             return ok

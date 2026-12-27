@@ -90,6 +90,18 @@ def _mode(info):
     return mode if mode else 0o644
 
 
+def link_stays_inside(target, depth):
+    """在应用里 `depth` 层深的链接，是不是只能通到应用里面：相对路径、
+    每个「..」都在第一个名字前面、且不多于层数。名字后面的「..」是从
+    那个名字通到的地方再走的，光读链接判断不了（SideInstaller 的，
+    它 isideload 的第 22 处改动）。"""
+    parts = [p for p in target.split("/") if p not in ("", ".")]
+    ups = 0
+    while ups < len(parts) and parts[ups] == "..":
+        ups += 1
+    return bool(target) and not target.startswith("/") and ".." not in parts[ups:] and ups <= depth
+
+
 def _head(z, info):
     """An entry's first 4 bytes."""
     with z.open(info) as f:
@@ -287,11 +299,14 @@ class Ipa:
         its Watch app on the Watch (the profile lists only this iPhone), and
         the Watch app still names the app's old identifier
         (WKCompanionAppBundleIdentifier), which installd checks: IPAs with
-        one failed until it was deleted by hand."""
+        one failed until it was deleted by hand. And links that lead out of
+        the app (`stray_links`), which can't work once it's installed. Files
+        lose their setuid, setgid and sticky bits."""
         self.path = path
         self.files = {}
         self.order = []
         self.leftovers = 0
+        self.stray_links = []
         self.watch_apps = []
         z = archive(path)
         try:
@@ -310,12 +325,19 @@ class Ipa:
                     if watch not in self.watch_apps:
                         self.watch_apps.append(watch)
                     continue
+                info.external_attr &= ~(0o7000 << 16)
                 infos.append(info)
-                self.order.append(name)
             total = sum(i.compress_size for i in infos) or 1
             done = 0
             for info in infos:
-                self.files[info.filename] = self._read_entry(z, info)
+                entry, folders = self._read_entry(z, info), info.filename.split("/")[:-1]
+                if entry.symlink and not link_stays_inside(entry.data.decode("utf-8", "replace"),
+                                                           len(folders) - (2 if folders[:1] == ["Payload"] else 0)):
+                    self.stray_links.append(info.filename)
+                else:
+                    if info.filename not in self.files:
+                        self.order.append(info.filename)
+                    self.files[info.filename] = entry
                 done += info.compress_size
                 progress(done, total)
         except (zipfile.BadZipFile, OSError, EOFError, zlib.error) as e:

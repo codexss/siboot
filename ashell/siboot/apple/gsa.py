@@ -209,7 +209,7 @@ class GrandSlam:
         return http.Headers([("Content-Type", kind), ("Accept", kind),
                              ("X-Mme-Client-Info", self.info["client_info"]),
                              ("User-Agent", self.info["user_agent"]),
-                             ("X-Xcode-Version", "14.2 (14C18)"),
+                             ("X-Xcode-Version", self.info.get("xcode_version", anisette.XCODE_VERSION)),
                              ("X-Apple-App-Info", "com.apple.gs.xcode.auth")])
 
     def url(self, key):
@@ -722,7 +722,7 @@ def saved_route():
     lines = [l.strip() for l in state.read_text("anisette-server").splitlines()]
     if not lines or not lines[0]:
         return None
-    claim = lines[1] if len(lines) > 1 and lines[1] in anisette.CLAIMS else anisette.ADVERTISED
+    claim = lines[1] if len(lines) > 1 and lines[1] in anisette.CLAIMS + (anisette.CUSTOM,) else anisette.ADVERTISED
     return lines[0], claim
 
 
@@ -838,8 +838,8 @@ def login(email, password, ask, status, store_client):
             failed(AnisetteFailed(str(e)))
             continue
         online = True
-        claims = list(anisette.CLAIMS)
-        if route and route[0] == server:
+        claims = list(anisette.claims())
+        if route and route[0] == server and route[1] in claims:
             claims.remove(route[1])
             claims.insert(0, route[1])
         for claim in claims:
@@ -892,6 +892,9 @@ def login(email, password, ask, status, store_client):
             "“%s”用不了（%s）。请在「设置 › Anisette 服务器」里选「自动」，siboot V 也会尝试其他服务器。"
             % (host_of(anisette.chosen()), shown) if anisette.chosen() else
             "没有 anisette 服务器能用，而登录需要一个（%s）。请稍后再试。" % shown)
+    if _says(shown) == 1 and anisette.client_config():
+        raise Other("%s。可能是客户端配置的问题：它不是 siboot V 自己的。在「设置 › Anisette 服务器 › 客户端配置」"
+                    "里重置后再试。" % str(shown).rstrip("。"))
     raise shown
 
 

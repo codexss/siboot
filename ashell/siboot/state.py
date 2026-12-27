@@ -85,10 +85,11 @@ def read_text(name, default=""):
 # as siboot X keeps it): the JIT script picked for each app (Tools › JIT; an
 # app inside LiveContainer under "lc:" and its identifier), the page's theme
 # (Ann's mist by default) and its two colors, six hex digits each ("": the
-# theme's own), Pause to switch VPNs, and 后台保活.
+# theme's own), Pause to switch VPNs, 后台保活, and the anisette client
+# config (anisette.CLIENT_FIELDS).
 DEFAULTS = {"jit_scripts": {}, "theme": "mist", "keepalive": True,
             "pause_for_vpn": False, "main_color": "", "secondary_color": "",
-            "auto_hotspot": False, "hotspot_delay": 5}
+            "auto_hotspot": False, "hotspot_delay": 5, "anisette_client": {}}
 
 _settings_lock = threading.Lock()
 
@@ -108,7 +109,8 @@ def settings():
             _merge(s, json.load(f))
     except (OSError, ValueError):
         pass
-    s["jit_scripts"] = {k: v for k, v in s["jit_scripts"].items() if isinstance(k, str) and isinstance(v, str)}
+    for k in ("jit_scripts", "anisette_client"):
+        s[k] = {name: v for name, v in s[k].items() if isinstance(name, str) and isinstance(v, str)}
     if s["theme"] not in ("warm", "mist", "cocoa"):
         s["theme"] = "mist"
     for k in ("main_color", "secondary_color"):
