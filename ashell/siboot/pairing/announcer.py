@@ -75,10 +75,11 @@ def listen(prefer=None):
 class Announcer:
     """state: starting → announcing → connected → code → paired, or failed /
     stopped. Callbacks: on_state(state, text), on_log(text),
-    on_suspend(seconds) (a-Shell was stopped that long)."""
+    on_suspend(seconds) (a-Shell was stopped that long). `theirs`: the address
+    of someone else's iPhone it's for, when it's known (ways.THEIRS)."""
 
     def __init__(self, data_dir, name="siboot", way_ids=ways.DEFAULT, ttl=120, interval=3.0,
-                 on_state=None, on_log=None, net_info=None, on_suspend=None):
+                 on_state=None, on_log=None, net_info=None, on_suspend=None, theirs=""):
         self.dir = data_dir
         self.name = name
         self.way_ids = list(way_ids)
@@ -88,11 +89,13 @@ class Announcer:
         self.log = on_log or (lambda text: None)
         self.on_suspend = on_suspend or (lambda seconds: None)
         self.info = net_info
+        self.theirs = theirs
         self.state = "starting"
         self.code = ""
         self.tries = 0
         self.peer = None
         self.record = None
+        self.address = ""           # where the device paired from
         self.error = ""
         self.ways = []
         self.listener = None
@@ -115,7 +118,7 @@ class Announcer:
     def start(self):
         os.makedirs(self.dir, exist_ok=True)
         self.sweep()
-        net = ways.Net(self.info or netinfo.discover())
+        net = self._net()
         if not net.joined:
             self.error = "没有 Wi-Fi 地址：请加入 Wi-Fi"
             self._set("failed", self.error)
@@ -137,6 +140,9 @@ class Announcer:
         self.thread.start()
         threading.Thread(target=self._watch, daemon=True).start()
         return True
+
+    def _net(self):
+        return ways.Net(self.info or netinfo.discover(), self.theirs)
 
     def _open_ways(self, net):
         opened = []
@@ -200,7 +206,7 @@ class Announcer:
                 conn, addr = got
                 self.log("the device connected from %s" % ways.for_log(addr))
                 self._set("connected")
-                threading.Thread(target=self._session, args=(conn,), daemon=True).start()
+                threading.Thread(target=self._session, args=(conn, addr), daemon=True).start()
         finally:
             self._close()
 
@@ -228,7 +234,7 @@ class Announcer:
         """Every socket made again: the same name and identity, on the same
         port while it's free, announced every second again. False when it
         can't be yet (no Wi-Fi): tried again 3 s later."""
-        net = ways.Net(self.info or netinfo.discover())
+        net = self._net()
         fresh = self._open_ways(net) if net.joined else []
         if not fresh:
             self.log("can't announce again yet: %s" % ("no way opens" if net.joined else "no Wi-Fi address"))
@@ -259,7 +265,7 @@ class Announcer:
         self._set("code", self.code)
         return self.code
 
-    def _session(self, conn):
+    def _session(self, conn, addr):
         conn.setblocking(True)
         conn.settimeout(300)
         h = host.PairableHost(conn, self.identity, self.name, self.log)
@@ -273,17 +279,17 @@ class Announcer:
             if self.state in ("connected", "code"):
                 self._set("announcing")
         else:
-            self._paired(peer)
+            self._paired(peer, addr)
         finally:
             try:
                 conn.close()
             except OSError:
                 pass
 
-    def _paired(self, peer):
-        self.peer = peer
+    def _paired(self, peer, addr):
+        self.peer, self.address = peer, ways.plain(addr)
         self.record = identity.PairingRecord(self.identity, peer)
-        self.log("paired with %s (%s) in %.1f s" % (peer.name, peer.model, time.time() - self.started))
+        self.log("paired with the iPhone (%s) in %.1f s" % (peer.model, time.time() - self.started))
         self._set("paired", peer.name)
         self.stop_flag.set()
 
@@ -338,7 +344,7 @@ class Announcer:
             with open(self._live(), "w") as f:
                 json.dump({"service": a.service, "instance": a.instance, "host": a.host, "addresses": a.addresses,
                            "addresses6": a.addresses6, "port": a.port, "txt": a.txt,
-                           "ways": [w.id for w in self.ways]}, f)
+                           "ways": [w.id for w in self.ways], "theirs": self.theirs}, f)
         except OSError:
             pass
 
@@ -358,7 +364,7 @@ class Announcer:
             return
         a = mdns.Announcement(r["service"], r["instance"], r["host"], r["addresses"], r["port"],
                               [tuple(kv) for kv in r["txt"]], r.get("addresses6") or [])
-        net = ways.Net(self.info or netinfo.discover())
+        net = ways.Net(self.info or netinfo.discover(), r.get("theirs") or "")
         for wid in dict.fromkeys(r.get("ways", []) + list(ways.WAYS)):
             w = ways.Way(net, wid)
             try:

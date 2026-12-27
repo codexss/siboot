@@ -166,10 +166,12 @@ class SecondFactor(unittest.TestCase):
     NUMBERS = [(1, "+90 ••• •• 12", False), (3, "+1 ••• 77", True)]
 
     def run_with(self, apple, answers, by_phone=False, sent=False):
-        asked = []
+        asked = self.asked = []
 
         def ask(prompt):
             asked.append(prompt)
+            if prompt.phase == "sending":
+                asked.append(prompt.work())
             return answers.pop(0) if answers else None
 
         gsa.second_factor(apple, {"adsid": "1", "GsIdmsToken": "t"}, by_phone, sent, ask)
@@ -177,30 +179,32 @@ class SecondFactor(unittest.TestCase):
 
     def test_ways_offered(self):
         apple = Apple("x", numbers=self.NUMBERS)
-        asked = self.run_with(apple, ["123456"])
-        labels = [label for _, label in asked[0].options]
+        asked = self.run_with(apple, ["devices", "123456"])
+        self.assertEqual(asked[0].phase, "choose")
+        labels = [label for _, label in asked[-1].options]
         self.assertEqual(labels, ["Text +90 ••• •• 12", "Call +90 ••• •• 12", "Call +1 ••• 77",
                                   "Send it to my Apple devices", "Send the code again"])
-        self.assertIn("Apple devices", asked[0].message)
+        self.assertIn("Apple devices", asked[-1].message)
         self.assertEqual(apple.calls[-1][0], "GET")       # validated with the devices
 
     def test_another_way_then_the_code(self):
         apple = Apple("x", numbers=self.NUMBERS)
         asked = self.run_with(apple, ["call:3", "123456"])
-        self.assertIn("Apple is calling +1 ••• 77", asked[1].message)
+        self.assertIn("Apple is calling +1 ••• 77", asked[-1].message)
         self.assertEqual(apple.calls[-2][2], {"phoneNumber": {"id": 3}, "mode": "voice"})
         self.assertEqual(apple.calls[-1][2]["mode"], "voice")
 
     def test_wrong_code_then_right(self):
         apple = Apple("x", numbers=self.NUMBERS)
         asked = self.run_with(apple, ["text:1", "654321", "123456"], by_phone=False)
-        self.assertTrue(asked[2].message.startswith("That code was wrong."))
+        self.assertTrue(asked[-1].message.startswith("That code was wrong or has expired"))
 
     def test_by_phone_texts_the_first_number_that_takes_texts(self):
-        apple = Apple("x", numbers=[(3, "+1 ••• 77", True), (5, "+44 ••• 01", False)])
-        asked = self.run_with(apple, ["123456"], by_phone=True)
+        apple = Apple("x", numbers=[(3, "+1 ••• 77", True), (5, "+44 ••• 01", False)],
+                      no_devices=True)
+        asked = self.run_with(apple, ["text:5", "123456"], by_phone=True)
         self.assertEqual(apple.calls[1][2], {"phoneNumber": {"id": 5}, "mode": "sms"})
-        self.assertIn("texted to +44 ••• 01", asked[0].message)
+        self.assertIn("texted to +44 ••• 01", asked[-1].message)
 
     def test_412_names_the_number_apple_has(self):
         apple = Apple("x", numbers=[(4, "+90 ••• 44", False)])
@@ -213,14 +217,15 @@ class SecondFactor(unittest.TestCase):
             self.run_with(Apple("x", no_devices=True), [])
 
     def test_refused_before_a_choice_is_nocode_after_one_a_hint(self):
-        apple = Apple("x", numbers=self.NUMBERS)
+        apple = Apple("x", numbers=[self.NUMBERS[0]], no_devices=True)
         apple.refuse_send = 403
         with self.assertRaises(gsa.NoCode):
             self.run_with(apple, [], by_phone=True)
         apple = Apple("x", numbers=self.NUMBERS)
         apple.refuse_send = 403
-        asked = self.run_with(apple, ["text:1", "123456"])
-        self.assertTrue(asked[1].message.startswith("Apple did not send it that way (HTTP 403)"))
+        with self.assertRaises(gsa.Cancelled):
+            self.run_with(apple, ["text:1", None])
+        self.assertTrue(self.asked[-1].message.startswith("Apple did not send it that way (HTTP 403)"))
 
     def test_cancel(self):
         with self.assertRaises(gsa.Cancelled):
@@ -326,6 +331,8 @@ class SecondFactorOverHttp(unittest.TestCase):
 
         def ask(prompt):
             asked.append(prompt)
+            if prompt.phase == "sending":
+                asked.append(prompt.work())
             return answers.pop(0) if answers else None
 
         gsa.second_factor(self.gs, {"adsid": "000123", "GsIdmsToken": "token"}, by_phone, False, ask)
@@ -333,9 +340,9 @@ class SecondFactorOverHttp(unittest.TestCase):
 
     def test_a_text_message_code(self):
         # Apple asks for a text (secondaryAuth): a wrong code, then the right one.
-        asked = self.run_with(["654321", "123456"], by_phone=True)
-        self.assertIn("texted to +90 ••• •• 12", asked[0].message)
-        self.assertTrue(asked[1].message.startswith("That code was wrong."))
+        asked = self.run_with(["text:2", "654321", "123456"], by_phone=True)
+        self.assertIn("texted to +90 ••• •• 12", asked[2].message)
+        self.assertTrue(asked[-1].message.startswith("That code was wrong or has expired"))
         calls = [(m, p, b) for m, p, _, b in AppleOverHttp.seen]
         self.assertEqual(calls, [
             ("GET", "/auth", None),
@@ -353,13 +360,13 @@ class SecondFactorOverHttp(unittest.TestCase):
             self.assertEqual(headers["X-Mme-Client-Info"], self.gs.info["client_info"])
 
     def test_a_call_another_number_and_the_devices(self):
-        # The devices first; then a call to the second number; a number Apple
-        # does not have (412) becomes the one it names; then the devices again.
+        # Several destinations: nothing is sent until one is chosen (the
+        # call to the second number); a number Apple does not have (412)
+        # becomes the one it names; then the devices.
         asked = self.run_with(["call:3", "text:9", "devices", "123456"], by_phone=False)
-        self.assertIn("Apple is calling +1 ••• 77", asked[1].message)
+        self.assertIn("Apple is calling +1 ••• 77", asked[2].message)
         sent = [(p, b) for m, p, _, b in AppleOverHttp.seen if m in ("PUT", "GET") and p != "/auth"]
         self.assertEqual(sent, [
-            ("/trustedDeviceSecondaryAuth", None),
             ("/auth/verify/phone", {"phoneNumber": {"id": 3}, "mode": "voice"}),
             ("/auth/verify/phone", {"phoneNumber": {"id": 9}, "mode": "sms"}),
             ("/auth/verify/phone", {"phoneNumber": {"id": 2}, "mode": "sms"}),

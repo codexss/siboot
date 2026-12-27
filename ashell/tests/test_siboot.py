@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers  # noqa: E402
 from helpers import identity, macho, make_ipa, scratch  # noqa: E402
 from siboot import app as app_mod, catalog, handoff, http as http_mod, install, main, mobiledata, sources, state, web  # noqa: E402
-from siboot.apple import portal  # noqa: E402
+from siboot.apple import gsa, portal  # noqa: E402
 from siboot.device import jit, services  # noqa: E402
 from siboot.pairing import identity as pairing_identity, netinfo  # noqa: E402
 from siboot.sign import bundle, p12  # noqa: E402
@@ -112,7 +112,7 @@ class Catalog(unittest.TestCase):
         self.assertEqual(r("com.SideStore.SideStore", False), catalog.SIDESTORE)
         self.assertEqual(r("com.SideStore.SideStore.ABCDE12345", False), catalog.SIDESTORE)
         self.assertEqual(r("com.kdt.livecontainer", True), catalog.LIVECONTAINER)
-        self.assertIsNone(r("com.kdt.livecontainer", False))
+        self.assertEqual(r("com.kdt.livecontainer", False), catalog.LIVECONTAINER_ONLY)
         self.assertEqual(r("com.willfaust.madeora", False), catalog.MADEIRA)
         self.assertEqual(r("com.rileytestut.AltStore", False), catalog.ALTSTORE)
         self.assertIsNone(r("com.rileytestut.AltStore.Beta", False))
@@ -689,6 +689,31 @@ class Page(unittest.TestCase):
         ping = json.loads(self.request("GET", "/%s/api/ping" % self.key)[2])
         self.assertTrue(ping["siboot"] is True and ping["boot"] == app_mod.boot_id())
 
+    def test_whether_the_page_is_in_front(self):
+        """`siboot refresh` goes by it (main.task_taker): a siboot behind
+        another app is stopped by iOS, and a task it took with it."""
+        def front():
+            ping = json.loads(self.request("GET", "/%s/api/ping" % self.key)[2])
+            self.assertEqual(ping["pid"], os.getpid())
+            return ping["front"]
+
+        def get(path):
+            self.assertEqual(self.request("GET", "/%s/%s" % (self.key, path))[0], 200)
+        self.web.asked_at = self.web.shown_at = 0.0
+        self.assertFalse(front())
+        get("api/state?command")            # a command that follows a task isn't the page
+        self.assertEqual((front(), self.web.asked_at), (False, 0.0))
+        get("")                             # the page starts to load
+        get("api/state?hidden")             # it's there, behind another app
+        self.assertFalse(front())
+        self.assertGreater(self.web.asked_at, 0)
+        get("api/state")
+        self.assertTrue(front())
+        self.assertEqual(self.request("POST", "/%s/api/hidden" % self.key, b"")[0], 204)
+        self.assertFalse(front())
+        get("api/state")
+        self.assertTrue(front())
+
     def test_the_state_never_carries_a_password(self):
         s = json.loads(self.request("GET", "/%s/api/state" % self.key)[2])
         for k in ("device", "account", "choice", "builds", "run", "installed", "downloads", "anisette_servers"):
@@ -762,6 +787,15 @@ class Page(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual((r["custom"]["bundle_id"], r["custom"]["recognized"]), ("com.SideStore.SideStore", "sidestore"))
         self.assertEqual(self.app.snapshot()["choice"]["build"], "custom")
+        # A zip that holds no app: the last import stays.
+        no_app = os.path.join(scratch("zip"), "z.zip")
+        make_ipa(no_app, [("readme.txt", b"x", 0o644)])
+        with open(no_app, "rb") as f:
+            r = json.loads(self.request("POST", url, f.read(), o)[2])
+        self.assertEqual(r, {"ok": False, "message": "This IPA has no app in Payload/."})
+        kept = self.app.snapshot()["custom"]
+        self.assertEqual((kept["bundle_id"], bundle.peek(kept["path"]).id), ("com.SideStore.SideStore",) * 2)
+        self.assertFalse(os.path.exists(os.path.join(catalog.downloads_dir(), "Custom.part")))
 
     def test_sidestores_certificate_link_answers_with_a_page(self):
         status, _, page = self.request("GET", "/%s/certificate?data=nothing" % self.key)
@@ -780,7 +814,7 @@ class Page(unittest.TestCase):
 # ---------------------------------------------------------------- the install run
 
 class Session:
-    udid, properties = "00008140-TEST", {}
+    udid, properties, direct = "00008140-TEST", {}, False
 
     def close(self):
         pass
@@ -805,7 +839,7 @@ class Run(unittest.TestCase):
         patch(app_mod.session_mod, "route", lambda: None)
         patch(app_mod.flow, "load_record", lambda: self.rec)
         patch(app_mod.App, "device", lambda a: Session())
-        patch(app_mod.App, "apple", lambda a: (None, None))
+        patch(app_mod.App, "apple", lambda a, account=None: (None, gsa.Account()))
         patch(app_mod.App, "team", lambda a, apple: portal.Team("TEAM123456", "Test", "", True))
         patch(app_mod.App, "sign_in_handoff", lambda a, apple, team, cert: None)
         patch(catalog, "latest", lambda build, channel, ios: catalog.Release("0.6.2", "https://x", "v0.6.2"))
@@ -813,7 +847,7 @@ class Run(unittest.TestCase):
         cert = portal.DevCert(b"der", None, "SERIAL", "MID")
         patch(install, "shared", lambda ctx: install.Shared(cert, []))
         self.signed = []
-        patch(install, "sign", lambda ctx, sh, ipa, build, rec: self.signed.append((ipa, build)) or install.Prepared(
+        patch(install, "sign", lambda ctx, sh, ipa, build, rec, kept=None, own=None: self.signed.append((ipa, build)) or install.Prepared(
             ipa=ipa, source=ipa, bundle_id="com.SideStore.SideStore.TEAM123456", original_id="com.SideStore.SideStore",
             name="SideStore", version="0.6.2", build=catalog.SIDESTORE, expires=1900000000, cert_serial="SERIAL",
             info={}, executable="Payload/A.app/A", sidestore_executable=None))
@@ -917,7 +951,7 @@ class Run(unittest.TestCase):
         with open(custom, "wb") as f:
             f.write(ipa_bytes("com.example.mine"))
         siboot.set_custom(custom)
-        self.patch(install, "sign", lambda ctx, sh, ipa, build, rec: install.Prepared(
+        self.patch(install, "sign", lambda ctx, sh, ipa, build, rec, kept=None, own=None: install.Prepared(
             ipa=ipa, source=ipa, bundle_id="com.example.mine.TEAM123456", original_id="com.example.mine", name="A",
             version="1.0", build=None, expires=0, cert_serial="SERIAL", info={}, executable="", sidestore_executable=None))
         siboot.start_install()
@@ -936,8 +970,177 @@ class Run(unittest.TestCase):
         self.assertIn("A", [x["name"] for x in siboot.snapshot()["downloads"]])
         self.assertEqual(self.handed, [])
 
+    def custom(self, **extra):
+        """An IPA of the user's, picked."""
+        d = catalog.downloads_dir()
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "Custom.part")
+        make_ipa(path, [("Payload/A.app/Info.plist", info("com.example.mine", "A", extra), 0o644),
+                        ("Payload/A.app/A", macho(0x8000), 0o755)])
+        siboot = app_mod.App()
+        siboot.set_custom(path)
+        return siboot
+
+    def test_an_app_made_for_a_newer_ios_stops_first(self):
+        """iOS refused it only once it was signed and sent."""
+        os.environ["SIBOOT_IOS"] = "26.3"
+        self.addCleanup(os.environ.pop, "SIBOOT_IOS", None)
+        asked = []
+        self.patch(app_mod.App, "device", lambda a: asked.append("device") or Session())
+        self.patch(app_mod.App, "apple", lambda a, account=None: asked.append("apple") or (None, gsa.Account()))
+        siboot = self.custom(MinimumOSVersion="27.0")
+        siboot.start_install()
+        self.wait(siboot, lambda s: not s["run"]["running"], "the run's end")
+        run = siboot.snapshot()["run"]
+        self.assertEqual(run["error"], "A needs iOS 27.0 or later. This iPhone runs iOS 26.")
+        self.assertEqual(({s["state"] for s in run["steps"]}, asked), ({"pending"}, []))
+        # The kernel is sure of the first number only: the iPhone itself says the rest once it's connected.
+        siboot = self.custom(MinimumOSVersion="26.4")
+        siboot.i["device"]["ios"] = "26.3.1"
+        siboot.start_install()
+        self.wait(siboot, lambda s: not s["run"]["running"], "the run's end")
+        run = siboot.snapshot()["run"]
+        self.assertEqual(run["error"], "A needs iOS 26.4 or later. This iPhone runs iOS 26.3.1.")
+        self.assertEqual(({s["key"]: s["state"] for s in run["steps"]}["connect"], asked), ("failed", ["device"]))
+        # Madeira needs iOS 26; what an app doesn't say stops nothing.
+        self.assertIsNone(catalog.ios_problem("Madeira", "26.3", "26"))
+        self.assertIsNone(catalog.ios_problem("A", "17.4"))
+        self.assertIsNone(catalog.ios_problem("A", "", "18.0"))
+        self.assertIsNone(catalog.ios_problem("A", "18.6", "18.7", major=True))
+        os.environ["SIBOOT_IOS"] = "18.6"
+        siboot = app_mod.App()
+        siboot.choose_build(catalog.MADEIRA, catalog.NIGHTLY)
+        siboot.start_install()
+        self.wait(siboot, lambda s: not s["run"]["running"], "the run's end")
+        self.assertEqual(siboot.snapshot()["run"]["error"],
+                         "Madeira needs iOS 26 or later. This iPhone runs iOS 18.")
+
+    def test_a_fourth_app_and_the_signed_copy(self):
+        """iOS refuses a fourth app: what to do about it. However the install
+        stops, its signed copy (as big as the app) goes."""
+        real = self.saved[(install, "install")]
+        signed = install.sign
+
+        def sign(*a):
+            with open(install.signed_path(), "wb") as f:
+                f.write(b"signed")
+            return signed(*a)
+
+        def refuse(message):
+            def service(session, path, status):
+                raise services.ServiceError(message)
+            self.patch(services, "install", service)
+
+        self.patch(install, "sign", sign)
+        self.patch(install, "install", real)
+        for message, title in (("ApplicationVerificationFailed: This device has reached the maximum number of "
+                                "installed apps using a free developer profile", "Three sideloaded apps already"),
+                               ("PackageInspectionFailed", None)):
+            refuse(message)
+            siboot = app_mod.App()
+            siboot.choose_build(catalog.SIDESTORE, catalog.STABLE)
+            siboot.start_install()
+            self.wait(siboot, lambda s: not s["run"]["running"], "the run's end")
+            run = siboot.snapshot()["run"]
+            self.assertEqual((run["guide"] or {}).get("title"), title)
+            if title:
+                self.assertEqual((run["error"], run["guide"]["action"]), (
+                    "iOS allows three apps signed with a free Apple ID on an iPhone at a time, and it refused a "
+                    "fourth.", ["Show sideloaded apps", "#tools/apps"]))
+            with open(self.ipa, "wb") as f:         # install.install removed it: here it's the stand-in's signed IPA
+                f.write(ipa_bytes("com.SideStore.SideStore"))
+            self.assertFalse(os.path.exists(install.signed_path()))
+        # The iPhone went away before the install.
+        self.patch(app_mod.App, "device", lambda a, n=iter((1, 0)): Session() if next(n) else (_ for _ in ()).throw(
+            app_mod.session_mod.OpenError("no answer")))
+        siboot = app_mod.App()
+        siboot.choose_build(catalog.SIDESTORE, catalog.STABLE)
+        siboot.start_install()
+        self.wait(siboot, lambda s: not s["run"]["running"], "the run's end")
+        self.assertIn("was lost before installing", siboot.snapshot()["run"]["error"])
+        self.assertFalse(os.path.exists(install.signed_path()))
+
+    def pausing(self, direct=False, on=True):
+        """An install with Pause to switch VPNs, over the loopback (`on` when
+        it starts) or with no VPN: what it does, in order."""
+        state.save_settings({"pause_for_vpn": True})
+        self.addCleanup(state.save_settings, {"pause_for_vpn": False})
+        self.patch(netinfo, "run_ifconfig", lambda: ("lo0: flags=8049<UP,LOOPBACK>\n\tinet 127.0.0.1\n"
+                                                     "en0: flags=8863<UP>\n\tinet 192.168.1.20\n\tstatus: active\n",
+                                                     "test"))
+        self.did, self.loopback = [], {"on": on}
+        self.patch(app_mod.session_mod, "vpn_up", lambda tries=2, quiet=False: self.loopback["on"])
+        self.patch(app_mod.session_mod, "route", lambda: None if self.loopback["on"] else app_mod.session_mod.NO_VPN)
+
+        def did(owner, name, what):
+            was = getattr(owner, name)
+            self.patch(owner, name, lambda *a, **k: self.did.append(what) or was(*a, **k))
+
+        session = Session()
+        session.direct = direct
+
+        def device(a):
+            if not direct:
+                a.ensure_loopback()
+            self.did.append("device")
+            return session
+
+        self.patch(app_mod.App, "device", device)
+        did(app_mod.App, "apple", "sign in")
+        did(catalog, "download", "download")
+        did(install, "sign", "sign")
+        did(install, "install", "install")
+        siboot = app_mod.App()
+        siboot.choose_build(catalog.SIDESTORE, catalog.STABLE)
+        siboot.start_install()
+        return siboot
+
+    def test_pause_to_switch_vpns(self):
+        """For where Apple is only reached through another VPN, and iOS runs
+        one at a time (SideInstaller #211)."""
+        siboot = self.pausing(on=False)
+        # Loopback first, without an early download: the user's own VPN comes later.
+        self.wait(siboot, lambda s: s["question"] and s["question"]["kind"] == "loopback", "Turn on Loopback")
+        self.assertEqual(self.did, [])
+        self.loopback["on"] = True
+        self.wait(siboot, lambda s: s["question"] and s["question"]["kind"] == "guide", "Switch to your VPN")
+        s = siboot.snapshot()
+        q = s["question"]
+        self.assertEqual((q["title"], q["button"]), ("Switch to your VPN", "Continue"))
+        self.assertEqual(q["steps"][1], "Come back to a-Shell and tap Continue. siboot asks for Loopback again when "
+                                        "it's time to install.")
+        self.assertEqual({x["key"]: x["state"] for x in s["run"]["steps"]}["signin"], "waiting")
+        self.assertEqual(self.did, ["device"])
+        # iOS turns Loopback off as the other VPN comes on: Apple's part goes over that one.
+        self.loopback["on"] = False
+        siboot.answer(q["id"], True)
+        self.wait(siboot, lambda s: s["question"] and s["question"]["kind"] == "loopback", "Turn on Loopback again")
+        self.assertEqual(self.did, ["device", "sign in", "download", "sign"])
+        self.assertEqual({x["key"]: x["state"] for x in siboot.snapshot()["run"]["steps"]}["install"], "waiting")
+        self.loopback["on"] = True
+        self.wait(siboot, lambda s: not s["run"]["running"], "the run's end")
+        self.assertEqual((siboot.snapshot()["run"]["error"], self.did[4:]), ("", ["device", "install"]))
+
+    def test_no_pause_where_no_vpn_is_needed(self):
+        siboot = self.pausing(direct=True)
+        self.wait(siboot, lambda s: s["question"] or not s["run"]["running"], "the run's end")
+        self.assertEqual((siboot.snapshot()["question"], siboot.snapshot()["run"]["error"]), (None, ""))
+        self.assertEqual(self.did, ["device", "sign in", "download", "sign", "device", "install"])
+
+    def test_the_pause_cancelled(self):
+        siboot = self.pausing()
+        self.wait(siboot, lambda s: s["question"], "Switch to your VPN")
+        siboot.answer(siboot.snapshot()["question"]["id"], None)
+        self.wait(siboot, lambda s: not s["run"]["running"], "the run's end")
+        run = siboot.snapshot()["run"]
+        self.assertEqual((run["error"], self.did), ("Install cancelled.", ["device"]))
+        self.assertEqual({x["key"]: x["state"] for x in run["steps"]}["signin"], "pending")
+        # Off, it's never asked.
+        state.save_settings({"pause_for_vpn": False})
+        self.assertFalse(siboot.pauses_for_vpn())
+
     def test_cancel_while_a_popup_waits(self):
-        self.patch(app_mod.App, "apple", lambda a: a.ask("signin", "Sign in") or (_ for _ in ()).throw(
+        self.patch(app_mod.App, "apple", lambda a, account=None: a.ask("signin", "Sign in") or (_ for _ in ()).throw(
             app_mod.Cancelled("Sign-in cancelled.")))
         siboot = app_mod.App()
         siboot.choose_build(catalog.SIDESTORE, catalog.STABLE)
@@ -1007,7 +1210,7 @@ class Tools(unittest.TestCase):
         self.fake.app_ids = lambda team: [portal.AppId("A1", "com.example.quick.TEAM123456", "Quick", {}, 0)]
         self.fake.teams = lambda: [portal.Team("TEAM123456", "Test", "", True)]
         patch(app_mod.App, "device", lambda a: Session())
-        patch(app_mod.App, "apple", lambda a: (None, None))
+        patch(app_mod.App, "apple", lambda a, account=None: (None, gsa.Account()))
         patch(app_mod.App, "portal", lambda a, apple: self.fake)
         patch(app_mod.App, "team", lambda a, apple: portal.Team("TEAM123456", "Test", "", True))
         patch(install, "shared", lambda ctx: install.Shared(self.cert, ctx.portal.app_ids("TEAM123456")))
@@ -1022,8 +1225,9 @@ class Tools(unittest.TestCase):
         patch(services, "profiles", lambda s: [self.fake.profile("TEAM123456", portal.AppId(
             "A1", "com.example.quick.TEAM123456", "Q", {}, 0))])
         self.signed = []
-        patch(install, "sign", lambda ctx, sh, ipa, build, rec: self.signed.append(ipa) or install.Prepared(
-            ipa=ipa, source=ipa, bundle_id="com.example.slow.TEAM123456", original_id="com.example.slow", name="Slow",
+        self.signs = "slow"
+        patch(install, "sign", lambda ctx, sh, ipa, build, rec, kept=None, own=None: self.signed.append(ipa) or install.Prepared(
+            ipa=ipa, source=ipa, bundle_id="com.example.%s.TEAM123456" % self.signs, original_id="com.example.slow", name="Slow",
             version="1", build=None, expires=1900000000, cert_serial="SERIAL", info={}, executable="",
             sidestore_executable=None))
         patch(install, "install", lambda session, prepared, status: None)
@@ -1061,8 +1265,78 @@ class Tools(unittest.TestCase):
         self.assertEqual(kept["com.example.slow.TEAM123456"].cert_serial, "SERIAL")
         apps = {a["bundle_id"]: a for a in siboot.snapshot()["apps"]}
         self.assertEqual(sorted(apps), ["com.example.quick.TEAM123456", "com.example.slow.TEAM123456"])
+        self.assertEqual({a["name"]: len(a["profiles"]) for a in apps.values()}, {"Quick": 1, "Slow": 0})
         self.assertEqual(apps["com.example.quick.TEAM123456"]["expires"], 1893553445)
         self.assertTrue(apps["com.example.quick.TEAM123456"]["by_siboot"])
+
+    def test_a_refresh_that_loses_apple_says_it_once(self):
+        """The apps left need Apple too: they aren't tried one after another."""
+        tried = []
+        self.patch(services, "profiles", lambda s: [])
+
+        def profile(team, app):
+            tried.append(app.identifier)
+            raise portal.Lost("connection reset")
+
+        self.fake.profile = profile
+        self.fake.app_ids = lambda team: [portal.AppId("A", "com.example.%s.TEAM123456" % n, n, {}, 0)
+                                          for n in ("quick", "slow")]
+        entries = install.installed()
+        for e in entries:
+            e.cert_serial = "SERIAL"
+        install.save(entries)
+        t = self.task(app_mod.App(), "apps", lambda a: a.refresh())
+        self.assertEqual(tried, ["com.example.quick.TEAM123456"])
+        self.assertTrue(t["error"].startswith("Refreshed 0 of 2. siboot lost the connection to Apple while refreshing "
+                                              "Quick."), t["error"])
+        self.assertEqual(t["error"].count("lost the connection"), 1)
+
+    def test_what_a_new_profile_must_be(self):
+        """The quick refresh installs only one the app keeps running with
+        (SideInstaller 2.7.0's ProfileRefresh); any other app is signed again."""
+        app, at = "com.example.quick.TEAM123456", 1800000000
+        when = lambda days: datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=at, days=days)
+        rights = {"application-identifier": "TEAM123456." + app, "get-task-allow": True,
+                  "com.apple.security.application-groups": ["group.a"]}
+
+        def made(days=7, devices=("00008140-TEST",), **extra):
+            return dict({"ExpirationDate": when(days), "ProvisionedDevices": list(devices),
+                         "Entitlements": dict(rights)}, **extra)
+
+        problem = lambda old, new: install.replacement_problem(old, new, app, "00008140-test", at)
+        self.assertIsNone(problem(made(2), made()))
+        self.assertIsNone(problem(None, made()), "the one it runs under isn't known")
+        self.assertIsNone(problem(made(9), made()), "signing again would get the same one")
+        more = dict(rights, **{"com.apple.security.application-groups": ["group.a", "group.b"], "new": True})
+        self.assertIsNone(problem(made(2), made(Entitlements=more)))
+        self.assertEqual(problem(made(2), made(-1)), "the new profile has run out already")
+        self.assertEqual(problem(made(2), made(devices=["OTHER"])), "the new profile doesn't list this iPhone")
+        self.assertIsNone(problem(made(2), made(devices=[], ProvisionsAllDevices=True)))
+        self.assertEqual(problem(made(2), made(Entitlements=dict(rights, **{
+            "application-identifier": "TEAM123456.com.example.other"}))), "the new profile is for another App ID")
+        self.assertEqual(problem(made(2, Entitlements=more), made()),
+                         "the new profile doesn't grant com.apple.security.application-groups as the current one does")
+        self.assertEqual(problem(made(2, Entitlements=dict(rights, **{"com.apple.developer.kernel.increased-memory-"
+                                                                      "limit": True})), made()),
+                         "the new profile doesn't grant com.apple.developer.kernel.increased-memory-limit as the "
+                         "current one does")
+
+    def test_an_app_whose_rights_changed_is_signed_again(self):
+        """Its App ID lost Increased Memory Limit since: the profile alone
+        would leave an app iOS stops opening."""
+        now = self.fake.profile
+        had = plistlib.loads(now("TEAM123456", self.fake.app_ids("TEAM123456")[0])[8:-8])
+        had["Entitlements"]["com.apple.developer.kernel.increased-memory-limit"] = True
+        self.patch(services, "profiles", lambda s: [b"<junk", b"x" + plistlib.dumps(had) + b"y"])
+        siboot = app_mod.App()
+        t = self.task(siboot, "apps", lambda a: a.refresh("com.example.quick.TEAM123456"))
+        self.assertEqual((self.profiles, self.signed), ([], []))
+        self.assertIn("its IPA is gone", t["error"])
+        entries = install.installed()
+        entries[0].ipa, self.signs = entries[1].ipa, "quick"
+        install.save(entries)
+        t = self.task(siboot, "apps", lambda a: a.refresh("com.example.quick.TEAM123456"))
+        self.assertEqual((t["error"], len(self.profiles), len(self.signed)), ("", 0, 1))
 
     def command(self, *argv):
         """`siboot …` as typed: (its answer, what it printed)."""
@@ -1115,11 +1389,7 @@ class Tools(unittest.TestCase):
             # Typed in siboot's own window: the same refresh, answered there too.
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                main.refresh_typed(siboot, main.Running(port, key), ["siboot", "refresh"])
-                for _ in range(100):
-                    if out.getvalue():
-                        break
-                    time.sleep(0.05)
+                self.assertTrue(main.typed(main.Running(port, key), "siboot refresh"))
             self.assertIn(out.getvalue(), ("Refreshed Quick, Slow.\n", "Refreshed Slow, Quick.\n"))
         finally:
             server.stop()
@@ -1138,9 +1408,9 @@ class Tools(unittest.TestCase):
         data = p12.pkcs12(self.cert.der, self.cert.key, password, "SideStore")
         self.fake.certificate_list = lambda team, key=None: [portal.CertSummary("SERIALX", "SideStore", 0, True)]
         self.fake.certificate_with_key = lambda team, key: portal.Portal.certificate_with_key(self.fake, team, key)
-        self.patch(portal, "signs_with", lambda key: False)
+        self.patch(portal, "signs_with", lambda key, home: False)
         used = []
-        self.patch(portal, "use_key", lambda key: used.append(key))
+        self.patch(portal, "use_key", lambda key, home: used.append(key))
         siboot = app_mod.App()
         self.assertTrue(siboot.spawn_task("certs", "Checking", lambda a: a.use_certificate(data, password)))
         for _ in range(100):
@@ -1166,8 +1436,8 @@ class Tools(unittest.TestCase):
         message, then the task's result once it's said yes to."""
         self.fake.certificate_list = lambda team, key=None: [portal.CertSummary("SERIALX", "SideStore", 0, True)]
         self.fake.certificate_with_key = lambda team, key: portal.Portal.certificate_with_key(self.fake, team, key)
-        self.patch(portal, "signs_with", lambda key: False)
-        self.patch(portal, "use_key", lambda key: None)
+        self.patch(portal, "signs_with", lambda key, home: False)
+        self.patch(portal, "use_key", lambda key, home: None)
         siboot = app_mod.App()
         self.assertTrue(siboot.spawn_task("certs", "Checking", lambda a: a.use_certificate(data, password)))
         q = None
@@ -1217,16 +1487,17 @@ class Tools(unittest.TestCase):
         self.assertEqual(siboot.snapshot()["targets"], [{"target": "Feather", "bundle_id": "com.example.feather",
                                                          "name": "Feather", "copies": False}])
         t = self.task(siboot, "pairing", lambda a: a.write_pairing())
-        self.assertEqual((t["result"], written), ("已写入 Feather。重新打开它即可使用。",
+        self.assertEqual((t["result"], written), ("Written to Feather. Reopen it to use it.",
                                                   [("Feather", "com.example.feather")]))
         asked = []
         self.patch(services, "developer_mode", lambda s: False)
         self.patch(services, "developer_mode_request", lambda s, action: asked.append(action))
         t = self.task(siboot, "settings", lambda a: a.developer_mode(False))
-        self.assertEqual((t["result"], asked), ("开发者模式现在位于「设置 › 隐私与安全性」。",
+        self.assertEqual((t["result"], asked), ("Developer Mode is now in Settings › Privacy & Security.",
                                                 [services.SHOW_DEVELOPER_MODE]))
         t = self.task(siboot, "jit", lambda a: a.load_jit_apps())
         self.assertEqual(siboot.snapshot()["jit_apps"], [])
+
 
     def test_pairing_into_every_copy(self):
         # Two copies of one app, and one that can't be written into: the rest get it all the same.
@@ -1247,13 +1518,14 @@ class Tools(unittest.TestCase):
         self.assertEqual([(t["bundle_id"], t["copies"]) for t in siboot.snapshot()["targets"]],
                          [("com.a.feather", True), ("com.b.feather", True), ("com.ksign", False)])
         t = self.task(siboot, "pairing", lambda a: a.write_pairing())
-        self.assertEqual(t["error"], "没能写入 Ksign：the app's Documents can't be reached。配对文件已写入 "
-                         "Feather (com.a.feather), Feather (com.b.feather)。")
+        self.assertEqual(t["error"], "Couldn't write into Ksign: the app's Documents can't be reached. The pairing "
+                         "file went into Feather (com.a.feather), Feather (com.b.feather).")
         self.assertEqual(written, ["com.a.feather", "com.b.feather"])
+        # One copy alone, named by its bundle ID; and one app that can't take it.
         t = self.task(siboot, "pairing", lambda a: a.write_pairing("com.b.feather"))
-        self.assertEqual(t["result"], "已写入 Feather (com.b.feather)。重新打开它即可使用。")
+        self.assertEqual(t["result"], "Written to Feather (com.b.feather). Reopen it to use it.")
         t = self.task(siboot, "pairing", lambda a: a.write_pairing("com.ksign"))
-        self.assertEqual(t["error"], "没能写入 Ksign：the app's Documents can't be reached。")
+        self.assertEqual(t["error"], "Couldn't write into Ksign: the app's Documents can't be reached.")
 
 
 # ---------------------------------------------------------------- Mobile Data Mode
@@ -1326,13 +1598,13 @@ class MobileDataMode(unittest.TestCase):
         self.ipa = os.path.join(scratch("mobile"), "SideStore.ipa")
         with open(self.ipa, "wb") as f:
             f.write(ipa_bytes("com.SideStore.SideStore"))
-        self.patch(app_mod.App, "apple", lambda a: (None, None))
+        self.patch(app_mod.App, "apple", lambda a, account=None: (None, gsa.Account()))
         self.patch(app_mod.App, "team", lambda a, apple: portal.Team("TEAM123456", "Test", "", True))
         self.patch(app_mod.App, "sign_in_handoff", lambda a, apple, team, cert: None)
         self.patch(catalog, "latest", lambda build, channel, ios: catalog.Release("0.6.2", "https://x", "v0.6.2"))
         self.patch(catalog, "download", lambda build, channel, release, dest, progress: self.ipa)
         self.patch(install, "shared", lambda ctx: install.Shared(portal.DevCert(b"der", None, "SERIAL", "MID"), []))
-        self.patch(install, "sign", lambda ctx, sh, ipa, build, rec: install.Prepared(
+        self.patch(install, "sign", lambda ctx, sh, ipa, build, rec, kept=None, own=None: install.Prepared(
             ipa=ipa, source=ipa, bundle_id="com.SideStore.SideStore.TEAM123456", original_id="com.SideStore.SideStore",
             name="SideStore", version="0.6.2", build=catalog.SIDESTORE, expires=1900000000, cert_serial="SERIAL",
             info={}, executable="Payload/A.app/A", sidestore_executable=None))
@@ -1422,12 +1694,12 @@ class MobileDataMode(unittest.TestCase):
         siboot, stages = self.install()
         run = siboot.snapshot()["run"]
         self.assertEqual(stages, [])
-        self.assertEqual(run["error"], app_mod.session_mod.route_message(app_mod.session_mod.MOBILE_DATA_WIREGUARD))
+        self.assertEqual(run["error"], app_mod.session_mod.MOBILE_DATA_WIREGUARD)
         self.assertEqual(run["guide"]["title"], "Join Wi-Fi")
         self.assertEqual(self.dials, [])
         # A tool started by a tap: not offered either; the route check says why.
         self.task(siboot, lambda a: a.device())
-        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.route_message(app_mod.session_mod.MOBILE_DATA_WIREGUARD))
+        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.MOBILE_DATA_WIREGUARD)
         self.assertIn("Mobile Data Mode: not offered for Reading the iPhone: WireGuard stops in Airplane Mode.",
                       self.logged)
 
@@ -1435,13 +1707,15 @@ class MobileDataMode(unittest.TestCase):
         """Loopback off: a tool started by a tap shows Turn on Loopback, and
         goes on once it's on; a page's own load doesn't ask."""
         self.net.update(now="wifi", up=False)
-        siboot = app_mod.App()
+        siboot, lines = app_mod.App(), []
+        self.patch(app_mod, "log", lines.append)
         self.assertTrue(siboot.spawn_task("apps", "Reading the iPhone", lambda a: a.device(), quiet=True))
         for _ in range(200):
             if not siboot.busy():
                 break
             time.sleep(0.05)
-        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.route_message(app_mod.session_mod.NO_VPN))
+        self.assertIsNone(siboot.snapshot()["task"])
+        self.assertTrue(any(app_mod.session_mod.NO_VPN in line for line in lines), lines)
         self.assertTrue(siboot.spawn_task("apps", "Reading the iPhone", lambda a: a.device()))
         for _ in range(200):
             q = siboot.snapshot()["question"]
@@ -1521,7 +1795,7 @@ class MobileDataMode(unittest.TestCase):
         siboot = app_mod.App()
         siboot.headless = True
         self.assertEqual(self.task(siboot, lambda a: a.device_for_tool()), [])
-        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.route_message(app_mod.session_mod.MOBILE_DATA))
+        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.MOBILE_DATA)
 
     def test_pairing_needs_wifi(self):
         siboot = app_mod.App()
@@ -1604,7 +1878,7 @@ class JitCommands(unittest.TestCase):
 
     def test_usage_fits_the_terminal_and_names_the_commands(self):
         self.assertTrue(all(len(l) <= main.COLUMNS for l in main.USAGE.splitlines()), main.USAGE)
-        for cmd in ("siboot refresh", "siboot openjit APP", "siboot openjit lc APP"):
+        for cmd in ("sibootv refresh", "sibootv openjit APP", "sibootv openjit lc APP"):
             self.assertIn(cmd, main.USAGE)
         self.assertEqual(self.run_main(["openjit"])[0], 2)
         self.assertEqual(self.run_main(["openjit", "a.b", "nonsense"])[0], 2)
@@ -1643,7 +1917,7 @@ class JitCommands(unittest.TestCase):
 
     def test_openjit_asks_the_running_siboot(self):
         asked = []
-        reply = {"api/action": {"ok": True}, "api/state": {"task": {"running": False, "result": "Emu runs with JIT."}}}
+        reply = {"api/action": {"ok": True}, "api/state?command": {"task": {"running": False, "result": "Emu runs with JIT."}}}
         fake = main.Running(1, "k" * 32)
         fake.ask = lambda path, body=None, timeout=4: asked.append((path, body)) or reply[path]
         out = io.StringIO()
@@ -1796,8 +2070,7 @@ class InLiveContainer(unittest.TestCase):
         # Tools › JIT's pick: kept in settings.json, known keys of the right type only.
         self.assertEqual(web.action(siboot, {"action": "settings", "settings": {
             "jit_scripts": {"com.example.app": "geode", "x": 3}, "nonsense": 1}}, None), {"ok": True})
-        self.assertEqual(siboot.snapshot()["settings"],
-                         {"jit_scripts": {"com.example.app": "geode"}, "theme": "mist", "keepalive": True})
+        self.assertEqual(siboot.snapshot()["settings"], dict(state.DEFAULTS, jit_scripts={"com.example.app": "geode"}))
 
     def test_the_launch_carries_the_arguments(self):
         sent = {}
@@ -1807,69 +2080,6 @@ class InLiveContainer(unittest.TestCase):
         self.assertEqual(sent["body"]["options"]["arguments"], ["-selected", "Emu.app"])
         apps.launch("com.example.app", False)
         self.assertEqual(sent["body"]["options"]["arguments"], [])
-
-
-class Keepalive(unittest.TestCase):
-    """后台保活: switch on (default) and a task running, hiding the page holds
-    a-Shell (awake.hold) for ten minutes; coming back, the task ending, the
-    switch going off, or the ten minutes running out stops it."""
-
-    def test_holds_only_while_hidden_busy_and_switched_on(self):
-        from siboot import awake
-        holds = []
-        real_hold, real_secs = awake.hold, app_mod.KEEPALIVE_SECS
-        awake.hold = lambda: holds.append(False) or (lambda: holds.__setitem__(-1, True))
-        state.save_settings({"keepalive": True})
-        siboot = app_mod.App()
-        at = [1000.0]
-        def hidden():
-            at[0] += 1000
-            siboot.page_hidden(at[0])
-        def visible():
-            at[0] += 1000
-            siboot.page_visible(at[0])
-        try:
-            hidden()
-            self.assertEqual(holds, [], "no task: no hold")
-            visible()
-            siboot.busy_lock.acquire()
-            hidden()
-            self.assertEqual(holds, [False], "task running, hidden: held")
-            visible()
-            self.assertEqual(holds, [True], "back in front: stopped")
-            state.save_settings({"keepalive": False})
-            hidden()
-            self.assertEqual(len(holds), 1, "switch off: no hold")
-            visible()
-            state.save_settings({"keepalive": True})
-            hidden()
-            self.assertEqual(holds, [True, False])
-            state.save_settings({"keepalive": False})
-            siboot.keepalive_sync()
-            self.assertEqual(holds, [True, True], "switch off stops a hold")
-            visible()
-            state.save_settings({"keepalive": True})
-            app_mod.KEEPALIVE_SECS = 0.2
-            hidden()
-            deadline = time.monotonic() + 5
-            while not holds[-1] and time.monotonic() < deadline:
-                time.sleep(0.02)
-            self.assertTrue(holds[-1], "the minutes ran out: stopped")
-            visible()
-            app_mod.KEEPALIVE_SECS = real_secs
-            hidden()
-            self.assertFalse(holds[-1])
-            siboot.busy_lock.release()
-            deadline = time.monotonic() + 5
-            while not holds[-1] and time.monotonic() < deadline:
-                time.sleep(0.02)
-            self.assertTrue(holds[-1], "task ended: stopped")
-            visible()
-        finally:
-            awake.hold, app_mod.KEEPALIVE_SECS = real_hold, real_secs
-            state.save_settings({"keepalive": True})
-            if siboot.busy():
-                siboot.busy_lock.release()
 
 
 class JitFromTheAppsCode(unittest.TestCase):

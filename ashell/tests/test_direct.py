@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402  (a scratch SIBOOT_HOME)
 from siboot import app as app_mod, catalog, handoff, install, main  # noqa: E402
-from siboot.apple import portal  # noqa: E402
+from siboot.apple import gsa, portal  # noqa: E402
 from siboot.device import lockdown, services, session  # noqa: E402
 from siboot.pairing import flow, identity, netinfo  # noqa: E402
 from test_import import KEYS, RSD_PORT, UDID, Keys, MockLockdownd, first_packet  # noqa: E402
@@ -50,13 +50,19 @@ class Addresses(unittest.TestCase):
     def test_what_lockdownd_turns_down_is_left_out(self):
         self.assertEqual(netinfo.direct_of(LO + CELL + WIREGUARD + EN5_LINK_LOCAL + AP + EN0_V6), [])
 
+    def test_direct_sources_are_wifi_then_bridge100_only(self):
+        self.assertEqual(netinfo.direct_sources_of(LO + HOTSPOT + EN2 + CELL + WIREGUARD + EN0),
+                         [("en0", "192.168.1.20"), ("bridge100", "172.20.10.1")])
+        self.assertEqual(netinfo.direct_sources_of(LO + CELL + HOTSPOT), [("bridge100", "172.20.10.1")])
+        self.assertEqual(netinfo.direct_sources_of(LO + CELL), [])
+
     def test_the_hotspot_alone_on_mobile_data(self):
         self.assertEqual(netinfo.direct_of(LO + CELL + HOTSPOT), [("bridge100", "172.20.10.1")])
         links = netinfo.links_of(LO + CELL + HOTSPOT)
         self.assertEqual((links.wifi, links.mobile, links.hotspot), (False, True, True))
-        self.assertEqual(links.summary(), "Wi-Fi off, mobile data on, Personal Hotspot on")
+        self.assertEqual(links.summary(), "Wi-Fi 关，移动数据 开，个人热点开")
         self.assertEqual([netinfo.network_name(i) for i in ("en0", "en2", "bridge100")],
-                         ["Wi-Fi", "Wi-Fi", "Personal Hotspot"])
+                         ["Wi-Fi", "Wi-Fi", "个人热点"])
 
     def test_a_wifi_that_gives_only_ipv6(self):
         self.assertTrue(netinfo.links_of(LO + EN0_V6).wifi)
@@ -165,8 +171,6 @@ class DirectTunnel(unittest.TestCase):
             self.assertEqual(d.errors, [])
             self.assertEqual(d.started, [lockdown.HEARTBEAT, lockdown.CORE_DEVICE_PROXY], "the heartbeat first")
             self.assertEqual(list(lockdown._beats), [("direct", KEYS.host_id)])
-            t.settled()
-            self.assertEqual(t.limit.kept, [], "nothing of the setup's stays open beside the tunnel")
         finally:
             t.close()
         self.assertEqual(lockdown._beats, {})
@@ -192,7 +196,7 @@ class DirectTunnel(unittest.TestCase):
         with self.assertRaises(session.OpenError) as e:
             session.Tunnel(self.record(), self.at(d.port))
         self.assertNotIsInstance(e.exception, session.LockdownClosed)
-        self.assertIn("hung up", str(e.exception))
+        self.assertIn("挂断", str(e.exception))
 
     def test_nothing_there(self):
         s = socket.create_server(("127.0.0.1", 0))
@@ -200,46 +204,10 @@ class DirectTunnel(unittest.TestCase):
         s.close()
         with self.assertRaises(session.OpenError) as e:
             session.Tunnel(self.record(), self.at(port))
-        self.assertIn("refused", str(e.exception))
+        self.assertIn("拒绝", str(e.exception))
 
-    def test_one_that_never_answers_is_hung_up_on(self):
-        silent = socket.create_server(("127.0.0.1", 0))
-        try:
-            limited = lambda seconds=None: lockdown_limit(0.4)
-            lockdown_limit = lockdown.Limit
-            with mock.patch.object(lockdown, "Limit", limited):
-                started = time.monotonic()
-                with self.assertRaises(session.OpenError) as e:
-                    session.Tunnel(self.record(), self.at(silent.getsockname()[1]))
-            self.assertLess(time.monotonic() - started, 3)
-            self.assertIn("no tunnel within 0 s", str(e.exception))
-        finally:
-            silent.close()
-
-    def test_the_limit(self):
-        a, b = socket.socketpair()
-        c, d = socket.socketpair()
-        limit = lockdown.Limit(0.2)
-        limit.add(a)
-        a.settimeout(3)
-        self.assertEqual(a.recv(1), b"", "shut down once the time is up")
-        limit.add(c)
-        c.settimeout(3)
-        self.assertEqual(c.recv(1), b"", "one added after that too")
-        limit.end()
-        self.assertTrue(limit.over)
-        done = lockdown.Limit(0.2)
-        e, f = socket.socketpair()
-        done.add(e)
-        done.end()
-        time.sleep(0.4)
-        f.sendall(b"x")
-        e.settimeout(1)
-        self.assertEqual(e.recv(1), b"x", "ended in time: the connection goes on")
-        self.assertFalse(done.over)
-        for s in (a, b, c, d, e, f):
-            s.close()
-
+    def test_no_setup_limit(self):
+        self.assertFalse(hasattr(lockdown, "Limit"))
 
 WIFI, OTHER_WIFI = LO + EN0, LO + EN0.replace("192.168.1.", "10.0.0.")
 MOBILE, MOBILE_HOTSPOT = LO + CELL, LO + CELL + HOTSPOT
@@ -256,6 +224,8 @@ class Dialled:
 
     def __init__(self, where):
         self.where, self.alive, self.properties = where, True, {}
+        # Session.direct: (record, LockdownAt) on the direct route, else None.
+        self.direct = (None, where) if isinstance(where, session.DirectAt) else None
 
     def close(self):
         self.alive = False
@@ -408,11 +378,11 @@ class Way(unittest.TestCase):
     # ------------------------------------------------------------ the popups
 
     def test_join_wifi_closes_by_itself(self):
+        # Mobile data alone, no bridge: Ann's hotspot popup, which the
+        # bridge appearing closes by itself.
         self.net = MOBILE
         self.start()
-        q = self.question(kind="connection", stage="network")
-        self.assertEqual((q["waiting"], q["backup"]), (app_mod.WAITING_NETWORK, True))
-        self.assertEqual(self.app.snapshot()["device"]["reach"], "network")
+        q = self.question(kind="mobile", stage="hotspot")
         self.assertEqual(self.dials, [])
         self.net = MOBILE_HOTSPOT
         self.assertEqual((self.ended()["error"], self.dials), ("", [AT_HOTSPOT]))
@@ -488,7 +458,7 @@ class Way(unittest.TestCase):
     def test_wireguard_on_mobile_data_is_no_backup(self):
         self.net, self.up = MOBILE + WIREGUARD, True
         self.start()
-        self.question(stage="network")
+        self.question(stage="hotspot")
         self.app.cancel_task()
         self.ended()
         self.assertEqual(self.dials, [])
@@ -544,7 +514,7 @@ class Way(unittest.TestCase):
             f.write(b"PK")
         self.on = []
         for owner, name, value in (
-                (app_mod.App, "apple", lambda a: (None, None)),
+                (app_mod.App, "apple", lambda a, account=None: (None, gsa.Account())),
                 (app_mod.App, "team", lambda a, apple: portal.Team("TEAM123456", "Test", "", True)),
                 (app_mod.App, "sign_in_handoff", lambda a, apple, team, cert: None),
                 (app_mod.App, "get_build", lambda a, build, c, ios: (ipa, None)),
@@ -561,7 +531,7 @@ class Way(unittest.TestCase):
 
     meanwhile = None        # what happens to the network while the app is signed
 
-    def sign(self, ctx, sh, ipa, build, rec):
+    def sign(self, ctx, sh, ipa, build, rec, kept=None, own=None):
         if self.meanwhile:
             self.meanwhile()
         return install.Prepared(
@@ -580,7 +550,7 @@ class Way(unittest.TestCase):
         self.install()
         run = self.finished()
         self.assertEqual((run["error"], [x["state"] for x in run["steps"]]), ("", ["done"] * 8))
-        self.assertEqual((run["steps"][0]["title"], self.dials, self.on), ("Check the connection", [AT_WIFI], [AT_WIFI]))
+        self.assertEqual((run["steps"][0]["title"], self.dials, self.on), ("Connect with no VPN", [AT_WIFI], [AT_WIFI]))
 
     def test_an_install_waits_for_a_network(self):
         self.net = MOBILE
@@ -664,7 +634,7 @@ class Terminal(unittest.TestCase):
                 (lockdown_only, [False, False], 2, "Connecting to this iPhone needs it")):
             out, left = [], list(answers)
             with mock.patch.object(flow, "load_record", lambda r=record: r), \
-                    mock.patch.object(netinfo, "ask_local_network", lambda: left.pop(0)), \
+                    mock.patch.object(flow, "ask_local_network", lambda: left.pop(0)), \
                     mock.patch.object(main, "say", lambda text="": out.append(text)), \
                     mock.patch.object(main, "read_line", lambda: ""):
                 main.local_network_first()
@@ -688,12 +658,12 @@ class Terminal(unittest.TestCase):
             def close(self):
                 pass
 
-        with mock.patch.object(netinfo.socket, "socket", Sock), \
+        with mock.patch.object(flow.socket, "socket", Sock), \
                 mock.patch.object(netinfo.socket, "if_nametoindex", lambda name: 11), \
                 mock.patch.object(netinfo, "route_address", lambda: None):
             for net, answer in ((WIFI, True), (MOBILE, None), (LO + EN0_V6, True)):
                 with mock.patch.object(netinfo, "run_ifconfig", lambda net=net: (net, "test")):
-                    self.assertIs(netinfo.ask_local_network(), answer)
+                    self.assertIs(flow.ask_local_network(), answer)
         self.assertEqual([to[0].split(":")[0] for _, to in sent], ["192.168.1.20", "fe80"])
         self.assertEqual(sent[1][0], socket.AF_INET6)
         self.assertEqual(sent[1][1][3], 11, "on en0")

@@ -1,6 +1,6 @@
-"""工具 › 证书 › 自己的证书：用户自己的证书和描述文件，读、iOS 会拒绝它签
-的应用时拒绝、留下、代替 Apple ID 签名。证书在这里现做；不用 Apple ID、
-不用设备。"""
+"""Settings › Signing: a certificate and profile of the user's own, read,
+refused where iOS would refuse what they sign, kept, and signed with instead
+of the Apple ID. The certificates are made here; no Apple ID, no device."""
 
 import base64
 import datetime
@@ -108,20 +108,20 @@ class Pairs(unittest.TestCase):
                 owncert.inspect(archived or archive(), ["secret"], profile(**kw))
             return str(e.exception)
 
-        self.assertIn("不是为这张证书做的", why(DeveloperCertificates=[b"another"]))
-        self.assertIn("App Store 的描述文件", why(without=["ProvisionedDevices"]))
-        self.assertIn("不是给 iOS 的", why(Platform=["OSX"]))
-        self.assertIn("描述文件已经过期", why(days=-1))
+        self.assertIn("wasn't made for this certificate", why(DeveloperCertificates=[b"another"]))
+        self.assertIn("App Store profile", why(without=["ProvisionedDevices"]))
+        self.assertIn("isn't for iOS", why(Platform=["OSX"]))
+        self.assertIn("profile has expired", why(days=-1))
         old = certificate(name("Old"), KEY, days=-2)
-        self.assertEqual("这张证书已经过期了。", why(archive(cert=old), DeveloperCertificates=[der(old)]))
-        self.assertIn("看不出这张证书是谁签发的", why(archive(issuers=())))
-        self.assertIn("没有写明团队或 App ID", why(entitlements={"application-identifier": "x"}))
+        self.assertEqual("This certificate has expired.", why(archive(cert=old), DeveloperCertificates=[der(old)]))
+        self.assertIn("can't tell who issued", why(archive(issuers=())))
+        self.assertIn("names no team or App ID", why(entitlements={"application-identifier": "x"}))
         with self.assertRaises(owncert.CertificateError) as e:
             owncert.inspect(archive(), ["secret"], b"nothing")
-        self.assertIn("这不是描述文件", str(e.exception))
+        self.assertIn("isn't a provisioning profile", str(e.exception))
         with self.assertRaises(owncert.CertificateError) as e:
             owncert.inspect(b"nothing", ["secret"], profile())
-        self.assertEqual(str(e.exception), "这不是 .p12 证书。")
+        self.assertEqual(str(e.exception), "That isn't a .p12 certificate.")
 
     def test_a_wrong_password_is_told_apart(self):
         with self.assertRaises(owncert.WrongPassword):
@@ -161,9 +161,52 @@ class Files(unittest.TestCase):
 
     def test_the_password_a_readme_names(self):
         for text, said in (("Password: abc", "abc"), ("password = `a b`", "a b"), ("  Certificate password is x\n", "x"),
-                           ("密码：abc", "abc"), ("密码是 “a b”", "a b"),
                            ("The password is on the box", None), ("Passwords: x", None), ("", None)):
             self.assertEqual(owncert.password_in(text), said, text)
+
+    def test_an_order_at_sideinstaller_net(self):
+        order = "abcdefghijklmnopqrstuvw234"
+        for link in (order, "https://sideinstaller.net/order/%s" % order, "https://sideinstaller.net/order?id=%s&x=1" % order,
+                     " https://sideinstaller.net/order/#%s " % order.upper()):
+            self.assertEqual(owncert.order_id(link), order)
+        for link in ("", "https://sideinstaller.net/", order + "a", order[:-1] + "1"):
+            self.assertIsNone(owncert.order_id(link), link)
+        answers, asked = {}, []
+
+        class Answer:
+            def __init__(self, status, body):
+                self.status, self.read = status, lambda: body
+
+        class Client:
+            __init__ = lambda _, **kw: None
+
+            def get(_, url, headers):
+                asked.append(url)
+                return Answer(*answers[url.rsplit("/", 1)[-1]])
+
+        was, owncert.http.Client = owncert.http.Client, Client
+        self.addCleanup(setattr, owncert.http, "Client", was)
+
+        def refused():
+            with self.assertRaises(owncert.CertificateError) as e:
+                owncert.from_order(order)
+            self.assertNotIn(order, str(e.exception))
+            return str(e.exception)
+
+        answers[order] = 404, b"{}"
+        self.assertIn("There's no order", refused())
+        answers[order] = 500, b"oops"
+        self.assertEqual(refused(), "Couldn't reach sideinstaller.net: HTTP 500")
+        answers[order] = 200, b'{"status": "issuing"}'
+        self.assertIn("still being made", refused())
+        answers[order] = 200, b'{"status": "new"}'
+        self.assertIn("no certificate to download yet", refused())
+        answers[order], answers["zip"] = (200, b'{"status": "ready", "password": "secret"}'), (200, b"<html>")
+        self.assertIn("couldn't hand over", refused())
+        p12, prov = archive(), profile()
+        answers["zip"] = 200, zipped(c_p12=p12, c_mobileprovision=prov, r_txt=b"password: other")
+        self.assertEqual(owncert.from_order(order), (p12, prov, ["secret", "other"]))
+        self.assertEqual(asked[-1], "https://api.sideinstaller.net/order/%s/zip" % order)
 
 
 class Signing(Case):
@@ -171,7 +214,7 @@ class Signing(Case):
         src = os.path.join(scratch("in"), "in.ipa")
         make_ipa(src, files)
         ctx = install.Context(None, None, UDID, "Test", None, lambda t: None, lambda t, p: None)
-        prepared = install.sign(ctx, None, src, None, None, own)
+        prepared = install.sign(ctx, None, src, None, None, None, own)
         with zipfile.ZipFile(prepared.ipa) as z:
             return prepared, {n.split("/", 2)[-1]: z.read(n) for n in z.namelist()}
 
@@ -236,21 +279,21 @@ class Page(Case):
         return s["settings"]["signing_certificate"], s["signing"]
 
     def test_importing_one_file_at_a_time(self):
-        """然后是它的密码，先试空密码。"""
+        """Then its password, tried with none first."""
         p12, prov = archive(), profile()
         self.assertEqual(self.imports(a_p12=p12), {"ok": True, "needs": "profile"})
         self.assertEqual(self.imports(a_mobileprovision=prov), {"ok": True, "needs": "certificate"})
         self.assertEqual(self.imports(a_p12=p12, a_mobileprovision=prov), {"ok": True, "password": ""})
         self.assertEqual(self.imports("no", a_p12=p12, a_mobileprovision=prov),
-                         {"ok": True, "password": "这个密码打不开这个 .p12 文件。"})
+                         {"ok": True, "password": "That password doesn't open the .p12 file."})
         self.assertEqual(self.signing(), ("", []))
         title = lambda: self.siboot.snapshot()["run"]["steps"][3]["title"]
-        self.assertEqual(title(), "登录 Apple ID")
+        self.assertEqual(title(), "Sign in to Apple ID")
         self.assertEqual(self.imports("secret", a_p12=p12, a_mobileprovision=prov), {"ok": True})
         chosen, [c] = self.signing()
         self.assertEqual((c["id"], c["name"], c["kind"], c["team"], c["here"]),
                          (chosen, "Ann's profile", "Ad Hoc", "Ann (TEAM123456)", None))
-        self.assertEqual(title(), "使用你的证书")
+        self.assertEqual(title(), "Use your certificate")
         self.siboot.i["device"]["udid"] = "OTHER"
         self.assertIs(self.signing()[1][0]["here"], False)
         with open(owncert._path(chosen), "rb") as f:
@@ -261,7 +304,7 @@ class Page(Case):
         z = zipped(a_p12=archive(), a_mobileprovision=profile(), r_txt=b"password: secret")
         self.assertEqual(self.imports(a_zip=z), {"ok": True})
         bad = self.imports(a_p12=archive(), a_mobileprovision=profile(days=-1), password="secret")
-        self.assertEqual(bad, {"ok": False, "message": "这个描述文件已经过期了。"})
+        self.assertEqual(bad, {"ok": False, "message": "This provisioning profile has expired."})
 
     def test_a_renewed_profile_takes_the_old_ones_place(self):
         first = owncert.keep(pair(days=5)) or self.signing()[0]
@@ -276,6 +319,13 @@ class Page(Case):
         self.assertEqual((self.signing()[0], len(self.signing()[1])), ("", 1))
         self.assertFalse(self.act("signing_choose", id=first)["ok"])
 
+    def test_an_order_link(self):
+        self.assertIn("isn't a link", self.act("signing_order", link="https://sideinstaller.net")["message"])
+        self.patch(owncert, "from_order", lambda link: (archive(), profile(), ["secret"]))
+        self.patch(self.siboot.mobile, "require_internet", lambda why: None)
+        self.assertTrue(self.act("signing_order", link="a" * 26)["ok"])
+        self.assertEqual((self.ended()["error"], len(self.signing()[1])), ("", 1))
+
     def test_a_certificate_that_cant_sign_stops_the_install(self):
         def stopped(build=catalog.SIDEINSTALLER):
             self.act("choose", build=build, channel=catalog.STABLE)
@@ -288,21 +338,20 @@ class Page(Case):
         owncert.keep(pair())
         self.siboot.i["device"]["udid"] = "OTHER"
         error, action = stopped()
-        self.assertIn("“Ann's profile”里没有列出", error)
-        self.assertIn("（OTHER）", error)
-        self.assertEqual(action, ["打开「工具 › 证书」", "#tools/certs"])
+        self.assertIn("“Ann's profile” doesn't list this iPhone (OTHER)", error)
+        self.assertEqual(action, ["Open Settings › Signing", "#settings"])
         self.siboot.i["device"]["udid"] = UDID
-        self.assertIn("没有 SideStore 的应用组", stopped(catalog.SIDESTORE)[0])
+        self.assertIn("no SideStore app group", stopped(catalog.SIDESTORE)[0])
         self.patch(install, "now", lambda: int(time.time()) + 201 * 86400)
-        self.assertIn("“Ann's profile”已经到期了", stopped()[0])
+        self.assertIn("“Ann's profile” has run out", stopped()[0])
 
 
 class Refresh(Case):
-    """用导入的证书签名的应用，不问 Apple 续签。"""
+    """Apps signed with an imported certificate, refreshed without Apple."""
 
     def setUp(self):
         super().setUp()
-        self.patch(app_mod.App, "apple", lambda a, account=None: self.fail("问了 Apple"))
+        self.patch(app_mod.App, "apple", lambda a, account=None: self.fail("Apple was asked"))
         self.patch(app_mod.App, "device_for_tool", lambda a: "session")
         self.siboot.i["device"].update(udid=UDID, paired=True)
         self.on_iphone, self.given, self.signed = [], [], []
@@ -330,19 +379,20 @@ class Refresh(Case):
         self.on_iphone = [self.own.der]
         renewed = pair(days=250)
         owncert.keep(renewed)
-        self.act("signing_choose", id="")       # 还是用签它时用的那张续签
+        self.act("signing_choose", id="")       # it's refreshed with what signed it all the same
         error, entry = self.refresh()
         self.assertEqual((error, entry.expires, self.given), ("", renewed.expires, [renewed.der]))
 
     def test_another_certificate_signs_it_again(self):
-        """它自己的到期之后：用证书页选中的那张，前提是应用还是同一个。"""
+        """Once its own has run out: the one chosen in Settings, where that
+        keeps the app the same one."""
         owncert.remove(self.own.id)
         error, _ = self.refresh()
-        self.assertIn("已经不在了", error)
+        self.assertIn("isn't here any more", error)
         other = pair(app_id="PREFIX1234.com.ann.*")
         owncert.keep(other)
         error, entry = self.refresh()
-        self.assertIn("装成另一个应用（com.ann.com.a）", error)
+        self.assertIn("as another app (com.ann.com.a)", error)
         self.assertEqual((entry.signed_by, os.path.exists(install.signed_path())), (self.own.id, False))
         new = pair(entitlements={"get-task-allow": True}, app_id="PREFIX1234.com.a")
         owncert.keep(new)

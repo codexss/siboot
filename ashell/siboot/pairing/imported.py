@@ -1,4 +1,4 @@
-"""A pairing file made on a computer, imported from Files: what a device
+"""A pairing file made on a computer, imported from Files: what an iPhone
 that can't pair with itself (below iOS 27: Settings has no Pair with siboot
 there) connects with, and on any iOS the way to connect with no VPN, as
 SideInstaller imports one (Engine.importPairingFile, PairingFileKind). It may
@@ -13,7 +13,7 @@ hold either record, or both, as iLoader's (Manage Pairing File, Export) does:
   or through the loopback, where lockdownd hangs up from iOS 26.4 on.
 * RemotePairing (`public_key`, `private_key`, `identifier`): idevice_pair's
   "Remote pairing", iLoader, or another siboot's or SideInstaller's export.
-  Reaches the device's RemotePairing service through the loopback alone, on
+  Reaches the iPhone's RemotePairing service through the loopback alone, on
   iOS 17.4 and later; from iOS 26.4 on the only kind that opens there.
 
 Kept as it came (imported.plist), with its name (imported-name), so apps are

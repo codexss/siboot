@@ -1,50 +1,54 @@
-"""快捷指令用的基础命令（上游 parity-2.6.0 的 commands.py 里先搬这三个，
-适配本地 app.py / web.py 现有的动作，命令名仍是 sibootv）：
+"""The commands for Shortcuts besides `refresh` and `openjit` (main.py): what
+SideInstaller's Shortcuts actions do (AppsShortcuts, DeviceShortcuts,
+LocationShortcuts.swift).
 
-    sibootv apps                    侧载应用列表，快到期的在前
-    sibootv install APP [nightly]   装安装页里的一个应用
-    sibootv install FILE | LINK     装一个 .ipa（文件或链接）
-    sibootv pairing                 配对状态（只读）
-    sibootv pairing save [FOLDER]   把配对文件存到文件夹
-    sibootv pairing import FILE     导入配对文件
-    sibootv pairing apps            把配对文件写入你的应用
+    siboot apps                     the sideloaded apps, soonest to expire first
+    siboot install APP [nightly]    installs one of the Install tab's
+    siboot install FILE | LINK      installs an .ipa
+    siboot location                 where the location is set
+    siboot location PLACE | reset
+    siboot places                   the saved places
+    siboot places add NAME PLACE
+    siboot places remove NAME
+    siboot route FILE [SPEED]       moves along the way in a file
+    siboot route [from PLACE] to PLACE [walk | cycle | drive]
+    siboot route stop
+    siboot pairing save [FOLDER] | import FILE | apps
+    siboot devmode                  shows Developer Mode in Settings
+    siboot loopback                 on or off
 
-siboot V 正在运行时，任务交给它做（页面上也能看到）；没运行时在本窗口
-无页面做，和 `sibootv refresh` 一样：需要页面上回答的问题（重新登录、
-选团队、开热点等）会被取消并说明，请打开 siboot V 在页面上做。
-
-后台超时风险：快捷指令的「执行命令」不打开 a-Shell 时，后台命令能跑的
-时间很短（上游实测约 10 秒），a-Shell 在后台还可能被 iOS 停住、拿不到
-网络。apps / install / pairing apps 都要连设备、有的还要下载签名，通常
-跑不完。快捷指令里请把「打开应用执行命令」设为是、保持 a-Shell 在前台
-直到出结果；结果以命令输出的一行（apps 是多行列表）为准。本文件未经
-真机验证。"""
+A PLACE is a saved place's name, coordinates as maps copy them, or anything
+the map's search finds. Each command is done by the siboot that runs
+(main.task_taker) or else here, without the page, as `refresh` is. Two can't
+be: an install stops to ask what only the page shows, and an iPhone keeps a
+location only while siboot goes on telling it. With no siboot running, both
+open it, as SideInstaller's Install App opens the app. From Execute Long
+Command, which has no window, a location is held by the command itself: it
+goes on until `siboot location reset`, or until the page says so."""
 
 import base64
 import os
 import time
 
-from . import catalog, held, main
+from . import catalog, location, main, maps, routes
 from .log import line as log
 
-# 上游的五个名字，livecontainer 是二合一（LiveContainer + SideStore）；
-# 本地多一个单独版 LiveContainer，用它自己的键名。
-APPS = {"sideinstaller": catalog.SIDEINSTALLER, "sidestore": catalog.SIDESTORE,
-        "livecontainer": catalog.LIVECONTAINER, "livecontainer-only": catalog.LIVECONTAINER_ONLY,
-        "madeira": catalog.MADEIRA, "altstore": catalog.ALTSTORE}
+APPS = {"sideinstaller": catalog.SIDEINSTALLER, "sidestore": catalog.SIDESTORE, "livecontainer": catalog.LIVECONTAINER,
+        "livecontainer-only": catalog.LIVECONTAINER_ONLY, "madeira": catalog.MADEIRA, "altstore": catalog.ALTSTORE}
+OWN = "This iPhone is using its own location."
 
 
 class Usage(Exception):
-    """不是 siboot V 认识的命令：显示用法。"""
+    """Not a command siboot knows: its usage is shown."""
 
 
 class Refused(Exception):
-    """命令做不了的原因，还没问过正在运行的 siboot V。"""
+    """Why a command can't be done, before any siboot was asked."""
 
 
 def run(argv, folder, there):
-    """命令的退出状态。`folder`：输入命令时所在的文件夹，文件参数相对它；
-    `there`：正在运行、能接任务的 siboot V，没有则为 None。"""
+    """The command's exit status. `folder`: where it was typed, for the files
+    it names. `there`: the siboot that takes its task, if one does."""
     try:
         return KNOWN[argv[0]](argv[1:], folder, there)
     except Usage:
@@ -56,81 +60,169 @@ def run(argv, folder, there):
 
 
 def _file(words, folder):
-    """命令指的文件：相对输入命令的文件夹，文件名可以不带引号分几段写。"""
+    """The file a command names: from where it was typed, its name in one
+    word or, unquoted, in several."""
     path = os.path.join(folder, os.path.expanduser(" ".join(words)))
     if not os.path.isfile(path):
-        raise Refused("没有这个文件：%s。" % path)
+        raise Refused("There's no file %s." % path)
     return path
+
+
+# ------------------------------------------------------------------- places
+
+def place(text, failing):
+    """(coordinates, its name) of what a command calls a place."""
+    text = text.strip()
+    at = routes.coordinate(text)
+    if at:
+        return list(at), ""
+    for p in location.saved():
+        if p["name"].casefold() == text.casefold():
+            return p["at"], p["name"]
+    try:
+        found = maps.search(text)
+    except maps.MapError as why:
+        raise Refused("%s: %s" % (failing, str(why)[:1].lower() + str(why)[1:]))
+    if not found:
+        raise Refused("%s: there's no saved place called %s, and the map knows none." % (failing, text))
+    return found[0]["at"], ", ".join(filter(None, (found[0]["name"], found[0]["where"])))
+
+
+def _held(request, failing, there):
+    """A location the iPhone has to be told again and again: by the siboot
+    that runs, by one opened for it, or by the command itself where a
+    Shortcut runs it with no window."""
+    request = dict(request, action="location")
+    if there:
+        return main.run_there(there, request, failing)
+    if main.shortcut.brief:
+        raise Refused("%s: siboot has to go on running for it. In the shortcut, set %s to yes." % (
+            failing, main.OPEN_THE_APP))
+    if main.shortcut.away:
+        return main.run_here("location", location.TITLE, lambda x: x.location.ask(request), failing, _hold)
+    return main.open_with("tools/location", lambda running: main.run_there(running, request, failing))
+
+
+def _hold(app):
+    """Goes on until the iPhone has its own location back. siboot's address
+    answers meanwhile, as if its page were open: the next command finds this
+    one there, and so does the page when siboot is typed."""
+    app.headless = False
+    with main.answering(app) as over:
+        at = app.location.at
+        while at and not over.wait(1):
+            main.shortcut.report({"title": "Location set to %s" % routes.shown(at)})
+            at = app.location.at
+    ended = app.snapshot()["task"]
+    if ended and ended["error"]:
+        main.say(ended["error"])
+
+
+def where(words, folder, there):
+    failing = "Can't set the location"
+    if not words:
+        held = (_state(there, failing)["location"] if there else {}).get("at")
+        named = next((p["name"] for p in location.saved() if held and tuple(p["at"]) == tuple(held)), "")
+        main.say(OWN if not held else routes.shown(tuple(held)) + (" (%s)" % named if named else ""))
+        return 0
+    if words == ["reset"]:
+        if there:
+            return main.run_there(there, {"action": "location", "do": "reset"}, "Can't reset the location")
+        main.say(OWN)
+        return 0
+    at, name = place(" ".join(words), failing)
+    return _held({"do": "set", "at": at, "name": name}, failing, there)
+
+
+def places(words, folder, there):
+    failing = "Can't save the place"
+    # The one that runs keeps its own list on the page.
+    kept = None if there else location.Location(None)
+    if not words:
+        for p in location.saved():
+            main.say("%s: %s" % (p["name"], routes.shown(tuple(p["at"]))))
+        return 0
+    if words[0] == "add" and len(words) > 2:
+        at, _ = place(" ".join(words[2:]), failing)
+        if there:
+            return main.run_there(there, {"action": "location", "do": "place_save", "name": words[1], "at": at}, failing,
+                                  "Saved %s." % words[1])
+        kept.save_place(words[1], at)
+        main.say("Saved %s." % words[1])
+        return 0
+    if words[0] == "remove" and len(words) > 1:
+        name = " ".join(words[1:])
+        found = next((p for p in location.saved() if p["name"].casefold() == name.casefold()), None)
+        if found is None:
+            raise Refused("There's no saved place called %s." % name)
+        if there:
+            return main.run_there(there, {"action": "location", "do": "place_delete", "id": found["id"]},
+                                  "Can't remove the place", "Removed %s." % found["name"])
+        kept.delete_place(found["id"])
+        main.say("Removed %s." % found["name"])
+        return 0
+    raise Usage
+
+
+def route(words, folder, there):
+    failing = "Can't play the route"
+    if not words:
+        raise Usage
+    if words == ["stop"]:
+        if there:
+            return main.run_there(there, {"action": "location", "do": "stop"}, "Can't stop the route",
+                                  "Route stopped. This iPhone stays where it got to.")
+        raise Refused("No route is playing.")
+    pace = words[-1].lower() if len(words) > 1 and words[-1].lower() in (*routes.PACES, routes.RECORDED) else ""
+    words = words[:-1] if pace else words
+    if words[0] in ("from", "to"):
+        if "to" not in words[:-1] or pace == routes.RECORDED:
+            raise Usage
+        i = words.index("to")
+        to, name = place(" ".join(words[i + 1:]), failing)
+        request = {"do": "travel", "at": to, "name": name, "mode": pace or routes.WALK}
+        if i:
+            if i == 1:
+                raise Usage
+            request["start"], request["start_name"] = place(" ".join(words[1:i]), failing)
+        elif not (there and _state(there, failing)["location"]["at"]):
+            raise Refused("%s: set a location first, or say where it starts: siboot route from PLACE to PLACE." % failing)
+        return _held(request, failing, there)
+    path = _file(words, folder)
+    with open(path, "rb") as f:
+        data = f.read()
+    return _held({"do": "file", "name": os.path.basename(path), "data": base64.b64encode(data).decode(), "speed": pace},
+                 failing, there)
 
 
 # --------------------------------------------------------------------- apps
 
+def _state(there, failing):
+    s = there.ask("api/state?command", timeout=8)
+    if s is None:
+        raise Refused("%s: siboot didn't answer." % failing)
+    return s
+
+
 def listed(s):
-    """应用列表，一行一个（load_apps 已按到期先后排好）。"""
+    """The apps as siboot read them, one a line."""
     now = time.time()
     lines = []
     for a in s.get("apps") or []:
         left = (a["expires"] - now) / 86400
-        days = "没有描述文件" if not a["expires"] else "已过期" if left <= 0 else \
-            "不到一天" if left < 1 else "还剩 %d 天" % int(left)
-        lines.append("%s：%s（%s）" % (a["name"], days, a["bundle_id"]))
-    return "\n".join(lines) or "没有侧载应用。"
+        days = "no profile" if not a["expires"] else "expired" if left <= 0 else \
+            "less than a day left" if left < 1 else "%d day%s left" % (left, "" if int(left) == 1 else "s")
+        lines.append("%s: %s (%s)" % (a["name"], days, a["bundle_id"]))
+    return "\n".join(lines) or "No sideloaded apps."
 
 
 def apps(words, folder, there):
-    failing = "无法读取应用"
+    failing = "Can't read the apps"
     if words:
         raise Usage
     if there:
         return main.run_there(there, {"action": "apps"}, failing, listed)
-    return main.run_here("apps", "正在读取应用", lambda x: x.load_apps(), failing, said=listed)
-
-
-# ------------------------------------------------------------------ install
-
-def _copy_in(app, path):
-    """命令指的 .ipa：复制一份进来装，原文件不动（上游 custom_from_file，
-    本地 app.py 没有这个函数，所以复制这步在这里做，之后走 set_custom）。"""
-    from . import app as app_mod
-    if not catalog.is_zip(path):
-        raise app_mod.Failure("那个文件不是 IPA。")
-    os.makedirs(catalog.downloads_dir(), exist_ok=True)
-    part = os.path.join(catalog.downloads_dir(), app_mod.CUSTOM_PART)
-    with open(path, "rb") as f, open(part, "wb") as to:
-        while True:
-            piece = f.read(4 << 20)
-            if not piece:
-                break
-            to.write(piece)
-    return app.set_custom(part)
-
-
-def _install_here(prepare, failing):
-    """没有 siboot V 运行时在本窗口装：`prepare(app)` 先把要装的选好
-    （choose_build / set_custom / custom_from_link），再 start_install，
-    跟到结束。页面上的问题没人回答，一律取消并说明（run_here 同款）。"""
-    from . import app as app_mod
-    held.start()
-    main.loopback(True)
-    app = app_mod.App()
-    app.headless = True
-    try:
-        try:
-            prepare(app)
-            app.start_install()
-        except Exception as e:
-            main.say("%s：%s" % (failing, main.one_line(app_mod.words(e))))
-            return 1
-
-        def cancel(q):
-            app.answer(q.get("id"), None)
-            return q.get("title") or "一个问题"
-
-        return main.follow(app.snapshot, cancel, failing, what=main.the_install)
-    finally:
-        app.drop_session()
-        main.loopback(False)
-        held.stop()
+    return main.run_here("apps", "Reading the iPhone", lambda x: x.load_apps(), failing, said=listed)
 
 
 def install(words, folder, there):
@@ -142,110 +234,96 @@ def install(words, folder, there):
             raise Usage
         nightly = words[1:] == ["nightly"]
         if nightly and catalog.NIGHTLY not in catalog.channels(build):
-            raise Refused("%s 没有每夜构建。" % catalog.NAMES[build])
-        failing = "无法安装 %s" % catalog.NAMES[build]
-        channel = catalog.NIGHTLY if nightly else catalog.STABLE
-        if there:
-            reply = there.ask("api/action", {"action": "choose", "build": build, "channel": channel},
-                              timeout=8) or {}
+            raise Refused("%s has no nightly builds." % catalog.NAMES[build])
+        failing = "Can't install %s" % catalog.NAMES[build]
+        first = {"action": "choose", "build": build, "channel": catalog.NIGHTLY if nightly else catalog.STABLE}
+    elif words[0].lower().startswith(("https://", "http://")) and len(words) == 1:
+        failing, first = "Can't install the IPA", {"action": "custom_link", "url": words[0]}
+    else:
+        failing, first = "Can't install the IPA", {"action": "custom_file", "path": _file(words, folder)}
+
+    def steps(running):
+        """What a tap on Install does, once what it installs is there."""
+        if build:
+            reply = running.ask("api/action", first, timeout=8) or {}
             if reply.get("ok") is not True:
-                raise Refused("%s：%s" % (failing, main.one_line(
-                    reply.get("message") or "siboot V 没有响应。")))
-            return main.run_there(there, {"action": "install"}, failing, what=main.the_install)
-        return _install_here(lambda app: app.choose_build(build, channel), failing)
-    if words[0].lower().startswith(("https://", "http://")) and len(words) == 1:
-        failing, url = "无法安装这个 IPA", words[0]
-        if there:
-            # custom_link 是下载任务，下载完才轮到 install 这个 run。
-            if main.run_there(there, {"action": "custom_link", "url": url}, failing, "") != 0:
-                return 1
-            return main.run_there(there, {"action": "install"}, failing, what=main.the_install)
-        return _install_here(lambda app: app.custom_from_link(url), failing)
-    path = _file(words, folder)
-    failing = "无法安装这个 IPA"
+                raise Refused("%s: %s" % (failing, main.one_line(reply.get("message") or "siboot didn't answer.")))
+        elif main.run_there(running, first, failing, "") != 0:
+            return 1
+        return main.run_there(running, {"action": "install"}, failing, what=main.the_install)
+
     if there:
-        # 本地 web.py 没有上游的 custom_file 动作，正在运行的那份没法按
-        # 路径收文件；页面上选文件走的是上传。明说，不假装装了。
-        raise Refused("%s：siboot V 正在运行，文件安装请在它的页面上选这个 IPA，"
-                      "或先关闭 siboot V 再用命令装。" % failing)
-    return _install_here(lambda app: _copy_in(app, path), failing)
+        return steps(there)
+    if main.shortcut.away:
+        raise Refused("%s: siboot's page asks what an install needs. In the shortcut, set %s to yes." % (
+            failing, main.OPEN_THE_APP))
+    return main.open_with("install", steps)
 
 
-# ------------------------------------------------------------------ pairing
+# --------------------------------------------------------------- the iPhone
 
 def _at_once(job, failing):
-    """不用连设备的事，没有 siboot V 运行时也直接做（上游同款）。"""
+    """What takes no connection to the iPhone, with no siboot running."""
     from . import app as app_mod
     try:
         main.say(job(app_mod.App()))
     except (app_mod.Failure, OSError) as why:
-        raise Refused("%s：%s" % (failing, app_mod.words(why)))
+        raise Refused("%s: %s" % (failing, app_mod.words(why)))
     return 0
 
 
-def _status():
-    """配对状态，只读本地记录，不连设备、不打印 UDID 和任何密钥。"""
-    from .pairing import flow
-    record = flow.load_record()
-    if record is None:
-        if flow.can_self_pair():
-            return "未配对：打开 siboot V，在「工具 › 配对」里配对，或用 sibootv pairing import 导入配对文件。"
-        return "未配对：这台设备需要电脑做好的配对文件，用 sibootv pairing import 导入。"
-    kinds = []
-    if record.host is not None:
-        kinds.append("RemotePairing 记录")
-    if record.lockdown is not None:
-        kinds.append("lockdown 记录")
-    source = "导入的文件「%s」" % record.imported if record.imported else "本机自配对"
-    route = "可以免回环直连" if record.lockdown is not None else "没有 lockdown 记录，走回环连接"
-    name = record.peer.name if record.peer and record.peer.name else ""
-    return "已配对%s：%s，%s，%s。" % ("（%s）" % name if name else "", " 和 ".join(kinds) or "记录不完整",
-                                       source, route)
-
-
 def pairing(words, folder, there):
-    if not words:
-        main.say(_status())
-        return 0
-    if words == ["apps"]:
-        failing = "无法把配对文件写入你的应用"
+    if words[:1] == ["apps"] and len(words) == 1:
+        failing = "Can't write the pairing file into your apps"
         if there:
             return main.run_there(there, {"action": "write_pairing"}, failing)
-        return main.run_here("pairing", "正在写入配对", lambda x: x.write_pairing(), failing)
+        return main.run_here("pairing", "Writing the pairing", lambda x: x.write_pairing(), failing)
     if words[:1] == ["save"]:
         to = os.path.join(folder, os.path.expanduser(" ".join(words[1:]) or "."))
         if not os.path.isdir(to):
-            raise Refused("没有这个文件夹：%s。" % to)
+            raise Refused("There's no folder %s." % to)
 
-        def saved(file):
+        def save(app):
+            file = app.export_pairing()
             with open(os.path.join(to, file["name"]), "wb") as f:
                 f.write(base64.b64decode(file["data"]))
-            log("配对：命令保存了配对文件 %s" % file["name"])
-            return ("已保存 %s。谁拿到它谁就能在这台设备上装应用、读应用数据：用完请删掉。"
-                    % file["name"])
+            log("pairing: saved by a command as %s" % file["name"])
+            return ("Saved %s. Whoever has it can install apps on this iPhone and read their data: delete it once "
+                    "you've used it." % file["name"])
 
-        if there:
-            # 问正在运行的那份要，不另起一个 App（它会动页面选好的 IPA）。
-            reply = there.ask("api/action", {"action": "export_pairing"}, timeout=8) or {}
-            if reply.get("ok") is not True or not reply.get("file"):
-                raise Refused("无法保存配对文件：%s" % main.one_line(
-                    reply.get("message") or "siboot V 没有响应。"))
-            try:
-                main.say(saved(reply["file"]))
-            except OSError as why:
-                raise Refused("无法保存配对文件：%s" % why)
-            return 0
-        return _at_once(lambda app: saved(app.export_pairing()), "无法保存配对文件")
+        return _at_once(save, "Can't save the pairing file")
     if words[:1] == ["import"] and len(words) > 1:
         path = _file(words[1:], folder)
         with open(path, "rb") as f:
             request = {"action": "import_pairing", "name": os.path.basename(path),
                        "data": base64.b64encode(f.read()).decode()}
-        failing = "无法导入配对文件"
+        failing = "Can't import the pairing file"
         if there:
             return main.run_there(there, request, failing)
         return _at_once(lambda app: app.import_pairing(request["name"], request["data"]), failing)
     raise Usage
 
 
-KNOWN = {"apps": apps, "install": install, "pairing": pairing}
+def devmode(words, folder, there):
+    if words:
+        raise Usage
+    failing = "Can't show Developer Mode"
+    if there:
+        return main.run_there(there, {"action": "developer_mode"}, failing)
+    return main.run_here("pairing", "Developer Mode", lambda x: x.developer_mode(False), failing)
+
+
+def loopback(words, folder, there):
+    if words:
+        raise Usage
+    failing = "Can't tell"
+    if there:
+        # Answered at once, with no task to follow.
+        reply = there.ask("api/action", {"action": "check", "now": True}, timeout=8) or {}
+        main.say("on" if reply.get("on") is True else "off")
+        return 0
+    return main.run_here("pairing", "Loopback", lambda x: "on" if x.backup_on(tries=3) else "off", failing)
+
+
+KNOWN = {"apps": apps, "install": install, "location": where, "places": places, "route": route, "pairing": pairing,
+         "devmode": devmode, "loopback": loopback}

@@ -30,9 +30,9 @@ ENCRYPTED_DATA = "1.2.840.113549.1.7.6"
 KEY_BAG = "1.2.840.113549.1.12.10.1.1"
 SHROUDED_KEY_BAG = "1.2.840.113549.1.12.10.1.2"
 CERT_BAG = "1.2.840.113549.1.12.10.1.3"
-OLD_ENCRYPTION = ("此 .p12 使用 siboot V 无法打开的加密。请从 siboot V 或 SideInstaller 重新导出证书"
-                  "（工具 › 证书 › 导出），再导入导出的文件。")
-NOT_P12 = "不是 siboot V 能读取的 .p12 文件"
+OLD_ENCRYPTION = ("This .p12 uses an encryption siboot can't open. Export the certificate again from siboot or "
+                  "SideInstaller (Tools › Certificates › Export), and import that file.")
+NOT_P12 = "not a .p12 file siboot can read"
 
 
 class P12Error(Exception):
@@ -42,7 +42,7 @@ class P12Error(Exception):
 class WrongPassword(P12Error):
     """The archive's MAC (or its padding, without one) refuses the password."""
 
-    def __init__(self, message="密码错误。"):
+    def __init__(self, message="Wrong password."):
         super().__init__(message)
 
 
@@ -236,7 +236,7 @@ def _secret(pfx, auth_safe, password):
         key = _kdf(secret, mac[1].content, 3, iterations, hashlib.new(hash_name).digest_size, hash_name, v)
         if hmac.compare_digest(hmac.new(key, auth_safe, hash_name).digest(), expected):
             return secret
-    raise WrongPassword("密码错误：与 .p12 的 MAC 不匹配。")
+    raise WrongPassword("Wrong password: the .p12's MAC doesn't match it.")
 
 
 def _data_content(info):
@@ -256,8 +256,7 @@ def open_p12(p12, password):
 
 
 def open_all(p12, password):
-    """open_p12, and the archive's other certificates (DER): the issuer's, say
-    (owncert.py, a certificate of the user's own)."""
+    """open_p12, and the archive's other certificates (DER): the issuer's, say."""
     try:
         return _open(p12, password)
     except ValueError as e:
@@ -318,16 +317,16 @@ def _open(p12, password):
                     raise P12Error(NOT_P12)
                 keys.append(_decrypt(shrouded[0], shrouded[1].content, password, secret))
     if not keys:
-        raise P12Error("此 .p12 中没有私钥。")
+        raise P12Error("The .p12 holds no private key.")
     try:
         key = crypto.rsa_from_der(keys[0])
         public = crypto.rsa_public_pkcs1(key)
     except Exception:
-        raise WrongPassword("密码错误，或不是 RSA 密钥。")
+        raise WrongPassword("Wrong password, or not an RSA key.")
     for c in certs:
         try:
             if public in der.cert_info(c).spki:
                 return c, key, [other for other in certs if other is not c]
         except ValueError:
             pass
-    raise P12Error("此 .p12 中没有与私钥对应的证书。")
+    raise P12Error("The .p12 holds no certificate for its key.")

@@ -42,15 +42,16 @@ def host_kind():
 
 
 def remember(model=None, kind=None):
-    """Note a known kind (from a model identifier when given). A kind already
-    known is kept: the host siboot runs on does not change, and an imported
-    pairing file for another device must not rename this one. Returns the
-    current kind."""
+    """Note a known kind (from a model identifier when given). The host
+    itself outranks any record: an imported pairing file for another
+    device must not rename this one, so a model is only noted when the
+    host does not say. A kind already known is kept: the host siboot
+    runs on does not change. Returns the current kind."""
     found = kind if kind in (IPHONE, IPAD) else kind_of_model(model)
     global _current
     with _lock:
         if _current is None:
-            _current = found or host_kind()
+            _current = host_kind() or found
         return _current or UNKNOWN
 
 

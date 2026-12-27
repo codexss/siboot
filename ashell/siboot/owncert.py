@@ -1,16 +1,16 @@
-"""工具 › 证书 › 自己的证书：用户导入的证书和描述文件，代替 Apple ID
-签名（SideInstaller 的 ImportedCertificates 及其核心的 identity.rs）：
-付费开发者账号的开发或分发证书（有效期一年），或企业证书。完全不问
-Apple：描述文件已经写明团队、App ID、设备和权限，所以不用登录、不用
-注册 App ID 或设备，应用的有效期到描述文件或证书到期为止，不是 7 天。
+"""Settings › Signing: a certificate and provisioning profile the user
+imported, to sign with in place of the Apple ID (SideInstaller's
+ImportedCertificates and its core's identity.rs): a paid developer account's
+development or distribution certificate, which lasts a year, or an enterprise
+one. Apple isn't asked anything: the profile already names the team, the App
+ID, the devices and the entitlements, so there's no sign-in and no App ID or
+device to register, and an app lasts until the profile or the certificate runs
+out, not seven days.
 
-这和证书页上「来自其他设备」的导入不是一回事：那个是同一个 Apple ID
-在另一台设备导出的 .p12，还要登录这个 Apple ID 核对；这个是现成的
-个人/企业/付费证书 .p12 加它的描述文件，不走 Apple ID。
-
-`inspect` 先读一遍再决定留不留，iOS 不会安装它签的应用的，一律拒绝。
-留下的是一份 siboot V 自己的私有文件（certificates/<id>.json），装着
-证书、私钥和描述文件：.p12 的密码只用来打开一次，不保存。"""
+`inspect` reads a pair before it's kept, and refuses one iOS wouldn't install
+anything signed with. A kept one is a private file of siboot's own
+(certificates/<id>.json) with the certificate, its key and the profile: the
+.p12's password is only needed to open it once, and isn't kept."""
 
 import base64
 import hashlib
@@ -20,19 +20,22 @@ import os
 import re
 import zipfile
 
-from . import crypto, der, devicekind, install, state
+from . import VERSION, crypto, der, http, install, state
 from .log import line as log
 from .sign import bundle, p12
 
 FOLDER = "certificates"
-# 描述文件允许它签的应用怎么装：列出的设备、可调试；列出的设备；任何
-# 设备（企业内部）；只能经 App Store。
+# What a profile lets apps signed with it be installed through: the devices it
+# lists, debuggable; those devices; any device (in-house); the App Store alone.
 DEVELOPMENT, ADHOC, ENTERPRISE, APPSTORE = "development", "adhoc", "enterprise", "appstore"
-KINDS = {DEVELOPMENT: "开发", ADHOC: "Ad Hoc", ENTERPRISE: "企业", APPSTORE: "App Store"}
+KINDS = {DEVELOPMENT: "Development", ADHOC: "Ad Hoc", ENTERPRISE: "Enterprise", APPSTORE: "App Store"}
 GROUPS = "com.apple.security.application-groups"
 SIDESTORE_GROUP = "group.com.SideStore.SideStore"
-NOT_A_PAIR = "这个 .zip 里没有 .p12 和 .mobileprovision。"
-MOST = 4 << 20      # 证书、描述文件或卖家给的 zip 都远比这小
+NOT_A_PAIR = "That .zip doesn't hold a .p12 and a .mobileprovision."
+# sideinstaller.net's certificate store. An order's id is all it takes to
+# download its certificate, so it's never logged.
+STORE = "https://api.sideinstaller.net/order/"
+MOST = 4 << 20      # a certificate, a profile or a seller's zip is far smaller
 
 
 class CertificateError(Exception):
@@ -41,7 +44,7 @@ class CertificateError(Exception):
 
 class WrongPassword(CertificateError):
     def __init__(self):
-        super().__init__("这个密码打不开这个 .p12 文件。")
+        super().__init__("That password doesn't open the .p12 file.")
 
 
 def _strings(v):
@@ -53,9 +56,10 @@ def _text(v):
 
 
 class Pair:
-    """一张证书（DER）连同它的私钥和随它一起来的证书（`others`），加一份
-    描述文件（`der`）。`id`：同一张证书配同一 App ID 的描述文件（比如续
-    期的）id 相同，新的顶替旧的。"""
+    """A certificate (DER) with its key and the certificates that came with it
+    (`others`), and a provisioning profile (`der`). `id`: the same certificate
+    with a profile for the same App ID, a renewed one say, has the same, and
+    takes the earlier one's place."""
 
     def __init__(self, cert, key, others, profile):
         self.cert, self.key, self.others, self.der = cert, key, others, profile
@@ -66,13 +70,13 @@ class Pair:
         try:
             p = bundle.profile_plist(profile)
         except bundle.BundleError:
-            raise CertificateError("这不是描述文件（.mobileprovision）。")
+            raise CertificateError("That isn't a provisioning profile (.mobileprovision).")
         self.entitlements = p.get("Entitlements")
         app_id = self.entitlements.get("application-identifier") if isinstance(self.entitlements, dict) else None
         self.team = next(iter(_strings(p.get("TeamIdentifier")) + _strings(p.get("ApplicationIdentifierPrefix"))), "")
         if not self.team or not isinstance(app_id, str) or "." not in app_id:
-            raise CertificateError("这个描述文件没有写明团队或 App ID。")
-        # 第一段是团队，或老账号的 App ID 前缀；其余是 `*`、`com.example.*` 或一个完整的包名。
+            raise CertificateError("The provisioning profile names no team or App ID.")
+        # Its first part is the team, or an old account's App ID prefix; the rest `*`, `com.example.*` or one identifier.
         self.prefix, self.pattern = app_id.split(".", 1)
         self.id = hashlib.sha256(cert + app_id.encode()).hexdigest()[:16]
         self.profile_name, self.team_name = _text(p.get("Name")), _text(p.get("TeamName"))
@@ -85,7 +89,7 @@ class Pair:
 
     @property
     def expires(self):
-        """用它签名到什么时候为止：先到期的那个。"""
+        """When signing with it stops working: whichever runs out first."""
         return min(self.facts.not_after, self.profile_expires or self.facts.not_after)
 
     @property
@@ -96,37 +100,38 @@ class Pair:
         return self.all_devices or any(d.lower() == udid.lower() for d in self.devices)
 
     def needs_trust(self):
-        """iOS 打开它签的应用前要不要先信任开发者：企业证书要，免费
-        Apple ID 的 7 天描述文件也要（从别的 App 导出的证书可能带着）。
-        付费账号的 iOS 自己核对。"""
+        """Whether iOS asks to trust its developer before an app opens: an
+        enterprise one's, and a free Apple ID's seven-day profile, which a
+        certificate exported from another app may come with. It checks a paid
+        account's by itself."""
         return self.kind == ENTERPRISE or (
             self.kind == DEVELOPMENT and 0 < self.profile_expires - self.created < 8 * 86400)
 
     def developer(self):
-        """iOS 在哪个名字下信任企业证书签的应用。"""
+        """Whose name iOS trusts an enterprise certificate's apps under."""
         return self.cert_team_name or self.team_name
 
     def problem(self, now):
-        """为什么它签的应用装不上，没有问题返回 None。"""
+        """Why nothing signed with the pair installs, or None."""
         if self.cert not in self.certificates:
-            return "这个描述文件不是为这张证书做的。请用列出了这张证书的那个描述文件。"
+            return "This provisioning profile wasn't made for this certificate. Use the profile that lists it."
         if self.kind == APPSTORE:
-            return ("这是 App Store 的描述文件：iOS 只接受从 App Store 或 TestFlight 装的、用它签名的应用。"
-                    "请用开发、Ad Hoc 或企业的描述文件。")
+            return ("This is an App Store profile: iOS takes apps signed with it only from the App Store or "
+                    "TestFlight. Use a development, ad hoc or enterprise profile.")
         if self.platforms and "iOS" not in self.platforms:
-            return "这个描述文件不是给 iOS 的。"
+            return "This provisioning profile isn't for iOS."
         if self.profile_expires and self.profile_expires <= now:
-            return "这个描述文件已经过期了。"
+            return "This provisioning profile has expired."
         if self.facts.not_after <= now:
-            return "这张证书已经过期了。"
+            return "This certificate has expired."
         if self.chain() is None:
-            return ("siboot V 看不出这张证书是谁签发的，iOS 不会信任用它签名的应用。"
-                    "请重新导出 .p12，并把签发它的证书一起带上。")
+            return ("siboot can't tell who issued this certificate, so iOS wouldn't trust apps signed with it. Export "
+                    "the .p12 again with its issuer included.")
         return None
 
     def chain(self):
-        """到 Apple 根证书为止的证书链：siboot V 自带的 Apple 中间证书，
-        不然用 .p12 里一起来的那张。都不是签发它的，返回 None。"""
+        """The certificates up to Apple's root: Apple's intermediates siboot
+        has, else the one that came in the .p12. None when neither issued it."""
         try:
             return install.chain(self.cert)
         except install.InstallError:
@@ -142,32 +147,34 @@ class Pair:
         return None
 
     def groups(self):
-        """描述文件给的应用组；没有逐个写明的返回 None。"""
+        """The app groups the profile grants; None when it doesn't list them
+        by name."""
         v = self.entitlements.get(GROUPS, [])
         return v if isinstance(v, list) and all(isinstance(g, str) for g in v) else None
 
     def signs_sidestore(self):
-        """SideStore 把数据放在它自己的应用组里，没有就启动不了；应用拿
-        到的是描述文件里原样的应用组。"""
+        """SideStore keeps its data in an app group of its own and won't start
+        without one; an app gets the profile's groups as they are."""
         groups = self.groups()
         return groups is None or any(SIDESTORE_GROUP in g or "*" in g for g in groups)
 
     def identifier(self, original):
-        """这个包名的应用签成什么：它自己的；但在 `com.example.*` 之外
-        的应用整个挂到它下面。明确写死的 App ID 也保留它自己的包名，
-        用描述文件的 application-identifier 原样签名，Feather 和 ESign
-        都是这样：一张只给一个 App ID 的证书也能并排装任意多个应用。"""
+        """What an app of this identifier is signed as: its own, but under
+        `com.example.*` for an app outside it, which goes under it whole. An
+        explicit App ID keeps it too, signed with the profile's
+        application-identifier as it is, as Feather and ESign do: a certificate
+        for one App ID then installs any number of apps side by side."""
         under = self.pattern[:-1] if self.wildcard else ""
         return under + original if under and not (original.startswith(under) and original != under) else original
 
     def keeps_keychains_apart(self):
-        """它允不允许 LiveContainer 的钥匙串组，一个应用一个。"""
+        """Whether it allows LiveContainer's keychain groups, one an app."""
         return "%s.*" % self.prefix in _strings(self.entitlements.get("keychain-access-groups"))
 
 
 def inspect(archive, passwords, profile):
-    """.p12 `archive` 里的 Pair，用 `passwords` 里第一个能打开它的密码，
-    配 `profile`；不能签名的，CertificateError 说明原因。"""
+    """The Pair in the .p12 `archive`, opened with the first of `passwords`
+    that does, and `profile`; CertificateError says why it can't sign."""
     for password in dict.fromkeys(passwords):
         try:
             cert, key, others = p12.open_all(archive, password)
@@ -175,7 +182,7 @@ def inspect(archive, passwords, profile):
         except p12.WrongPassword:
             continue
         except p12.P12Error as e:
-            raise CertificateError("这不是 .p12 证书。" if str(e) == p12.NOT_P12 else str(e))
+            raise CertificateError("That isn't a .p12 certificate." if str(e) == p12.NOT_P12 else str(e))
     else:
         raise WrongPassword()
     pair = Pair(cert, key, others, profile)
@@ -185,11 +192,11 @@ def inspect(archive, passwords, profile):
     return pair
 
 
-# ------------------------------------------------------- 选了哪些文件
+# ------------------------------------------------------- What's been picked
 
 def from_zip(data):
-    """卖家发的 zip 里的（.p12，描述文件，要试的密码），说明文件里写着
-    密码的也带上。"""
+    """(.p12, profile, passwords to try) in a zip as sellers and
+    sideinstaller.net hand them out, with a readme that names the password."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             usable = [i for i in z.infolist() if not i.filename.startswith("__MACOSX/") and 0 < i.file_size <= MOST
@@ -208,11 +215,10 @@ def from_zip(data):
 
 
 def password_in(readme):
-    """说明文件里写的密码：「Password is x」「Password: x」
-    「p12 password = x」「密码：x」「密码是 x」。"""
+    """The password a seller's readme names: "Password is x", "Password: x",
+    "p12 password = x"."""
     for text in readme.splitlines():
-        m = re.match(r"\s*(?:p12\s+|certificate\s+)?password\s*(?:is\b\s*:?|:|=)\s*(.+?)\s*$", text, re.I) or \
-            re.match(r"\s*(?:p12\s*)?密码\s*(?:是\s*[:：]?|[:：=])\s*(.+?)\s*$", text)
+        m = re.match(r"\s*(?:p12\s+|certificate\s+)?password\s*(?:is\b\s*:?|:|=)\s*(.+?)\s*$", text, re.I)
         if m:
             quoted = re.match(r"[\"'`“](.+)[\"'`”]$", m[1])
             return quoted[1] if quoted else m[1]
@@ -220,9 +226,10 @@ def password_in(readme):
 
 
 def sort_files(files):
-    """选的文件里的（.p12，描述文件，密码），`files` 是 [(名字, 字节)]：
-    zip 一次给齐；描述文件按名字认，或按它明文带着的 plist 认（.p12
-    从不带）。还没选的返回 None。"""
+    """(.p12, profile, passwords) from the files picked, [(name, bytes)]: a
+    zip gives them all; a profile is told by its name, or by the plist it
+    carries in the clear, which a .p12 never does. None for one not picked
+    yet."""
     archive = profile = None
     passwords = []
     for name, data in files:
@@ -236,9 +243,56 @@ def sort_files(files):
     return archive, profile, passwords
 
 
-# ------------------------------------------------------------ 留着它们
+def order_id(text):
+    """The order in a link to sideinstaller.net's order page, or as it is."""
+    m = re.search(r"(?:^|[/=?#])([a-z2-7]{26})(?:$|[/&?#])", text.strip().lower())
+    return m[1] if m else None
 
-_read = {}      # id -> （它的文件时间，Pair）：页面每秒都问一遍
+
+# Why an order has no certificate to give, in the words of its own page.
+ORDERS = {"unpaid": "This order hasn't been paid for, so it has no certificate.",
+          "paid": "Your certificate is still being made. Try again in a minute.",
+          "refunded": "This order was refunded, so it has no certificate.",
+          "failed": "This order couldn't be finished. You'll get the certificate or a full refund: ask on the Discord "
+                    "with the email you paid with.",
+          "disputed": "This order's payment is disputed, so its certificate can't be downloaded."}
+ORDERS.update(expired=ORDERS["unpaid"], issuing=ORDERS["paid"])
+
+
+def from_order(text):
+    """(.p12, profile, passwords) of an order at sideinstaller.net."""
+    order = order_id(text)
+    if order is None:
+        raise CertificateError("That isn't a link to an order at sideinstaller.net. It's in the email you got after paying.")
+    unreachable = "Couldn't reach sideinstaller.net: %s"
+    client = http.Client(timeout=45, user_agent="siboot/%s" % VERSION)
+    try:
+        r = client.get(STORE + order, headers={"Accept": "application/json"})
+        body = r.read()
+        if r.status == 404:
+            raise CertificateError("There's no order at that link. Copy it again from the email Stripe sent you.")
+        try:
+            said = json.loads(body) if r.status == 200 else None
+        except ValueError:
+            said = None
+        if not isinstance(said, dict):
+            raise CertificateError(unreachable % ("HTTP %d" % r.status))
+        if said.get("status") != "ready":
+            raise CertificateError(ORDERS.get(said.get("status"), "This order has no certificate to download yet."))
+        r = client.get(STORE + order + "/zip", headers={"Accept": "application/zip"})
+        body = r.read()
+    except (http.HttpError, OSError) as e:
+        raise CertificateError(unreachable % http.cause(e))
+    # One that fails is sent back to the order's web page.
+    if r.status != 200 or body[:4] != b"PK\x03\x04":
+        raise CertificateError("sideinstaller.net couldn't hand over the certificate just now. Try again in a few minutes.")
+    archive, profile, passwords = from_zip(body)
+    return archive, profile, [p for p in [said.get("password")] + passwords if isinstance(p, str)]
+
+
+# ------------------------------------------------------------ Keeping them
+
+_read = {}      # id -> (its file's time, Pair): the page asks for them every second
 
 
 def _path(id):
@@ -246,19 +300,20 @@ def _path(id):
 
 
 def keep(pair):
-    """留下这一对，从现在起用它签名。"""
+    """Keeps the pair and signs with it from now on."""
     b64 = lambda data: base64.b64encode(data).decode()
     state.write_private(_path(pair.id), json.dumps({
         "certificate": b64(pair.cert), "key": b64(crypto.rsa_to_der(pair.key)), "others": [b64(c) for c in pair.others],
         "profile": b64(pair.der)}))
     choose(pair.id)
-    log("证书：已导入 %s，团队 %s，描述文件“%s”（%s，App ID %s.%s，%s），有效期至 %s" % (
+    log("certificate: imported %s, team %s, profile “%s” (%s, App ID %s.%s, %s), good until %s" % (
         pair.name, pair.team, pair.profile_name, pair.kind, pair.prefix, pair.pattern,
-        "任何设备" if pair.all_devices else "%d 台设备" % len(pair.devices), install.date(pair.expires)))
+        "any device" if pair.all_devices else "%d device(s)" % len(pair.devices), install.date(pair.expires)))
 
 
 def load(id):
-    """存为 `id` 的 Pair；不在了或读不了，抛 CertificateError。"""
+    """The Pair kept as `id`; CertificateError when it isn't here, or can't be
+    read."""
     try:
         at = os.stat(_path(id)).st_mtime_ns
         if _read.get(id, (None, None))[0] == at:
@@ -269,16 +324,18 @@ def load(id):
         pair = Pair(raw("certificate"), crypto.rsa_from_der(raw("key")), [base64.b64decode(c) for c in kept["others"]],
                     raw("profile"))
     except FileNotFoundError:
-        raise CertificateError("签名它的那张证书已经不在了。请在「工具 › 证书」里重新导入。")
+        raise CertificateError("The certificate it was signed with isn't here any more. Import it again in Settings, "
+                               "under Signing.")
     except (OSError, ValueError, KeyError, TypeError, CertificateError) as e:
-        log("证书：%s 读不了：%r" % (id, e))
-        raise CertificateError("一张导入的证书读不了了。请在「工具 › 证书」里重新导入。")
+        log("certificate: %s can't be read: %r" % (id, e))
+        raise CertificateError("An imported certificate can't be read any more. Import it again in Settings, under "
+                               "Signing.")
     _read[id] = at, pair
     return pair
 
 
 def ids():
-    """留着的那些，最新的在前。"""
+    """The ones kept, the newest first."""
     folder = state.path(FOLDER)
     try:
         names = [n for n in os.listdir(folder) if re.fullmatch(r"[0-9a-f]{16}\.json", n)]
@@ -288,14 +345,14 @@ def ids():
 
 
 def listed(udid):
-    """留着的那些，给页面看。`here`：这台设备（`udid`）在不在它的设备
-    名单里；还不知道时为 None。"""
+    """The ones kept, for the page. `here`: whether this iPhone (`udid`) is
+    among its devices; None while that isn't known."""
     out = []
     for id in ids():
         try:
             pair = load(id)
         except CertificateError:
-            out.append({"id": id, "name": "读不了的证书", "broken": True})
+            out.append({"id": id, "name": "Unreadable certificate", "broken": True})
             continue
         out.append({"id": id, "name": pair.profile_name or pair.name, "kind": KINDS[pair.kind], "expires": pair.expires,
                     "team": "%s (%s)" % (pair.team_name, pair.team) if pair.team_name else pair.team,
@@ -304,43 +361,43 @@ def listed(udid):
 
 
 def chosen():
-    """安装时用哪张签名的 id；空字符串表示用 Apple ID。"""
+    """The id of the one installs sign with; "" for the Apple ID."""
     id = state.settings()["signing_certificate"]
     return id if id and os.path.exists(_path(id)) else ""
 
 
 def choose(id):
     if id and id not in ids():
-        raise CertificateError("那张证书已经不在了。")
+        raise CertificateError("That certificate isn't here any more.")
     state.save_settings({"signing_certificate": id})
-    log("证书：安装改用%s签名" % ("导入的证书 %s" % id if id else "Apple ID"))
+    log("certificate: installs sign with %s" % ("the imported one %s" % id if id else "the Apple ID"))
 
 
 def remove(id):
     if id in ids():
         os.remove(_path(id))
         _read.pop(id, None)
-        log("证书：已删除 %s" % id)
+        log("certificate: %s removed" % id)
     if state.settings()["signing_certificate"] == id:
         choose("")
 
 
 def usable(id, udid):
-    """存为 `id` 的 Pair，用来给这台设备签名（`udid`，还不知道时为空）；
-    不能再签的抛 CertificateError。"""
+    """The Pair kept as `id`, to sign for this iPhone with (`udid`, "" while it
+    isn't known); CertificateError when it can't any more."""
     pair = load(id)
     name = pair.profile_name or pair.name
     if pair.expires <= install.now():
-        raise CertificateError("“%s”已经到期了。请在「工具 › 证书」里导入新的证书和描述文件，"
-                               "或者在那里改选 Apple ID。" % name)
+        raise CertificateError("“%s” has run out. Import a new certificate and profile in Settings, under Signing, or "
+                               "pick your Apple ID there." % name)
     if udid and not pair.covers(udid):
-        raise CertificateError("你的描述文件“%s”里没有列出%s（%s）。请在开发者账号里把这台设备加进去，"
-                               "重新下载描述文件，再到「工具 › 证书」里导入。"
-                               % (name, devicekind.this(), udid))
+        raise CertificateError("Your provisioning profile “%s” doesn't list this iPhone (%s). Add the iPhone to it in "
+                               "your developer account, download the profile again and import it in Settings, under "
+                               "Signing." % (name, udid))
     return pair
 
 
 def in_use(udid):
-    """安装时签名的那张（`usable`）；用 Apple ID 时返回 None。"""
+    """The one installs sign with (`usable`); None for the Apple ID."""
     id = chosen()
     return usable(id, udid) if id else None

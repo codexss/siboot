@@ -1,66 +1,31 @@
 """Silent audio that keeps a-Shell running behind an app whose JIT requests
 siboot answers (device/jit.py): a request that comes while a-Shell is
 stopped is never answered, and on a device with TXM the app cannot go on
-without it (BariStore's owner, 1.3.3-alpha.1: "yalnızca gerekliyse", only then). As
+without it (BariStore's owner, 1.3.3-alpha.1: "yalnızca gerekliyse", only then).
+And behind the app a simulated location is for (location.py): iOS takes it
+back once siboot stops sending it. As
 StikDebug's BackgroundAudioManager does: the playback category mixed with
 other apps' sound (the app's own plays on; a mixed sound has no Now Playing
 entry), an AVAudioEngine looping a second of silence, checked every 2 s (the
 app's sound can take the session away). a-Shell has the audio background
-mode and Python runs in its process: AVFoundation is called through ctypes.
-Elsewhere (Linux, tests) there is no Objective-C runtime and nothing is
+mode and Python runs in its process: AVFoundation is called through ctypes
+(objc.py). Elsewhere (Linux, tests) there is no audio session and nothing is
 kept running."""
 
 import ctypes
 import threading
 
 from .log import line as log
+from .objc import ID, ObjC
 
 MIX_WITH_OTHERS = 1             # AVAudioSessionCategoryOptionMixWithOthers
 NOTIFY_OTHERS = 1               # AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
 LOOPS = 1                       # AVAudioPlayerNodeBufferLoops
-ID = ctypes.c_void_p
 
 _lock = threading.Lock()
 _holders = 0
 _done = None
-
-
-class ObjC:
-    """objc_msgSend with the types of each call, in an autorelease pool."""
-
-    def __init__(self):
-        self.lib = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-        ctypes.CDLL("/System/Library/Frameworks/AVFoundation.framework/AVFoundation")
-        self.lib.objc_getClass.restype = ID
-        self.lib.objc_getClass.argtypes = [ctypes.c_char_p]
-        self.lib.sel_registerName.restype = ID
-        self.lib.sel_registerName.argtypes = [ctypes.c_char_p]
-        self.lib.objc_autoreleasePoolPush.restype = ID
-        self.lib.objc_autoreleasePoolPop.argtypes = [ID]
-        self.send = ctypes.cast(self.lib.objc_msgSend, ID).value
-
-    def cls(self, name):
-        c = self.lib.objc_getClass(name.encode())
-        if not c:
-            raise OSError("no class %s" % name)
-        return c
-
-    def call(self, restype, obj, selector, *args):
-        """[obj selector…] with `args` as (ctype, value) pairs."""
-        f = ctypes.CFUNCTYPE(restype, ID, ID, *(t for t, _ in args))(self.send)
-        return f(obj, self.lib.sel_registerName(selector.encode()), *(v for _, v in args))
-
-    def new(self, name):
-        return self.call(ID, self.call(ID, self.cls(name), "alloc"), "init")
-
-    def string(self, text):
-        return self.call(ID, self.cls("NSString"), "stringWithUTF8String:", (ctypes.c_char_p, text.encode()))
-
-    def pool(self):
-        return self.lib.objc_autoreleasePoolPush()
-
-    def drain(self, pool):
-        self.lib.objc_autoreleasePoolPop(pool)
+_on = threading.Event()         # the audio plays
 
 
 class Silence:
@@ -68,7 +33,7 @@ class Silence:
     before is set again at the end."""
 
     def __init__(self):
-        o = self.o = ObjC()
+        o = self.o = ObjC("AVFoundation")
         self.category = self.engine = self.player = None
         pool = o.pool()
         try:
@@ -147,6 +112,7 @@ def _keep(done):
         log("awake: no silent audio: %s" % e)
         return
     log("awake: silent audio on")
+    _on.set()
     try:
         while not done.wait(2):
             try:
@@ -154,8 +120,14 @@ def _keep(done):
             except Exception as e:
                 log("awake: %s" % e)
     finally:
+        _on.clear()
         silence.close()
         log("awake: silent audio off")
+
+
+def on():
+    """Whether a-Shell goes on running behind other apps for now."""
+    return _on.is_set()
 
 
 def hold():

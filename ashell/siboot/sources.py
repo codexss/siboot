@@ -10,6 +10,7 @@ store."""
 import json
 import os
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 from . import VERSION, catalog, http, state
@@ -19,13 +20,31 @@ from .log import line as log
 # SideInstaller is in it, kept up to date with each release.
 BUILT_IN = "https://raw.githubusercontent.com/FrizzleM/SideInstaller/main/frizzlem.json"
 
-# Suggested sources, one tap to add: vaeann's SideStore and
-# LiveContainer + SideStore (the builds this fork installs), AltStore's official.
+# The official sources of the apps siboot installs, one tap to add.
 SUGGESTED = [
-    ("https://github.com/vaeann/SideStore/releases/download/nightly/apps_sidestore.json", "SideStore"),
+    ("https://apps.sidestore.io", "SideStore"),
     ("https://apps.altstore.io", "AltStore"),
-    ("https://github.com/vaeann/LiveContainer/releases/download/1.0/apps_ss_lc.json", "LiveContainer + SideStore"),
+    ("https://github.com/LiveContainer/LiveContainer/releases/download/1.0/apps_ss_lc.json", "LiveContainer + SideStore"),
 ]
+
+
+# Apps whose links bring a source: altstore://source?url=…
+APP_LINKS = ("altstore", "sidestore", "feather")
+
+
+def link_of(text):
+    """The address of a source as it's pasted: its https:// link, or the link
+    a website has for adding it to an app (SideInstaller). None for anything
+    else."""
+    text = text.strip()
+    try:
+        link = urllib.parse.urlsplit(text)
+        if link.scheme.lower() in APP_LINKS:
+            text = next((v for k, v in urllib.parse.parse_qsl(link.query) if k.lower() == "url"), "")
+            link = urllib.parse.urlsplit(text)
+    except ValueError:
+        return None
+    return text.rstrip("/") if link.scheme.lower() in ("https", "http") and link.netloc else None
 
 
 def client():
@@ -45,7 +64,7 @@ def sources():
             saved = json.load(f)
     except (OSError, ValueError):
         saved = []
-    out = [_source(BUILT_IN, "FrizzleM 的软件源")]
+    out = [_source(BUILT_IN, "FrizzleM's Source")]
     for s in saved if isinstance(saved, list) else []:
         if isinstance(s, dict) and isinstance(s.get("url"), str) and s["url"] != BUILT_IN and \
                 not any(o["url"] == s["url"] for o in out):
@@ -81,12 +100,12 @@ def get(c, url, accept):
             why = "HTTP %d" % r.status
         except http.HttpError as e:
             if e.timeout:
-                raise http.HttpError("它没有及时响应", True)
+                raise http.HttpError("it did not answer in time", True)
             if not waits:
                 raise
             why = str(e)
         wait = waits.pop(0)
-        log("软件源：%s：%s；%d 秒后重试" % (url, why, wait))
+        log("sources: %s: %s; trying again in %d s" % (url, why, wait))
         time.sleep(wait)
 
 
@@ -137,14 +156,16 @@ def parse_source(doc, source):
                 "date": _text(v, "date"), "url": _text(v, "downloadURL"), "size": _size(v),
                 "sha256": _text(v, "sha256"), "min_os": _text(v, "minOSVersion"),
                 "max_os": _text(v, "maxOSVersion"), "notes": _text(v, "localizedDescription"),
-                "warning": "这是测试版通道（%s）：预发布版本可能不稳定。" % channel if channel else ""}
+                "warning": "A beta track (%s): pre-release builds may be unstable." % channel if channel else ""}
 
     apps = []
     for a in doc.get("apps") or [] if isinstance(doc, dict) else []:
         if not isinstance(a, dict):
             continue
         bundle_id = _text(a, "bundleIdentifier")
-        if not bundle_id:
+        # AltStore's source lists apps for its creators' patrons, whose
+        # downloads are patreon.com links that need their sign-in.
+        if not bundle_id or a.get("patreon") is not None:
             continue
         tracks = []
         for t in a.get("releaseChannels") or [] if isinstance(a.get("releaseChannels"), list) else []:
@@ -219,8 +240,18 @@ def shown(apps, ios, major):
 
 
 def history(app, ios, major):
-    """The versions of an app that `shown` leaves out."""
-    return [_shown(app, v, ios, major) for v in _split(app, ios, major)[1]]
+    """What an app's page shows beyond `shown`: the versions it leaves out,
+    and what each version, offered or not, says is new, by its link."""
+    return {"versions": [_shown(app, v, ios, major) for v in _split(app, ios, major)[1]],
+            "notes": {v["url"]: v["notes"].strip() for v in app["versions"] if (v.get("notes") or "").strip()}}
+
+
+def is_from(bundle_id, original):
+    """Whether an installed app is the one a source lists as `original`: with
+    that bundle ID, or signed for a team, whose ID then follows it."""
+    team = bundle_id[len(original) + 1:]
+    return bundle_id == original or (bundle_id.startswith(original + ".") and len(team) == 10 and
+                                     all(c.isdigit() or "A" <= c <= "Z" for c in team))
 
 
 def refresh():
@@ -234,11 +265,11 @@ def refresh():
             r = get(c, s["url"], "application/json")
             if not r.ok:
                 r.read()
-                return "软件源返回了 HTTP %d" % r.status
+                return "the source answered HTTP %d" % r.status
             doc = r.json()
-            return doc if isinstance(doc, dict) else "不是 AltSource 格式的软件源"
+            return doc if isinstance(doc, dict) else "not an AltSource"
         except http.HttpError as e:
-            return "无法连接该软件源（%s）" % e
+            return "could not reach the source (%s)" % e
 
     with ThreadPoolExecutor(max(1, min(len(listed), 8))) as pool:
         results = list(pool.map(fetch, listed))

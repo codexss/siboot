@@ -1,11 +1,14 @@
-"""自定义应用：签名之前用户改应用的什么（SideInstaller 2.6.0 的
-`IPACustomization`，照 Feather 的）：名字、图标、包名和版本，去掉的
-framework、扩展和库，用户自己的权限文件，和免费签名带得动的 Info.plist
-开关。注入不搬。
+"""Customize: what the user changes in an app before it's signed
+(SideInstaller 2.6.0's `IPACustomization`, after Feather): its name, icon,
+bundle identifier and version, frameworks, extensions and libraries left out,
+tweaks put in (tweaks.py), entitlements of the user's own, and the Info.plist
+switches free signing can carry.
 
-选择按应用自己存，按它原来的包名（或它是 SideInstaller 的哪一款），新版
-的它也照样签。装的时候用的那份再按装成的包名存一份：续签重新签名时
-还是同一个应用，不管之后在页面上改了什么。"""
+The choices are kept for the app, by its own bundle identifier (or by which of
+SideInstaller's builds it is), so a newer copy of it is signed the same way.
+What an app was installed with is kept once more, by the identifier it was
+installed under: a refresh that signs it again gives the same app, whatever
+was changed on the page since."""
 
 import base64
 import json
@@ -13,27 +16,29 @@ import os
 import plistlib
 import re
 
-from . import catalog, state
+from . import catalog, state, tweaks
 from .sign import bundle, codesign, macho
 
-# 每项选择和没改时是什么。`version_of`：设 `version` 时 IPA 的版本，
-# 新版应用用它自己的、不穿旧的。`removed`：应用里的路径
-# ("Frameworks/Foo.framework")；`removed_dylibs`：它的可执行文件不再
-# 加载的。`entitlements`：选的文件名。
+# Each choice and what it's when nothing is changed. `version_of`: the version
+# the IPA had when `version` was set, since a newer copy of the app keeps its
+# own rather than wear the old one. `removed`: paths in the app
+# ("Frameworks/Foo.framework"); `removed_dylibs`: what its executable no
+# longer loads. `entitlements`: the picked file's name; `tweaks`: theirs, in
+# the order they load.
 FIELDS = {"name": "", "bundle_id": "", "version": "", "version_of": "", "icon": False, "removed": [],
           "removed_dylibs": [], "appearance": "", "minimum_os": "", "files_access": False, "document_browser": False,
           "promotion": False, "game_mode": False, "full_screen": False, "no_url_schemes": False,
-          "rename_translations": True, "liquid_glass": "", "entitlements": ""}
+          "rename_translations": True, "liquid_glass": "", "tweaks": [], "into_extensions": False, "entitlements": ""}
 # The ones that say how others are done, and change nothing themselves.
-HOW = ("version_of", "rename_translations")
+HOW = ("version_of", "rename_translations", "into_extensions")
 VALUES = {"appearance": ("", "Light", "Dark"), "liquid_glass": ("", "off", "on"),
           "minimum_os": ("", "18.0", "17.0", "16.0", "15.0", "14.0")}
 # Info.plist keys a switch turns on, and what the log calls it.
-SWITCHES = [("files_access", ("LSSupportsOpeningDocumentsInPlace", "UIFileSharingEnabled"), "在「文件」中显示"),
-            ("document_browser", ("UISupportsDocumentBrowser",), "文档浏览器"),
+SWITCHES = [("files_access", ("LSSupportsOpeningDocumentsInPlace", "UIFileSharingEnabled"), "shown in Files"),
+            ("document_browser", ("UISupportsDocumentBrowser",), "document browser"),
             ("promotion", ("CADisableMinimumFrameDurationOnPhone",), "ProMotion"),
-            ("game_mode", ("GCSupportsGameMode",), "游戏模式"),
-            ("full_screen", ("UIRequiresFullScreen",), "iPad 全屏")]
+            ("game_mode", ("GCSupportsGameMode",), "Game Mode"),
+            ("full_screen", ("UIRequiresFullScreen",), "iPad full screen")]
 # An icon's files, by the name iOS looks for and their side in pixels.
 ICON = "SibootIcon"
 ICONS = [("60x60@2x.png", 120), ("60x60@3x.png", 180), ("76x76@2x~ipad.png", 152), ("83.5x83.5@2x~ipad.png", 167)]
@@ -80,18 +85,22 @@ def resolved(choices, name, bundle_id, version):
         out["bundle_id"] = ""
     if out["version"] == version or out["version_of"] != version:
         out["version"] = ""
+    if not out["tweaks"]:
+        out["into_extensions"] = False
     return out
 
 
 def in_words(choices):
     """What the choices change, in a few words for the Install tab."""
+    n = lambda what, count: "%d %s%s" % (count, what, "" if count == 1 else "s")
     left_out = len(choices["removed"]) + len(choices["removed_dylibs"])
-    words = [w for w, on in (("名称", choices["name"]), ("包名", choices["bundle_id"]),
-                             ("版本", choices["version"]), ("图标", choices["icon"]),
-                             ("去掉 %d 项" % left_out, left_out), ("权限文件", choices["entitlements"])) if on]
+    words = [w for w, on in (("name", choices["name"]), ("identifier", choices["bundle_id"]),
+                             ("version", choices["version"]), ("icon", choices["icon"]),
+                             (n("tweak", len(choices["tweaks"])), choices["tweaks"]),
+                             ("%d left out" % left_out, left_out), ("entitlements", choices["entitlements"])) if on]
     switched = sum(1 for k in ("appearance", "minimum_os", "no_url_schemes", "liquid_glass") if choices[k]) + \
         sum(1 for k, _, _ in SWITCHES if choices[k])
-    return "、".join(words + (["%d 项设置" % switched] if switched else []))
+    return ", ".join(words + ([n("setting", switched)] if switched else []))
 
 
 def _safe(text):
@@ -100,12 +109,13 @@ def _safe(text):
 
 def _file_name(name):
     """A picked file's name, as one siboot can keep it under."""
-    return re.sub(r"[\0-\x1f/\\]", "_", os.path.basename(name)).lstrip(".")[-120:] or "file"
+    return re.sub(r"[\0-\x1f/\\]", "_", os.path.basename(name)).lstrip(".")[-120:] or "tweak"
 
 
 class Kept:
-    """一个应用的选择：一个文件夹，里面是 `choices.json` 和为它们选的
-    东西：各个尺寸的图标、权限文件。"""
+    """The choices for one app: a folder of `choices.json` and what was
+    picked for them: the icon at each size, the entitlements file, and the
+    tweaks."""
 
     def __init__(self, name):
         self.folder = state.path(os.path.join("customize", name))
@@ -125,6 +135,9 @@ class Kept:
         choices = clean(choices)
         if plain(choices) and all(choices[k] == FIELDS[k] for k in HOW if k != "version_of"):
             return self.forget()
+        for name in self._tweak_files():
+            if name not in choices["tweaks"]:
+                os.remove(self.path("tweaks", name))
         state.write_private(self.path("choices.json"), json.dumps(choices, indent=2))
 
     def change(self, patch):
@@ -140,6 +153,25 @@ class Kept:
         except OSError:
             return None
 
+    def _tweak_files(self):
+        try:
+            return [n for n in os.listdir(self.path("tweaks")) if not n.startswith(".")]
+        except OSError:
+            return []
+
+    def tweaks(self):
+        """[(name, bytes)] of the ones kept, in the order they load."""
+        out = [(n, self._read("tweaks", _file_name(n))) for n in self.choices()["tweaks"]]
+        return [(n, data) for n, data in out if data is not None]
+
+    def add_tweak(self, name, path):
+        """Keeps the file at `path` as the tweak `name`, loaded last; one of
+        the same name gives way."""
+        name = _file_name(name)
+        os.makedirs(self.path("tweaks"), exist_ok=True)
+        os.replace(path, self.path("tweaks", name))
+        self.change({"tweaks": [n for n in self.choices()["tweaks"] if n != name] + [name]})
+
     def icon(self, side=180):
         return self._read("icon-%d.png" % side) if self.choices()["icon"] else None
 
@@ -149,7 +181,7 @@ class Kept:
         for _, side in ICONS if pictures else ():
             data = pictures.get(side) or b""
             if data[:8] != PNG or data[16:24] != side.to_bytes(4, "big") * 2:
-                raise CustomizeError("这张图片做不成图标。")
+                raise CustomizeError("That picture couldn't be made into an icon.")
         for _, side in ICONS:
             if pictures:
                 state.write_private(self.path("icon-%d.png" % side), pictures[side])
@@ -164,7 +196,7 @@ class Kept:
         """A file of entitlements, or the profile's alone again with no name."""
         if name:
             if _entitlements(data) is None:
-                raise CustomizeError("%s 不是权限列表。" % name)
+                raise CustomizeError("%s isn't a list of entitlements." % name)
             state.write_private(self.path("entitlements.plist"), data)
         elif os.path.isfile(self.path("entitlements.plist")):
             os.remove(self.path("entitlements.plist"))
@@ -177,7 +209,7 @@ class Kept:
         if plain(choices):
             return
         files = ["entitlements.plist"] + ["icon-%d.png" % side for _, side in ICONS]
-        for names in [(n,) for n in files]:
+        for names in [(n,) for n in files] + [("tweaks", _file_name(n)) for n in choices["tweaks"]]:
             data = self._read(*names)
             if data is not None:
                 state.write_private(other.path(*names), data)
@@ -210,10 +242,10 @@ def told(value):
     if isinstance(value, list):
         if value and all(isinstance(v, str) for v in value):
             return ", ".join(value)
-        return "%d 项" % len(value)
+        return "%d item%s" % (len(value), "" if len(value) == 1 else "s")
     if isinstance(value, dict):
-        return "%d 个键" % len(value)
-    return "%d 字节" % len(value) if isinstance(value, bytes) else str(value)
+        return "%d key%s" % (len(value), "" if len(value) == 1 else "s")
+    return "%d bytes" % len(value) if isinstance(value, bytes) else str(value)
 
 
 # ------------------------------------------------------- What an IPA holds
@@ -294,51 +326,53 @@ def apply(ipa, kept):
     info, done = dict(main.info), []
     for path in c["removed"]:       # first, so nothing below changes what goes
         if ".." not in path.split("/") and path.strip("/") and ipa.remove(main.dir + "/" + path.strip("/")):
-            done.append("去掉 %s" % path)
+            done.append("removed %s" % path)
     if c["bundle_id"]:
         moved = _move_identifiers(ipa, main, c["bundle_id"])
         info["CFBundleIdentifier"] = c["bundle_id"]
-        done.append("包名 %s → %s%s" % (main.id, c["bundle_id"], "（和 %d 个扩展）" % moved if moved else ""))
+        done.append("identifier %s → %s%s" % (main.id, c["bundle_id"], " (and %d extension%s)" % (
+            moved, "" if moved == 1 else "s") if moved else ""))
     if c["name"]:
         info.update({k: c["name"] for k in NAME_KEYS})
-        done.append("名称 → %s" % c["name"])
+        done.append("name → %s" % c["name"])
         renamed = _rename_translations(ipa, main.dir, c["name"]) if c["rename_translations"] else 0
         if renamed:
-            done.append("名称写进 %d 份翻译" % renamed)
+            done.append("name written over %d translation%s" % (renamed, "" if renamed == 1 else "s"))
     if c["version"]:
         info["CFBundleShortVersionString"] = info["CFBundleVersion"] = c["version"]
-        done.append("版本 → %s" % c["version"])
+        done.append("version → %s" % c["version"])
     if c["icon"]:
         _new_icon(ipa, main.dir, info, kept)
-        done.append("新图标")
+        done.append("new icon")
     if c["appearance"]:
         info["UIUserInterfaceStyle"] = c["appearance"]
-        done.append("外观 → %s" % c["appearance"])
+        done.append("appearance → %s" % c["appearance"])
     if c["minimum_os"]:
         info["MinimumOSVersion"] = c["minimum_os"]
-        done.append("最低 iOS → %s" % c["minimum_os"])
+        done.append("minimum iOS → %s" % c["minimum_os"])
     for key, names, what in SWITCHES:
         if c[key]:
             info.update({n: True for n in names})
             done.append(what)
     if c["no_url_schemes"] and info.pop("CFBundleURLTypes", None) is not None:
-        done.append("去掉 URL 方案")
+        done.append("URL schemes removed")
     # A list of devices keeps the app off any iPhone it doesn't name; Feather drops it every time.
     if info.pop("UISupportedDevices", None) is not None:
-        done.append("去掉设备列表")
+        done.append("device list removed")
     executable = main.dir + "/" + main.executable
     glass = c["liquid_glass"]
     if c["removed_dylibs"] or glass == "on":
         loaded = set(macho.dylibs(codesign.first_slice(ipa.files[executable].data)))
         ipa.change_binary(executable, remove=c["removed_dylibs"], sdk=26 if glass == "on" else None)
-        done += ["不再加载 %s" % p for p in c["removed_dylibs"] if p in loaded]
+        done += ["no longer loads %s" % p for p in c["removed_dylibs"] if p in loaded]
     if glass:
         info["UIDesignRequiresCompatibility"] = glass == "off"
         done.append("Liquid Glass %s" % glass)
     ipa.write_info(main.dir, info)
+    done += tweaks.inject(ipa, main, kept.tweaks(), c["into_extensions"])
     extra = kept.entitlements()
     if extra:
-        done.append("%s 里的权限" % c["entitlements"])
+        done.append("the entitlements in %s" % c["entitlements"])
     return done, extra
 
 
@@ -434,7 +468,7 @@ def _new_icon(ipa, app, info, kept):
     for name, side in ICONS:
         data = kept.icon(side)
         if data is None:
-            raise CustomizeError("为它选的图标不见了。请重新选。")
+            raise CustomizeError("The icon picked for it is gone. Pick it again.")
         ipa.put("%s/%s%s" % (app, ICON, name), data)
     phone, pad = [ICON + "60x60"], [ICON + "60x60", ICON + "76x76", ICON + "83.5x83.5"]
     for key, files in (("CFBundleIcons", phone), ("CFBundleIcons~ipad", pad)):
@@ -471,6 +505,7 @@ class Editor:
     def __init__(self, app):
         self.app = app
         self.read = {}      # path -> (its size and time, contents)
+        self.tweaks = {}    # path -> (its size and time, tweaks.summary, which unpacks it)
         self.words = {}     # key -> (which app, what its choices change), for the page's state
 
     def kept(self, key):
@@ -479,7 +514,7 @@ class Editor:
             return of_app("", key)
         custom = self.app.i["custom"]
         if custom is None:
-            raise CustomizeError("请先选择一个 IPA。")
+            raise CustomizeError("Choose an IPA first.")
         return of_app(custom["bundle_id"], custom["recognized"])
 
     def changed(self):
@@ -531,15 +566,29 @@ class Editor:
     def now(self, key):
         kept = self.kept(key)
         choices, icon = kept.choices(), kept.icon()
-        return {"choices": choices,
+        found = []
+        for name in choices["tweaks"]:
+            try:
+                found.append(dict(self.summary(name, kept.path("tweaks", _file_name(name))), name=name))
+            except (OSError, bundle.BundleError) as e:
+                found.append({"name": name, "error": str(e)})
+        return {"choices": choices, "tweaks": found,
                 "icon": "data:image/png;base64," + base64.b64encode(icon).decode() if icon else "",
                 "entitlements": [[k, told(v)] for k, v in sorted((kept.entitlements() or {}).items())]}
+
+    def summary(self, name, path):
+        """What the tweak in the file at `path` does to an app, read once."""
+        mark = os.stat(path).st_size, os.stat(path).st_mtime
+        if self.tweaks.get(path, (None,))[0] != mark:
+            with open(path, "rb") as f:
+                self.tweaks[path] = mark, tweaks.summary(name, f.read())
+        return self.tweaks[path][1]
 
     def _change(self, key, change):
         """Not while an install reads them."""
         with self.app.lock:
             if self.app.i["run"]["running"]:
-                raise CustomizeError("请等安装结束后再改。")
+                raise CustomizeError("Wait for the install to end first.")
             change(self.kept(key))
             self.words.pop(key, None)
         return self.now(key)
@@ -549,7 +598,7 @@ class Editor:
         it replaces."""
         patch = {k: v for k, v in patch.items() if k in FIELDS and k not in ("icon", "entitlements", "version_of")}
         if patch.get("bundle_id") and not is_bundle_id(str(patch["bundle_id"]).strip()):
-            raise CustomizeError("包名只能有字母、数字、连字符和点。")
+            raise CustomizeError("An identifier has only letters, digits, hyphens and dots.")
         path = self.ipa(key)
         if patch.get("version") and path:
             patch["version_of"] = self.contents(path)["version"]
@@ -561,15 +610,29 @@ class Editor:
         try:
             data = {int(side): base64.b64decode(v, validate=True) for side, v in pictures.items()}
         except (ValueError, TypeError):
-            raise CustomizeError("这张图片做不成图标。")
+            raise CustomizeError("That picture couldn't be made into an icon.")
         return self._change(key, lambda kept: kept.set_icon(data))
 
     def set_entitlements(self, key, name, data):
         try:
             raw = base64.b64decode(data, validate=True)
         except (ValueError, TypeError):
-            raise CustomizeError("文件没有完整收到。")
+            raise CustomizeError("The file wasn't received whole.")
         return self._change(key, lambda kept: kept.set_entitlements(_file_name(name) if name else "", raw))
+
+    def add_tweak(self, key, name, path):
+        """Refuses what's no tweak. It's read before the app is locked: a big
+        package takes a while to unpack, and the page keeps asking for
+        siboot's state."""
+        name = _file_name(name)
+        self.summary(name, path)
+        read = self.tweaks.pop(path)
+
+        def keep(kept):
+            kept.add_tweak(name, path)
+            self.tweaks[kept.path("tweaks", name)] = read       # moved there, it has the same size and time
+
+        return self._change(key, keep)
 
     def reset(self, key):
         return self._change(key, lambda kept: kept.forget())
@@ -578,6 +641,6 @@ class Editor:
         """Gets the build to customize, as an install would."""
         c = self.app._choice()
         if key == catalog.CUSTOM or c["build"] != key:
-            raise CustomizeError("请先在「安装」标签页选它。")
+            raise CustomizeError("Pick it on the Install tab first.")
         self.app.get_build(key, c, self.app.this_ios()[0])
         return ""

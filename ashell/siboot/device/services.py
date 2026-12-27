@@ -20,6 +20,7 @@ HOUSE_ARREST = ("com.apple.mobile.house_arrest.shim.remote",)
 MISAGENT = ("com.apple.misagent.shim.remote",)
 HEARTBEAT = ("com.apple.mobile.heartbeat.shim.remote",)
 AMFI = ("com.apple.amfi.lockdown.shim.remote",)
+CRASHES = ("com.apple.crashreportcopymobile.shim.remote",)
 
 
 class ServiceError(Exception):
@@ -226,6 +227,21 @@ class Afc:
         return bytes(out)
 
 
+def crash_reports(session, pick):
+    """The crash reports iOS keeps for Analytics Data that `pick` chooses from
+    their paths: [(path, bytes)]. Nothing is removed from the iPhone."""
+    afc = Afc(ServiceConn.open(session, CRASHES))
+    try:
+        paths = afc.read_dir("/")
+        try:
+            paths += ["Retired/" + name for name in afc.read_dir("/Retired")]
+        except ServiceError:
+            pass                # nothing retired yet
+        return [(path, afc.read_file("/" + path, 4 << 20)) for path in pick(paths)]
+    finally:
+        afc.close()
+
+
 # --- installation_proxy -----------------------------------------------------------
 
 def install(session, ipa, progress):
@@ -241,7 +257,7 @@ def install(session, ipa, progress):
         except ServiceError:
             pass
         with open(ipa, "rb") as f:
-            afc.write_file(remote, f, size, lambda done, total: progress("正在上传", done * 100 // max(total, 1)))
+            afc.write_file(remote, f, size, lambda done, total: progress("Uploading", done * 100 // max(total, 1)))
     finally:
         afc.close()
     secs = max(time.monotonic() - started, 0.001)
@@ -359,7 +375,7 @@ def install_direct(direct, ipa, progress):
                 # is a smaller one; a local upload barely notices the
                 # extra round trips.
                 afc.write_file(remote, f, size,
-                               lambda done, total: progress("正在上传", done * 100 // max(total, 1)),
+                               lambda done, total: progress("Uploading", done * 100 // max(total, 1)),
                                chunk_size=256 * 1024)
         finally:
             afc.close()
@@ -489,7 +505,7 @@ def developer_mode_request(session, action):
     finally:
         s.close()
     if "success" not in reply:
-        raise ServiceError("AMFI 拒绝了：%r" % (reply.get("Error") or reply.get("错误") or reply))
+        raise ServiceError("AMFI 拒绝了：%r" % (reply.get("Error") or reply.get("error") or reply))
 
 
 # --- house_arrest ------------------------------------------------------------------

@@ -1,15 +1,14 @@
 """What the Install tab installs, as SideInstaller has it
 (`SideStoreDownloader.swift`): SideInstaller itself, SideStore,
-LiveContainer + SideStore, LiveContainer on its own, Madeira and
-AltStore, each from where
+LiveContainer + SideStore, LiveContainer on its own, Madeira and AltStore, each from where
 SideInstaller gets it, and an IPA of the user's (Custom).
 
 * SideInstaller, SideStore and both LiveContainers: their GitHub
   releases' direct download links, the stable one read off the redirect
   GitHub answers `releases/latest/download/…` with (no API, which is
-  rate-limited), the nightly from the fixed `nightly` tag. SideStore and
-  LiveContainer come from vaeann's repositories (her builds); SideInstaller
-  from FrizzleM's official one.
+  rate-limited), the nightly from the fixed `nightly` tag. LiveContainer's
+  repository was gone from GitHub for a while (October 2026): while it is,
+  its last nightly comes from a copy, taken only by its SHA-256.
 * Madeira: its releases from 0.2.0 on (the first with the self-refresh
   SideInstaller hands its sign-in to) are its stable channel; its nightly is
   the newest CI build of `main`, fetched through nightly.link and taken only
@@ -17,6 +16,8 @@ SideInstaller gets it, and an IPA of the user's (Custom).
 * AltStore: AltStore Classic from its own source (apps.altstore.io), the
   newest version from 2.3 on that runs on this iPhone's iOS, checked against
   the SHA-256 the source lists.
+* A beta of siboot installs the SideInstaller beta on its own site (BETA)
+  instead of the release, and never the release in its place.
 
 Every download is kept in ~/Documents/.siboot/downloads with what it is in a
 JSON beside it: a later run asks only where the newest build is, and
@@ -31,7 +32,7 @@ import ssl
 import time
 import zipfile
 
-from . import VERSION, http, state
+from . import BETA, VERSION, http, state
 from .log import line as log
 
 
@@ -43,13 +44,14 @@ SIDEINSTALLER, SIDESTORE, LIVECONTAINER, LIVECONTAINER_ONLY, MADEIRA, ALTSTORE, 
     "sideinstaller", "sidestore", "livecontainer", "livecontainer-only", "madeira", "altstore", "custom")
 # The picker's order. LIVECONTAINER is LiveContainer with SideStore built
 # in; LIVECONTAINER_ONLY is LiveContainer alone (same bundle identifier, so
-# the two replace each other on the iPhone).
+# the two replace each other on the iPhone). Both, and SideStore, are
+# vaeann's builds (the picker's (v)).
 ALL = (SIDEINSTALLER, LIVECONTAINER, LIVECONTAINER_ONLY, SIDESTORE, MADEIRA, ALTSTORE, CUSTOM)
 STABLE, NIGHTLY = "stable", "nightly"
 
 # Its full name, and what the Install button and the steps call it.
 NAMES = {SIDEINSTALLER: "SideInstaller", SIDESTORE: "SideStore", LIVECONTAINER: "LiveContainer + SideStore",
-         LIVECONTAINER_ONLY: "LiveContainer", MADEIRA: "Madeira", ALTSTORE: "AltStore", CUSTOM: "自定义 .ipa"}
+         LIVECONTAINER_ONLY: "LiveContainer", MADEIRA: "Madeira", ALTSTORE: "AltStore", CUSTOM: "Custom .ipa"}
 SHORT = dict(NAMES, **{LIVECONTAINER: "SS + LiveContainer"})
 # GitHub "owner/repo" each comes from, and the release asset for the builds
 # that name it the same every time.
@@ -63,13 +65,21 @@ ASSETS = {SIDEINSTALLER: "SideInstaller.ipa", SIDESTORE: "SideStore.ipa",
 # team; the URL scheme that opens it, for the finished install's button.
 BUNDLE_IDS = {SIDEINSTALLER: "com.frizzlem.sideinstaller", SIDESTORE: "com.SideStore.SideStore",
               LIVECONTAINER: "com.kdt.livecontainer", LIVECONTAINER_ONLY: "com.kdt.livecontainer",
-              MADEIRA: "com.willfaust.madeora", ALTSTORE: "com.rileytestut.AltStore"}
+              MADEIRA: "com.willfaust.madeora",
+              ALTSTORE: "com.rileytestut.AltStore"}
 URL_SCHEMES = {SIDEINSTALLER: "sideinstaller://", SIDESTORE: "sidestore://", LIVECONTAINER: "livecontainer://",
                LIVECONTAINER_ONLY: "livecontainer://", ALTSTORE: "altstore-classic://"}
 # The start of every file a build is kept under.
 STEMS = {SIDEINSTALLER: "SideInstaller", SIDESTORE: "SideStore", LIVECONTAINER: "LiveContainer+SideStore",
          LIVECONTAINER_ONLY: "LiveContainer", MADEIRA: "Madeira", ALTSTORE: "AltStore", CUSTOM: "Custom"}
 
+# LiveContainer's last nightly before its repository went (18 September
+# 2026, 4dbe0f9), on someone else's repository: only this one file is taken
+# from there, by the hash Atticus2077/lc-sidestore-nightly-source's CI
+# recorded for the official asset before the takedown (SideInstaller's
+# `InstallSource.mirror`).
+LC_MIRROR = "https://github.com/LiveContainerMirror/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa"
+LC_MIRROR_SHA256 = "bec41bc21d75a0f2e85a0aa589ce5772e24e410deb017486758a3bc0503c8de7"
 
 # Madeira's nightly: what its CI uploads for every push to `main`; its
 # releases before 0.2.0 predate the self-refresh.
@@ -80,6 +90,9 @@ MADEIRA_FIRST_STABLE = (0, 2, 0)
 # with a Remote AltServer, which refreshes apps without a computer.
 ALTSTORE_SOURCE = "https://apps.altstore.io"
 ALTSTORE_OLDEST = (2, 3, 0)
+
+
+NO_BETA = "Couldn't get the SideInstaller beta (%s). Try again in a few minutes."
 
 
 def from_key(key):
@@ -150,7 +163,8 @@ def downloads_dir():
 def kept_path(build, channel, picked=None):
     """Where `build` on `channel` is kept; `picked` names a version picked
     under Advanced (kept apart from the newest)."""
-    suffix = "-nightly" if channel == NIGHTLY else ""
+    beta = BETA and build == SIDEINSTALLER and not picked
+    suffix = "-nightly" if channel == NIGHTLY else "-beta" if beta else ""
     if picked:
         name = "%s%s (%s).ipa" % (STEMS[build], suffix, picked.replace("/", "-").replace(" ", "-"))
     else:
@@ -194,12 +208,12 @@ def all_kept():
 def delete_kept(name):
     """Deletes a kept download by its file name."""
     if "/" in name or not name.endswith(".ipa"):
-        raise CatalogError("这不是 siboot V 保留的下载文件。")
+        raise CatalogError("Not a download siboot keeps.")
     p = os.path.join(downloads_dir(), name)
     try:
         os.remove(p)
     except OSError as e:
-        raise CatalogError("无法删除 %s：%s" % (name, e.strerror or e))
+        raise CatalogError("Couldn't delete %s: %s" % (name, e.strerror or e))
     try:
         os.remove(_info_path(p))
     except OSError:
@@ -224,14 +238,14 @@ def redirect_of(url):
         r.read()
     except http.HttpError as e:
         if e.timeout:
-            raise CatalogError("GitHub 在 20 秒内没有响应，就像在被屏蔽的地区一样（%s）" % e)
+            raise CatalogError("GitHub didn't answer within 20 s, as where it's blocked (%s)" % e)
         raise CatalogError(str(e))
     location = r.headers.get("Location")
     if r.status in (301, 302, 303, 307, 308) and location:
         return "https://github.com" + location if location.startswith("/") else location
     if r.status == 404:
-        raise CatalogError("%s 不存在（HTTP 404）" % url)
-    raise CatalogError("%s 返回了 HTTP %d，而不是重定向" % (url, r.status))
+        raise CatalogError("%s isn't there (HTTP 404)" % url)
+    raise CatalogError("%s answered HTTP %d, not a redirect" % (url, r.status))
 
 
 def tag_of(url):
@@ -277,19 +291,19 @@ def at_least(version, minimum):
     return True
 
 
-def ios_problem(name, ios, minimum="", maximum="", major=False):
+def ios_problem(name, ios, minimum="", maximum="", major=False, whose="This"):
     """Why `name`, made for iOS `minimum` to `maximum` ("", or no version: no
     bound), can't run on `ios`, or None: iOS itself says so only once the app
     is signed and sent. `major`: only the first number of `ios` is sure, so
-    only that is compared."""
+    only that is compared. `whose` iPhone it is ("Their": Side by Side's)."""
     have, low, high = ([n for n in version_numbers(t or "")][:1 if major else None] for t in (ios, minimum, maximum))
     if not have:
         return None
-    here = "本机运行的是 iOS %s。" % (have[0] if major else ios)
+    here = "%s iPhone runs iOS %s." % (whose, have[0] if major else ios)
     if low and not at_least(have, low):
-        return "%s 需要 iOS %s 或更高版本。%s" % (name, minimum, here)
+        return "%s needs iOS %s or later. %s" % (name, minimum, here)
     if high and not at_least(high, have):
-        return "%s 适用于 iOS %s 及更低版本。%s" % (name, maximum, here)
+        return "%s is for iOS %s and earlier. %s" % (name, maximum, here)
     return None
 
 
@@ -311,6 +325,16 @@ def madeira_stable_released():
         return False if "404" in str(e) else None
 
 
+def repo_gone(repo):
+    """Whether `repo` is gone from GitHub (taken down, private): its page is
+    refused, not rate-limited."""
+    try:
+        r = client(15).head("https://github.com/%s" % repo)
+        r.read()
+        return not r.ok and r.status != 429
+    except http.HttpError:
+        return False
+
 
 def latest(build, channel, ios):
     """The newest `build` on `channel` that runs on iOS `ios` ("27.2"),
@@ -318,37 +342,66 @@ def latest(build, channel, ios):
     if build == ALTSTORE:
         found = altstore_versions(ios)
         if not found:
-            raise CatalogError("%s 里没有适用于 iOS %s 的 AltStore 2.3 或更新版本。" % (ALTSTORE_SOURCE, ios))
+            raise CatalogError("%s lists no AltStore from 2.3 on for iOS %s." % (ALTSTORE_SOURCE, ios))
         return found[0]
     if build == MADEIRA and channel == NIGHTLY:
         found = madeira_builds(1)
         if not found:
-            raise CatalogError("Madeira 的 CI 现在没有可安装的 main 构建。请稍后再试。")
+            raise CatalogError("Madeira's CI has no build of main to install right now. Try again later.")
         return found[0]
     if build == MADEIRA:
         location = redirect_of("https://github.com/%s/releases/latest" % MADEIRA_REPO)
         tag = tag_of(location)
         if not tag:
-            raise CatalogError("%s 里没有发布标签" % location)
+            raise CatalogError("no release tag in %s" % location)
         if not madeira_stable(tag):
-            raise CatalogError("Madeira 还没有 0.2.0 或更新的正式版：请选择每夜版。")
+            raise CatalogError("Madeira has no stable release from 0.2.0 on yet: pick Nightly.")
         version = tag.lstrip("v")
         return Release(version, "https://github.com/%s/releases/download/%s/Madeira-%s.ipa" % (
             MADEIRA_REPO, tag, version), tag)
     if build == CUSTOM:
-        raise CatalogError("自定义 IPA 不需要下载。")
+        raise CatalogError("A custom IPA isn't downloaded.")
+    if BETA and build == SIDEINSTALLER:
+        return beta_release()
     repo, asset = REPOS[build], ASSETS[build]
     if channel == STABLE:
         url = "https://github.com/%s/releases/latest/download/%s" % (repo, asset)
     else:
         url = "https://github.com/%s/releases/download/nightly/%s" % (repo, asset)
-    location = redirect_of(url)
+    try:
+        location = redirect_of(url)
+    except CatalogError as e:
+        if build == LIVECONTAINER and repo_gone(repo):
+            log("catalog: %s isn't on GitHub (%s); taking its last nightly from the copy" % (repo, e))
+            return Release("nightly (18 September 2026)", LC_MIRROR, LC_MIRROR_SHA256, LC_MIRROR_SHA256,
+                           date="2026-09-18")
+        raise
     if channel == STABLE:
         tag = tag_of(location)
         if not tag:
-            raise CatalogError("%s 里没有发布标签" % location)
+            raise CatalogError("no release tag in %s" % location)
         return Release(tag.lstrip("v"), location, tag)
     return Release("nightly", location, upload_id(location))
+
+
+def beta_release():
+    """The SideInstaller beta on siboot's beta site, as sideinstaller.json
+    there describes it."""
+    try:
+        r = client(20).get(BETA + "/sideinstaller.json")
+        if not r.ok:
+            r.read()
+            raise CatalogError("HTTP %d" % r.status)
+        about = r.json()
+        version, build, sha256 = (about[k] for k in ("version", "build", "sha256"))
+        if not re.fullmatch("[0-9a-f]{64}", sha256):
+            raise ValueError
+    except (http.HttpError, CatalogError) as e:
+        raise CatalogError(NO_BETA % e)
+    except (KeyError, TypeError, ValueError):
+        raise CatalogError(NO_BETA % host_of(BETA))
+    return Release("%s beta (%s)" % (version, build), BETA + "/SideInstaller.ipa", sha256, sha256,
+                   date=str(about.get("date") or ""))
 
 
 def versions(build, channel, ios):
@@ -388,13 +441,13 @@ def api(path):
         r = client(20).get("https://api.github.com/" + path, headers={"Accept": "application/vnd.github+json"})
         if r.status in (403, 429):
             r.read()
-            raise CatalogError("GitHub API 暂时限制了这个网络的请求。请过一会儿再试。")
+            raise CatalogError("GitHub's API is limiting requests from this network for now. Try again in a while.")
         if not r.ok:
             r.read()
-            raise CatalogError("GitHub API 返回了 HTTP %d" % r.status)
+            raise CatalogError("GitHub's API answered HTTP %d" % r.status)
         return r.json()
     except http.HttpError as e:
-        raise CatalogError("GitHub API：%s" % e)
+        raise CatalogError("GitHub's API: %s" % e)
 
 
 def madeira_builds(count):
@@ -431,14 +484,14 @@ def altstore_versions(ios):
         r = client(20).get(ALTSTORE_SOURCE)
         if not r.ok:
             r.read()
-            raise CatalogError("AltStore 的软件源返回了 HTTP %d。" % r.status)
+            raise CatalogError("AltStore's source answered HTTP %d." % r.status)
         doc = r.json()
     except http.HttpError as e:
-        raise CatalogError("无法连接 AltStore 的软件源（%s）。" % e)
+        raise CatalogError("Couldn't reach AltStore's source (%s)." % e)
     app = next((a for a in (doc.get("apps") or [] if isinstance(doc, dict) else [])
                 if isinstance(a, dict) and a.get("bundleIdentifier") == "com.rileytestut.AltStore"), None)
     if app is None:
-        raise CatalogError("AltStore 的软件源里没有列出 AltStore。")
+        raise CatalogError("AltStore's source doesn't list AltStore.")
     os_version = version_numbers(ios)
     out = []
     for v in app.get("versions") or []:
@@ -468,17 +521,17 @@ def download(build, channel, release, dest, progress):
     `fetch`'s."""
     k = kept(dest)
     if k and k.get("key") == release.key:
-        log("目录：%s 已是 %s %s，不再重复下载" % (dest, NAMES[build], k.get("version")))
+        log("catalog: %s is %s %s already: not downloaded again" % (dest, NAMES[build], k.get("version")))
         return dest
     try:
         os.makedirs(downloads_dir(), exist_ok=True)
     except OSError as e:
-        raise CatalogError("无法创建 siboot V 的下载文件夹：%s" % e)
+        raise CatalogError("Couldn't make siboot's downloads folder: %s" % e)
     part = dest[:-len(".ipa")] + ".part"
     size, sha256 = fetch(release.url, part, progress)
     if release.sha256 and release.sha256.lower() != sha256:
         _remove(part)
-        raise CatalogError("下载到的不是预期的文件（SHA-256 为 %s，不是 %s），所以不会安装。"
+        raise CatalogError("The download isn't the file expected (SHA-256 %s, not %s), so it isn't installed."
                            % (sha256, release.sha256))
     if release.zipped:
         unpacked = dest[:-len(".ipa")] + ".unzipping"
@@ -490,7 +543,7 @@ def download(build, channel, release, dest, progress):
         sha256 = hash_file(part)
     if not is_zip(part):
         _remove(part)
-        raise CatalogError("从 %s 下载到的不是 IPA（可能是一个错误页面）。" % host_of(release.url))
+        raise CatalogError("What came from %s isn't an IPA (an error page, say)." % host_of(release.url))
     os.replace(part, dest)
     keep_info(dest, {"build": build, "channel": channel, "version": release.version, "key": release.key,
                      "size": size, "sha256": sha256})
@@ -516,20 +569,20 @@ def amount(done, total):
     """How far a download is, in MB: how much has arrived when the server
     doesn't say how much there is (`total` 0)."""
     mb = done // 1000000
-    return "%d / %d MB" % (mb, max(total // 1000000, mb)) if total > 0 else "%d MB" % mb
+    return "%d of %d MB" % (mb, max(total // 1000000, mb)) if total > 0 else "%d MB" % mb
 
 
-# 下载等服务器回答、等下一块文件的时间（秒）。
+# How long a download waits for its server's answer, and then for more of the file (s).
 ANSWER, STALLED = 60, 30
-# 断了再要一次之前等多久（秒）：文件还没开始到时，和已经到了一部分时。
-# 一直没有新的到，就按这个表等完为止；有新的到，重新数。
+# The pauses (s) before one that broke off is asked for again, while nothing new comes: before the file has started to
+# arrive, and after.
 FIRST_PAUSES, PAUSES = (1, 3), (2, 4, 8, 15)
-IDENTITY = {"Accept-Encoding": "identity"}      # 要原样字节，剩下的才能按位置接着要
+IDENTITY = {"Accept-Encoding": "identity"}      # its bytes as they are, so the rest can be asked for
 
 
 class _Part:
-    """已经到的一部分下载，在 `dest` 里：`etag`、`total` 是整个文件的大小，
-    服务器不说时是 None 和 0。"""
+    """What has arrived of a download, in `dest`: `etag`, `total` the file's,
+    None and 0 when the server doesn't say."""
 
     def __init__(self, dest):
         self.file, self.etag, self.changed = open(dest, "wb"), None, None
@@ -553,34 +606,22 @@ class _Part:
         self.pending, self.held = [], 0
 
     def request(self):
-        """要缺的那一段、且是同一个文件的请求头。"""
+        """The headers that ask for what's missing, of the same file."""
         if not self.size:
             return IDENTITY
-        same = self.changed if (self.etag or "W/").startswith("W/") else self.etag     # 弱 ETag 不能放这里
+        same = self.changed if (self.etag or "W/").startswith("W/") else self.etag     # a weak ETag can't be used here
         return dict(IDENTITY, Range="bytes=%d-" % self.size, **({"If-Range": same} if same else {}))
 
     def takes(self, r):
-        """这个回答接着已有的往下写，还是从头开始写。服务器不支持续传时
-        它回 200 整份，就从头写；回 206 但位置、总大小或 ETag 对不上，
-        说明不是接着的那一段或已经换了文件，不接，退回重下。"""
+        """Whether an answer's body goes on from here, or starts the file."""
         etag = r.headers.get("ETag")
         if r.status == 200:
             self.start_over()
             self.total, self.etag, self.changed = r.content_length() or 0, etag, r.headers.get("Last-Modified")
             return True
-        # "bytes <first>-<last>/<size>"。GitHub 的存储不理 If-Range：靠 ETag 认出换了文件。
-        said = re.match(r"bytes (\d+)-(\d+)/(\d+)?$", (r.headers.get("Content-Range") or "").strip())
-        if not said or int(said[1]) != self.size or (self.etag and etag not in (None, self.etag)):
-            return False
-        total = int(said[3]) if said[3] else 0
-        length = r.content_length()
-        if (total and self.total and total != self.total) or \
-                (length is not None and total and self.size + length != total) or \
-                (length is not None and self.total and self.size + length != self.total):
-            return False
-        if total:
-            self.total = total
-        return True
+        # "bytes <first>-<last>/<size>". GitHub's storage takes no notice of If-Range: the ETag tells another file.
+        said = re.match(r"bytes (\d+)-\d+/(\d+)?", r.headers.get("Content-Range") or "")
+        return bool(said) and int(said[1]) == self.size and (not self.etag or etag in (None, self.etag))
 
 
 def fetch(url, dest, progress):
@@ -598,7 +639,7 @@ def fetch(url, dest, progress):
         part.flush()
     except OSError as e:
         _discard(part, dest)
-        raise CatalogError("无法写入下载文件：%s" % (e.strerror or e))
+        raise CatalogError("Couldn't write the download: %s" % (e.strerror or e))
     except BaseException:
         _discard(part, dest)
         raise
@@ -633,25 +674,25 @@ def _fetch(url, part, progress):
                     progress(part.size, part.total)     # a cancel looks like the end when the size isn't known
                     if part.size >= part.total:
                         return
-                    why = "下载停在了 %d / %d 字节。" % (part.size, part.total)
+                    why = "The download stopped at %d of %d bytes." % (part.size, part.total)
                 else:
                     part.start_over()
-                    storage, why = None, "%s 发来的不是接着的那一段，或已经是另一个文件。" % host_of(link)
+                    storage, why = None, "%s sent another part, or another file, than the one asked for." % host_of(link)
             else:
-                refusal = CatalogError("%s 返回了 HTTP %d" % (host_of(link), r.status))
+                refusal = CatalogError("%s answered HTTP %d" % (host_of(link), r.status))
                 later = r.headers.get("Retry-After")
                 r.read()
                 if link == storage and not later:
-                    storage = None      # 多半是过期了：回到 url 拿新的，或者由它直接回这个错
+                    storage = None      # expired, most likely: `url` leads to a new one, or gives the answer
                     continue
                 if later or r.status not in range(500, 600):
                     raise refusal
                 why = str(refusal)
         except http.HttpError as e:
-            progress(part.size, part.total)     # 取消就是在这里把连接挂断的
-            broke = CatalogError(("下载中断了：%s" % e) if begun else
-                                 "无法从 %s 下载：%s" % (host_of(link), e))
-            # 没人回答、或证书不受信任，等再久也一样。
+            progress(part.size, part.total)     # a cancel hangs up on it
+            broke = CatalogError(("The download broke off: %s" % e) if begun else
+                                 "Couldn't download from %s: %s" % (host_of(link), e))
+            # Waiting longer where nothing answers, or for a certificate that isn't trusted, only takes longer.
             if e.__cause__ is None or isinstance(e.__cause__, ssl.SSLCertVerificationError) or (e.timeout and not begun):
                 raise broke
             why = str(broke)
@@ -663,7 +704,7 @@ def _fetch(url, part, progress):
         if tries > len(pauses):
             raise CatalogError(why)
         pause = pauses[tries - 1] if tries else 1
-        log("目录：%s；%d 秒后%s" % (why, pause, "接着下剩下的" if part.size else "重新下载"))
+        log("catalog: %s Asking for %s in %d s" % (why, "the rest" if part.size else "it again", pause))
         until = time.monotonic() + pause
         while time.monotonic() < until:
             time.sleep(min(0.2, pause))
@@ -685,11 +726,11 @@ def unzip_ipa(zip_path, dest):
     try:
         z = zipfile.ZipFile(zip_path)
     except (zipfile.BadZipFile, OSError):
-        raise CatalogError("这个 CI 构建不是 zip 文件。")
+        raise CatalogError("The CI build isn't a zip.")
     try:
         name = next((n for n in z.namelist() if n.lower().endswith(".ipa")), None)
         if name is None:
-            raise CatalogError("这个 CI 构建里没有 IPA。")
+            raise CatalogError("The CI build holds no IPA.")
         size = 0
         with z.open(name) as src, open(dest, "wb") as out:
             while True:
@@ -699,7 +740,7 @@ def unzip_ipa(zip_path, dest):
                 out.write(piece)
                 size += len(piece)
     except (zipfile.BadZipFile, OSError, EOFError) as e:
-        raise CatalogError("无法解包 %s：%s" % (name, e))
+        raise CatalogError("Couldn't unpack %s: %s" % (name, e))
     finally:
         z.close()
 

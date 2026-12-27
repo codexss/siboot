@@ -1,7 +1,7 @@
 """Mobile Data Mode (beta): SideInstaller 2.3.0's (its MobileDataMode.swift),
-in siboot V. Only for a tunnel through the loopback: with a pairing file
-that needs no VPN, siboot V connects by itself with Wi-Fi or Personal
-Hotspot on, which the offer says is simpler.
+in siboot. Only for a tunnel through the loopback: with a pairing file that
+needs no VPN, siboot connects by itself with Wi-Fi or Personal Hotspot on
+(App._dial), which the offer says is simpler.
 
 While this iPhone is on mobile data and not on Wi-Fi, iOS keeps its remote
 pairing listener closed, so every new tunnel the loopback would carry to it
@@ -20,7 +20,8 @@ the disk image is on, instead of opening another.
 
 Only what the user starts asks: an install, or a task the page asked for
 with a tap. A tool's list read as its page opens (`quiet`) never does, nor
-does `siboot refresh` with no page to answer on (`App.headless`). Pairing
+does `siboot refresh` with no page to answer on (`App.headless`), nor a
+Shortcut's while the page isn't in front (`alone`). Pairing
 still needs Wi-Fi: siboot announces itself to Settings at the Wi-Fi address.
 Every step is logged under "Mobile Data Mode:", to tell which features it
 works for. The loopback has to keep running in Airplane Mode: LocalDevVPN
@@ -31,7 +32,6 @@ import socket
 import threading
 import time
 
-from . import devicekind
 from .ashell import app_name
 from .device import session as session_mod
 from .log import line as log
@@ -40,39 +40,38 @@ from .pairing import netinfo
 # Why Airplane Mode has to go off before the next step: the popup's sentence,
 # and the log's words.
 NEEDS = {
-    "install": ("接下来，siboot V 要登录 Apple、下载应用并让 Apple 为它签名，这需要联网。",
+    "install": ("Next, siboot signs in to Apple, downloads the app and has Apple sign it, which needs the internet.",
                 "sign-in, download and signing"),
-    "refresh": ("接下来，siboot V 要登录 Apple 并让 Apple 重新为应用签名，这需要联网。",
+    "refresh": ("Next, siboot signs in to Apple and has Apple sign the apps again, which needs the internet.",
                 "sign-in and signing"),
-    "apple": ("接下来，siboot V 要登录 Apple，这需要联网。", "sign-in"),
-    "download": ("接下来，siboot V 要下载应用，这需要联网。", "the download"),
-    "disk image": (None, "the disk image"),  # its sentence names the device: needs()
+    "apple": ("Next, siboot signs in to Apple, which needs the internet.", "sign-in"),
+    "download": ("Next, siboot downloads the app, which needs the internet.", "the download"),
+    "disk image": ("Next, siboot downloads the developer disk image and has Apple sign it for this iPhone, which "
+                   "needs the internet.", "the disk image"),
+    "route": ("Next, siboot asks a server on the internet for the route.", "the route"),
 }
 
+
 def needs(why):
-    """NEEDS[why], with the disk image's sentence naming this device."""
-    sentence, log_words = NEEDS[why]
-    if sentence is None:
-        sentence = ("接下来，siboot V 要下载开发者磁盘镜像并让 Apple 为%s签名，这需要联网。"
-                    % devicekind.this_spaced())
-    return sentence, log_words
+    """NEEDS[why]: the popup's sentence, and the log's words."""
+    return NEEDS[why]
 
 
 # What a popup waits for, shown under its steps.
-WAIT_AIRPLANE = "正在等待飞行模式…"
-WAIT_MOBILE = "正在等待蜂窝数据…"
+WAIT_AIRPLANE = "Waiting for Airplane Mode…"
+WAIT_MOBILE = "Waiting for mobile data…"
 
 
 def wait_vpn(via):
     """What the Airplane Mode popup waits for when the loopback stopped
     (`via`: the app it went through, session.loopback_kind)."""
     if via == session_mod.LOCALDEVVPN:
-        return "飞行模式已打开，但 LocalDevVPN 未连接。打开它并重新连接。"
-    return "飞行模式已打开，但 Loopback 未打开。重新打开它。"
+        return "Airplane Mode is on, but LocalDevVPN isn't connected. Open it and connect it again."
+    return "Airplane Mode is on, but Loopback isn't. Turn it on again."
 
 
 def keep_on(via):
-    return "保持 LocalDevVPN 已连接" if via == session_mod.LOCALDEVVPN else "保持 Loopback 开启"
+    return "LocalDevVPN connected" if via == session_mod.LOCALDEVVPN else "Loopback on"
 
 # Where a request is tried once mobile data is back: the host the sign-in
 # goes to first.
@@ -93,9 +92,10 @@ class Action:
     """One thing the user started, from its first step to its last. It asks
     at most once whether to use Mobile Data Mode."""
 
-    def __init__(self, name, quiet=False, cancelled="已取消。"):
+    def __init__(self, name, quiet=False, cancelled="Cancelled.", alone=False):
         self.name = name
         self.quiet = quiet            # a page's own load, which never asks
+        self.alone = alone            # a Shortcut's, with no one at the page to ask
         self.cancelled = cancelled    # what a Cancel ends it with
         self.started = time.monotonic()
         self.accepted = None          # the answer to the offer; None until it's been asked
@@ -126,9 +126,9 @@ class Mode:
 
     # ------------------------------------------------------------ actions
 
-    def begin(self, name, quiet=False, cancelled="已取消。"):
+    def begin(self, name, quiet=False, cancelled="Cancelled.", alone=False):
         """What the user started, on its own thread (an install or a task)."""
-        action = Action(name, quiet, cancelled)
+        action = Action(name, quiet, cancelled, alone)
         self.app.local.mobile = action
         return action
 
@@ -138,7 +138,7 @@ class Mode:
 
     def can_ask(self):
         a = self.action()
-        return a is not None and not a.quiet and not self.app.headless
+        return a is not None and not a.quiet and not a.alone and not self.app.headless
 
     def finish(self, action):
         """At the end of what `begin` started, whichever way it went."""
@@ -205,11 +205,11 @@ class Mode:
                 return True
             return wait_vpn(via)
 
-        self.app.hold(dict(stage="airplane_on", title="打开飞行模式",
-                           message="siboot V 保持的连接已关闭，需要重新建立一个。" if again else "",
-                           steps=["打开控制中心：从屏幕右上角向下滑动。",
-                                  "点按飞行模式将其打开。Wi-Fi 保持关闭，并%s。" % keep_on(via),
-                                  "回到 %s。siboot V 会自己继续。" % app_name()]),
+        self.app.hold(dict(stage="airplane_on", title="Turn on Airplane Mode",
+                           message="The connection siboot kept has closed, so it needs a new one." if again else "",
+                           steps=["Open Control Center: swipe down from the top-right corner of the screen.",
+                                  "Tap Airplane Mode to turn it on. Leave Wi-Fi off and %s." % keep_on(via),
+                                  "Come back to %s. siboot carries on by itself." % app_name()]),
                       poll, a.cancelled)
         self.dialing = not netinfo.links().wifi
         if self.dialing:
@@ -247,11 +247,11 @@ class Mode:
                 return True
             return WAIT_MOBILE
 
-        self.app.hold(dict(stage="airplane_off", title="关闭飞行模式",
-                           message="siboot V 已连接，蜂窝数据恢复后会保持连接。",
+        self.app.hold(dict(stage="airplane_off", title="Turn off Airplane Mode",
+                           message="siboot is connected, and keeps its connection once mobile data is back.",
                            notes=[sentence],
-                           steps=["再次打开控制中心。", "点按飞行模式将其关闭。",
-                                  "回到 %s。蜂窝数据恢复后，siboot V 会继续。" % app_name()]),
+                           steps=["Open Control Center again.", "Tap Airplane Mode to turn it off.",
+                                  "Come back to %s. siboot carries on once mobile data is back." % app_name()]),
                       poll, a.cancelled)
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -286,17 +286,19 @@ class Mode:
         # "ready"/"hotspot" status word, where the file opens directly.)
         hotspot = self.app.snapshot_device().get("direct") in (True, "ready", "hotspot") and not links.hotspot
         answer = self.app.ask(
-            "mobile", "试试蜂窝数据模式？",
-            devicekind.this_spaced() + "正在使用蜂窝数据而不是 Wi-Fi，此时 iOS 不接受经回环的新连接。",
-            notes=["蜂窝数据模式用飞行模式绕过这个问题：siboot V 连接时你打开飞行模式，需要联网时再关掉。"
-                   "什么时候开关，siboot V 会告诉你。"],
-            button="试试蜂窝数据模式", stage="offer",
-            tip="Wi-Fi 或个人热点更简单：打开任意一个，siboot V 就能自己连接。打开后重试。" if hotspot else
-                "Wi-Fi 是更稳定、也更安全的方式。想用它的话，打开 Wi-Fi 后重试。",
-            other="改用 Wi-Fi 或个人热点" if hotspot else "改用 Wi-Fi")
+            "mobile", "Try Mobile Data Mode?",
+            "This iPhone is on mobile data, not Wi-Fi, and iOS doesn't accept new connections through the loopback "
+            "then.",
+            notes=["Mobile Data Mode works around that with Airplane Mode: you turn it on while siboot connects, and "
+                   "off again when siboot needs the internet. siboot tells you when."],
+            button="Try Mobile Data Mode", stage="offer",
+            tip="Wi-Fi or Personal Hotspot is simpler: with either on, siboot connects by itself. Turn one on and "
+                "try again." if hotspot else
+                "Wi-Fi is the stable way, and the safer one. To use it, turn on Wi-Fi and try again.",
+            other="Use Wi-Fi or Hotspot Instead" if hotspot else "Use Wi-Fi Instead")
         a.accepted = answer is True
         if answer is not True:
-            # "改用 Wi-Fi（或个人热点）" ends it like Cancel: the offer already said how.
+            # "Use Wi-Fi (or Hotspot) Instead" ends it like Cancel: the offer already said how.
             self._log("declined for %s." % a.name if answer is False else "stopped from its popup.")
             raise self.cancelled(a.cancelled)
         self._log("accepted for %s." % a.name)

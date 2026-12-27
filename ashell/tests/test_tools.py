@@ -7,8 +7,9 @@ runs, and the page's colors.
     python3 -I tests/test_tools.py"""
 
 import base64
-import json
+import datetime
 import os
+import plistlib
 import subprocess
 import sys
 import threading
@@ -19,8 +20,10 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from helpers import identity, rmtree, scratch  # noqa: E402
-from siboot import app as app_mod, catalog, http, install, sources, state, web  # noqa: E402
+from siboot import app as app_mod, http, install, sources, state, web  # noqa: E402
 from siboot.apple import gsa, portal  # noqa: E402
+from siboot.device import jit, services  # noqa: E402
+from siboot.pairing import netinfo  # noqa: E402
 from siboot.sign import p12  # noqa: E402
 
 TEAM = portal.Team("TEAM123456", "Test", "", True)
@@ -82,7 +85,7 @@ class Apple(Case):
             certificate_with_key = lambda _, team, key: portal.Portal.certificate_with_key(_, team, key)
             revoke = lambda _, team, serial: self.revoked.append(serial)
             teams = lambda _: [TEAM]
-            app_ids = lambda _, team: [portal.AppId("A1", "com.example.app.TEAM123456", "App", {}, 0)]
+            app_ids_and_room = lambda _, team: ([portal.AppId("A1", "com.example.app.TEAM123456", "App", {}, 0)], 9)
 
         self.patch(app_mod.App, "portal", lambda a, apple: Portal())
         self.resumes = []
@@ -133,6 +136,18 @@ class QuietLoads(Apple):
         self.assertIsNone(app_mod.saved_team())
 
 
+class Messages(Apple):
+    def test_dismissing_a_tools_message_leaves_the_installs_card(self):
+        """Its × is the message's: what the install leaves to do stays."""
+        done = dict(self.siboot.i["run"], done={"title": "SideInstaller is installed", "trust": True})
+        self.siboot.i["run"] = done
+        self.act("certs")
+        self.assertEqual(self.ended()["error"], "")
+        self.assertEqual(self.act("dismiss"), {"ok": True})
+        s = self.siboot.snapshot()
+        self.assertEqual((s["task"], s["run"]["done"]), (None, done["done"]))
+
+
 class SignOut(Apple):
     def test_not_while_something_works_with_it(self):
         go = threading.Event()
@@ -171,7 +186,7 @@ class SignOut(Apple):
                                    lambda keep=None, home="": (None, gsa.Account.load(home))), \
                     mock.patch.object(app_mod.App, "portal", lambda a, apple: mock.Mock(
                         teams=lambda: [TEAM], certificate_list=lambda team: wait(self.listed),
-                        app_ids=lambda team: wait([portal.AppId("A1", "a", "A", {}, 0)]))):
+                        app_ids_and_room=lambda team: wait(([portal.AppId("A1", "a", "A", {}, 0)], None)))):
                 self.assertEqual(self.act(load), {"ok": True})
                 self.assertTrue(began.wait(5))
                 self.siboot.cancel_task()
@@ -329,7 +344,7 @@ class Sources(Case):
             listed = sources.shown(apps, ios, major)[0]
             self.assertEqual(([v["version"] for v in listed["versions"]], listed["more"]), ([offered], 3), ios)
             self.assertEqual(listed["versions"][0]["why"], "", ios)
-            rest = [v["version"] for v in sources.history(apps[0], ios, major)]
+            rest = [v["version"] for v in sources.history(apps[0], ios, major)["versions"]]
             self.assertEqual(rest, [v for v in ("3.0", "2.0", "1.5", "1.0") if v != offered])
 
     def test_none_that_runs_says_why(self):
@@ -364,7 +379,7 @@ class Sources(Case):
                                                track("stable", version("0.6.4")), track("empty")]})
         listed = sources.shown(apps, "27.3", False)[0]
         self.assertEqual([(v["channel"], v["version"]) for v in listed["versions"]], [("", "0.6.4"), ("nightly", "0.7")])
-        self.assertEqual([(v["version"], v["why"] != "") for v in sources.history(apps[0], "27.3", False)],
+        self.assertEqual([(v["version"], v["why"] != "") for v in sources.history(apps[0], "27.3", False)["versions"]],
                          [("0.6.3", False), ("0.8", True)])
         self.assertNotIn("notes", listed["versions"][0], "the page's state stays small")
 
@@ -372,12 +387,57 @@ class Sources(Case):
         entry = install.Installed(bundle_id="a.TEAM", original_id="a", name="A", ipa="", team="TEAM", cert_serial="S",
                                   version="1.0")
         app = {"name": "A", "bundleIdentifier": "a", "versions": [version("3.0", "28.0"), version("2.0"), version("1.0")]}
-        updates = lambda ios: [(u["version"], u["url"]) for u in app_mod.sources_updates(
-            sources.shown(self.parse(app), ios, False), [entry])]
+        def updates(ios):
+            listed = sources.shown(self.parse(app), ios, False)
+            return [(u["version"], u["url"]) for u in app_mod.sources_updates(
+                listed, app_mod.on_iphone(listed, [entry], None))]
         self.assertEqual(updates("27.3"), [("2.0", "https://x/2.0.ipa")])
         self.assertEqual(updates("28.1"), [("3.0", "https://x/3.0.ipa")])
         app["versions"] = [version("3.0", "28.0")]
         self.assertEqual(updates("27.3"), [])
+
+    def test_any_app_on_the_iphone_counts(self):
+        """Not only the ones siboot installed, once the iPhone's apps are read."""
+        listed = sources.shown(self.parse(
+            {"name": "A", "bundleIdentifier": "com.a", "versions": [version("2.0")]},
+            {"name": "B", "bundleIdentifier": "com.b", "versions": [version("2.0")]},
+            {"name": "C", "bundleIdentifier": "com.c", "versions": [version("2.0")]},
+            {"name": "D", "bundleIdentifier": "com.d", "versions": [version("2.0")]}), "27.3", False)
+        entry = install.Installed(bundle_id="com.b.ABCDE12345", original_id="com.b", name="B", ipa="",
+                                  team="ABCDE12345", cert_serial="S", version="1.0")
+        app = lambda bundle_id, v: {"bundle_id": bundle_id, "version": v, "own_version": v}
+        have = app_mod.on_iphone(listed, [entry], None)
+        self.assertEqual(have, {"com.b": ("com.b.ABCDE12345", "1.0")})
+        have = app_mod.on_iphone(listed, [entry], [
+            app("com.a", "1.5"),                                    # from another tool, under its own ID
+            app("com.b.ABCDE12345", "1.9"),                         # updated itself since
+            app("com.c.helper", "9"), app("com.c.abcde12345", "9")])    # other apps
+        self.assertEqual(have, {"com.a": ("com.a", "1.5"), "com.b": ("com.b.ABCDE12345", "1.9")})
+        self.assertEqual([(u["key"], u["have"], u["version"]) for u in app_mod.sources_updates(listed, have)],
+                         [("com.a", "1.5", "2.0"), ("com.b", "1.9", "2.0")])
+        self.assertEqual(app_mod.sources_updates(listed, {"com.a": ("com.a", "2.0")}), [])
+
+    def test_whats_new_comes_with_the_history(self):
+        self.siboot.i["catalog"] = self.parse({"name": "A", "bundleIdentifier": "a", "versions": [
+            version("2.0", localizedDescription=" New things. \n"), version("1.0", localizedDescription=" ")]})
+        self.on("27.3")
+        got = self.act("source_history", key="a")
+        self.assertEqual(([v["version"] for v in got["versions"]], got["notes"]),
+                         (["1.0"], {"https://x/2.0.ipa": "New things."}))
+
+    def test_an_app_for_patrons_is_left_out(self):
+        apps = self.parse({"name": "A", "bundleIdentifier": "a", "versions": [version("1.0")], "patreon": {}},
+                          {"name": "B", "bundleIdentifier": "b", "versions": [version("1.0")], "patreon": None})
+        self.assertEqual([a["name"] for a in apps], ["B"])
+
+    def test_the_links_a_source_is_added_by(self):
+        for text, link in (("https://x.y/s.json", "https://x.y/s.json"), (" http://x.y/ ", "http://x.y"),
+                           ("altstore://source?url=https://x.y/s.json", "https://x.y/s.json"),
+                           ("SideStore://source?url=https%3A%2F%2Fx.y%2Fs.json%3Fa%3D1", "https://x.y/s.json?a=1"),
+                           ("feather://source?url=https://x.y/s.json", "https://x.y/s.json"),
+                           ("altstore://source?url=file:///etc/passwd", None), ("altstore://source", None),
+                           ("x.y/s.json", None), ("https://", None), ("file:///x", None), ("http://[", None)):
+            self.assertEqual(sources.link_of(text), link, text)
 
     def test_the_page_gets_what_it_shows(self):
         """The state has what's offered; the history comes when its page asks."""
@@ -401,11 +461,12 @@ class Sources(Case):
             version("3.0", "28.0"), version("2.0", sha256="AB"), version("1.0")]})
         self.on("27.3")
         got = []
-        self.patch(app_mod.App, "_downloaded_custom", lambda a, url, sha256="": got.append((url, sha256)))
+        self.patch(app_mod.App, "_downloaded_custom",
+                   lambda a, url, sha256="", origin="custom": got.append((url, sha256, origin)))
         for v, said in (("2.0", "A 2.0 is ready to install."), ("1.0", "A 1.0 is ready to install.")):
             self.act("source_get", key="a", url="https://x/%s.ipa" % v)
             self.assertEqual(self.ended()["result"], said)
-        self.assertEqual(got, [("https://x/2.0.ipa", "AB"), ("https://x/1.0.ipa", "")])
+        self.assertEqual(got, [("https://x/2.0.ipa", "AB", "source"), ("https://x/1.0.ipa", "", "source")])
         self.act("source_get", key="a", url="https://x/3.0.ipa")
         self.assertEqual(self.ended()["error"], "A 3.0 needs iOS 28.0 or later. This iPhone runs iOS 27.3.")
         self.act("source_get", key="a", url="https://elsewhere/a.ipa")
@@ -439,6 +500,66 @@ class Sources(Case):
         self.assertEqual([v["version"] for v in fetched[0]["versions"]], ["1.9", "1.8"])
 
 
+class Profiles(Case):
+    def test_each_apps_profiles_and_the_unused_ones(self):
+        """The one an app runs on is the one that lasts longest; a wildcard's
+        apps run on it too."""
+        def made(app_id, year, uuid, **rights):
+            return b"x" + plistlib.dumps({
+                "AppIDName": uuid, "TeamName": "Ann", "TeamIdentifier": ["TEAM123456"], "UUID": uuid,
+                "CreationDate": datetime.datetime(2026, 1, 1), "ExpirationDate": datetime.datetime(year, 1, 1),
+                "Entitlements": dict({"application-identifier": app_id, "get-task-allow": True}, **rights)}) + b"y"
+
+        app = lambda bid, team="TEAM123456": {"CFBundleIdentifier": bid, "CFBundleName": bid, "ProfileValidated": True,
+                                              "Entitlements": {"application-identifier": "%s.%s" % (team, bid)}}
+        self.patch(app_mod.App, "device_for_tool", lambda a: "session")
+        self.patch(services, "installed_apps", lambda s: [app("com.a"), app("com.wild", "OTHER12345"), app("com.none")])
+        self.patch(services, "profiles", lambda s: [
+            made("TEAM123456.com.a", 2027, "old"), made("TEAM123456.com.a", 2030, "new", **{"com.apple.developer.healthkit": True}),
+            made("OTHER12345.*", 2029, "wild"), made("TEAM123456.com.gone", 2028, "gone"), b"unreadable"])
+        self.act("apps")
+        self.assertEqual(self.ended()["error"], "")
+        s = self.siboot.snapshot()
+        apps = {a["bundle_id"]: a for a in s["apps"]}
+        self.assertEqual({k: [p["uuid"] for p in a["profiles"]] for k, a in apps.items()},
+                         {"com.a": ["new", "old"], "com.wild": ["wild"], "com.none": []})
+        now = apps["com.a"]["profiles"][0]
+        self.assertEqual((now["can"], now["team"], now["team_id"], now["made"] < now["expires"], apps["com.a"]["expires"]),
+                         (["com.apple.developer.healthkit"], "Ann", "TEAM123456", True, now["expires"]))
+        self.assertEqual([p["app_id"] for p in s["unused"]], ["TEAM123456.com.gone"])
+
+
+class DeviceIp(Case):
+    def test_set_in_settings(self):
+        self.patch(netinfo, "run_ifconfig", lambda: ("en0: flags=8863<UP> mtu 1500\n\tinet 192.168.1.7 netmask "
+                                                     "0xffffff00\n", ""))
+        for typed, kept, said in (("10.8.0.1/32", "10.8.0.1", None), ("loopback", "10.8.0.1", "That isn't an IP address."),
+                                  ("192.168.1.7", "10.8.0.1", "是这台设备自己的地址"), ("10.7.0.1", "", None)):
+            got = self.act("settings", settings={"device_ip": typed})
+            self.assertEqual((got["ok"], state.settings()["device_ip"]), (said is None, kept))
+            if said:
+                self.assertIn(said, got["message"])
+
+
+class JitSession(Case):
+    def test_shown_and_quit(self):
+        quit = []
+
+        class App:
+            bundle_id, name, prepared = "a.b", "Emu", 0x4000
+
+            def quit(self):
+                quit.append(1)
+                if len(quit) > 1:
+                    raise OSError("the tunnel closed")
+
+        self.patch(jit, "sessions", lambda: [App()])
+        self.assertEqual(self.siboot.snapshot()["jit_on"], [{"bundle_id": "a.b", "name": "Emu", "prepared": 0x4000}])
+        self.assertTrue(self.act("jit_quit", bundle_id="a.b")["ok"])
+        got = self.act("jit_quit", bundle_id="a.b")
+        self.assertEqual((got["ok"], got["message"]), (False, "siboot couldn't quit Emu. Close it in the App Switcher."))
+
+
 class Colors(Case):
     def test_only_a_color_is_kept(self):
         self.assertEqual(state.settings()["main_color"], "")
@@ -452,9 +573,9 @@ class Colors(Case):
         self.assertEqual(state.settings()["secondary_color"], "118A41")
 
     def test_the_page_starts_in_them(self):
-        self.assertIn(b'<html lang="en" data-colors=",">', web.page())
+        self.assertIn(b'<html lang="en" data-theme="mist" data-colors=",">', web.page())
         self.act("settings", settings={"main_color": "DB2B33"})
-        self.assertIn(b'<html lang="en" data-colors="DB2B33,">', web.page())
+        self.assertIn(b'<html lang="en" data-theme="mist" data-colors="DB2B33,">', web.page())
 
 
 if __name__ == "__main__":

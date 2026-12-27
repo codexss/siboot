@@ -44,6 +44,7 @@ WAYS = {
                           dict(family=4, dest="subnet", broadcast=True, bound_if=True)),
     "uni6": ("unicast to en0's IPv6 link-local address", dict(family=6, dest="v6-link")),
     "uni6-global": ("unicast to each of en0's other IPv6 addresses", dict(family=6, dest="v6-global")),
+    "uni-theirs": ("unicast to another iPhone's Wi-Fi address", dict(family=4, dest="theirs")),
 }
 
 # What siboot announces through: one name, three independent paths, so
@@ -51,6 +52,19 @@ WAYS = {
 # iPhone no IPv4 address (Net.ip None), the IPv6 ones.
 DEFAULT = ("uni-wifi", "bc-subnet", "uni6")
 IPV6_ONLY = ("uni6", "uni6-global")
+# To someone else's iPhone (Side by Side): straight to its address when it's
+# known, and to the whole subnet. Its mDNSResponder takes a unicast answer
+# from its own subnet as it takes one of its own. Whether the broadcast gets
+# out of an app without the multicast entitlement isn't known: on the
+# iPhone it's sent from it arrives.
+THEIRS = ("uni-theirs", "bc-subnet", "bc-5353")
+
+
+def plain(addr):
+    """The address in a socket address; an IPv4 one as itself, where the ::
+    listener sees `::ffff:a.b.c.d`."""
+    host = str(addr[0]).split("%")[0]
+    return host[7:] if host.lower().startswith("::ffff:") and "." in host else host
 
 
 def for_log(addr):
@@ -58,9 +72,7 @@ def for_log(addr):
     users share. IPv4 (`::ffff:a.b.c.d` as the :: listener sees it) and IPv6
     link-local are local to the network, and shown; any other IPv6 address
     can be public, so only its kind is (SideInstaller's for_log)."""
-    host = str(addr[0]).split("%")[0]
-    if host.lower().startswith("::ffff:") and "." in host:
-        return host[7:]
+    host = plain(addr)
     return "an IPv6 address" if ":" in host and not host.lower().startswith("fe80") else host
 
 
@@ -74,9 +86,11 @@ class Net:
     """This device's Wi-Fi as `netinfo.discover()` found it. `ip` is None on
     one that runs IPv6 alone (`wifi6`): Settings then dials siboot at an
     address of `v6_global` (SideInstaller's PairingController listens on ::
-    for the same reason)."""
+    for the same reason). `theirs`: another iPhone's address, for
+    "uni-theirs"."""
 
-    def __init__(self, info):
+    def __init__(self, info, theirs=""):
+        self.theirs = theirs
         wifi = info.get("wifi") or info.get("wifi6") or {}
         self.ip = wifi.get("addr")
         self.broadcast = wifi.get("broadcast")
@@ -120,6 +134,8 @@ class Way:
             return [(n.ip, mdns.PORT)] if n.ip else []
         if d == "subnet":
             return [(n.broadcast, mdns.PORT)] if n.broadcast else []
+        if d == "theirs":
+            return [(n.theirs, mdns.PORT)] if n.theirs else []
         if d == "v6-link":
             return [(n.v6, mdns.PORT, 0, n.ifindex)] if n.v6 and n.ifindex else []
         return [(a, mdns.PORT, 0, 0) for a in n.v6_global]

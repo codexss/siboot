@@ -1,12 +1,14 @@
 """What this device's network looks like from inside a-Shell: its interfaces
 and addresses (from `ifconfig`, which a-Shell has, or sockets), the Wi-Fi
 address the pairing's announcement names, the loopback's tunnel (WireGuard
-or LocalDevVPN), the addresses this device reaches itself at with no VPN
-(`direct_sources_of`), and whether Wi-Fi or mobile data is on (`links`)."""
+or LocalDevVPN), the addresses this iPhone reaches itself at with no VPN
+(`direct_addresses`), and whether Wi-Fi or mobile data is on (`links`)."""
 
 import re
 import socket
 import subprocess
+
+from .. import state
 
 VPN_PEER = "10.7.0.1"
 # Which app the tunnel is, by the address it gives this device:
@@ -117,9 +119,12 @@ def route_address():
 
 def _is_vpn(iface, entry):
     """The loopback's tunnel: a utun with an 10.7.x.x address (its own, or
-    its peer's: LocalDevVPN's peer is 10.7.0.1)."""
-    return iface.startswith(("utun", "ipsec")) and (
-        entry["addr"].startswith("10.7.") or (entry["peer"] or "").startswith("10.7."))
+    its peer's: LocalDevVPN's peer is 10.7.0.1), or one next to Settings'
+    Device IP."""
+    if not iface.startswith(("utun", "ipsec")):
+        return False
+    near = {"10.7.", ".".join((state.settings()["device_ip"] or VPN_PEER).split(".")[:2]) + "."}
+    return any((a or "").startswith(tuple(near)) for a in (entry["addr"], entry["peer"]))
 
 
 def _lan(ifaces, route=None):
@@ -141,7 +146,7 @@ def _lan6(ifaces):
     """en0's IPv6 addresses the network handed out (`routable6`), for a Wi-Fi
     that gives no IPv4 one: some carriers' home internet and some offices run
     IPv6 alone (NAT64). Only en0's: iOS puts IPv6 addresses of its own on
-    other `en` interfaces."""
+    other `en` interfaces (SideInstaller's NetworkStatus.wifiIsJoined)."""
     return [a.split("%")[0] for i in ifaces if i["name"] == "en0" for a in i["inet6"] if routable6(a)]
 
 
@@ -188,6 +193,64 @@ def discover():
     return info
 
 
+def direct_of(text):
+    """The addresses this iPhone reaches its own lockdownd at with no VPN
+    (device/lockdown.py), from `ifconfig`'s output: [(interface, address)],
+    Wi-Fi's first (en0, then any other `en`), then Personal Hotspot's
+    (`bridge100`, 172.20.10.1: there as soon as it's on, with nobody joined).
+    No others: lockdownd turns down a source that isn't on a network of this
+    iPhone's own, as mobile data (`pdp_ip`), a VPN (`utun`) and link-local
+    addresses aren't (SideInstaller's DirectLockdownTransport.candidates).
+    A direct connection is sourced from `direct_sources_of`'s narrower
+    list (Ann's, proven on a device); this wider one only says whether
+    the hotspot is on (`links_of`)."""
+    found = [(i["name"], e["addr"]) for i in parse_ifconfig(text) if re.fullmatch(r"(en|bridge)\d+", i["name"])
+             for e in i["inet"] if not _link_local(e["addr"])]
+    return sorted(found, key=lambda f: 0 if f[0] == "en0" else 1 if f[0].startswith("en") else 2)
+
+
+def direct_sources_of(text, route=None):
+    """[(interface, IPv4)] a direct lockdown connection can be sourced from
+    (device/lockdown.py `direct_socket`), likeliest first: Wi-Fi (`_lan`,
+    en0 as a rule), then the Personal Hotspot bridge `bridge100`
+    (172.20.10.1), which iOS only creates once the hotspot has been woken
+    -- the "Allow Others to Join" switch being on is not enough on its own
+    (Ann's iPhone, iOS 27.0.1, 2026-12-24: no bridge100 until the switch
+    was turned off and on again). Narrower than `direct_of`: no other
+    `en`/`bridge` interfaces."""
+    ifaces = parse_ifconfig(text)
+    out = []
+    lan = _lan(ifaces, route)
+    if lan:
+        out.append((lan[0]["name"], lan[1]["addr"]))
+    for i in ifaces:
+        if i["name"] == "bridge100" and "UP" in i["flags"]:
+            out += [(i["name"], e["addr"]) for e in i["inet"] if not _link_local(e["addr"])]
+    return out
+
+
+def direct_state():
+    """(Links, direct_sources) from one `ifconfig`: what a new tunnel's
+    direct attempt (app.py `_dial_direct`) decides on."""
+    text = run_ifconfig()[0]
+    return links_of(text), direct_sources_of(text, route_address())
+
+
+def direct_addresses():
+    """`direct_sources_of` now; the address the system sends from when
+    `ifconfig` gives nothing."""
+    text = run_ifconfig()[0]
+    if text.strip():
+        return direct_sources_of(text, route_address())
+    route = route_address()
+    return [("?", route)] if route and not route.startswith("10.7.") else []
+
+
+def network_name(iface):
+    """What the user calls the network on `iface`."""
+    return "个人热点" if iface.startswith("bridge") else "Wi-Fi"
+
+
 def vpn_of(text):
     """The loopback's tunnel in `ifconfig`'s output: {iface, addr, peer, kind}
     (kind: VPN_KINDS's name, or None), or None."""
@@ -197,6 +260,11 @@ def vpn_of(text):
                 return {"iface": i["name"], "addr": e["addr"], "peer": e["peer"] or VPN_PEER,
                         "kind": VPN_KINDS.get(e["addr"])}
     return None
+
+
+def is_own(address):
+    """Whether `address` is one of this iPhone's own."""
+    return any(e["addr"] == address for i in parse_ifconfig(run_ifconfig()[0]) for e in i["inet"])
 
 
 def discover_vpn():
@@ -255,50 +323,3 @@ def links_of(text):
 
 def links():
     return links_of(run_ifconfig()[0])
-
-
-def direct_sources_of(text, route=None):
-    """[(interface, IPv4)] a direct lockdown connection can be sourced from
-    (device/lockdown.py `direct_socket`), likeliest first: Wi-Fi (`_lan`),
-    then the Personal Hotspot bridge `bridge100` (172.20.10.1), which iOS
-    only creates once the hotspot has been woken -- the "Allow Others to
-    Join" switch being on is not enough on its own (Ann's iPhone, iOS
-    27.0.1, 2026-12-24: no bridge100 until the switch was turned off and
-    on again)."""
-    ifaces = parse_ifconfig(text)
-    out = []
-    lan = _lan(ifaces, route)
-    if lan:
-        out.append((lan[0]["name"], lan[1]["addr"]))
-    for i in ifaces:
-        if i["name"] == "bridge100" and "UP" in i["flags"]:
-            out += [(i["name"], e["addr"]) for e in i["inet"] if not _link_local(e["addr"])]
-    return out
-
-
-def direct_state():
-    """(Links, direct_sources) from one `ifconfig`: what a new tunnel's
-    direct attempt (app.py `_dial_direct`) decides on."""
-    text = run_ifconfig()[0]
-    return links_of(text), direct_sources_of(text, route_address())
-
-
-def direct_of(text):
-    """Every address on a network of this device's own, from `ifconfig`'s
-    output: [(interface, address)], Wi-Fi's first (en0, then any other
-    `en`), then Personal Hotspot's (`bridge100`, 172.20.10.1: there as soon
-    as it's on, with nobody joined). No others: lockdownd turns down a
-    source that isn't on a network of this device's own, as mobile data
-    (`pdp_ip`), a VPN (`utun`) and link-local addresses aren't. A direct
-    connection is sourced from `direct_sources_of`'s narrower list (Ann's,
-    proven on a device); this wider one only says whether the hotspot is
-    on (`links_of`)."""
-    found = [(i["name"], e["addr"]) for i in parse_ifconfig(text) if re.fullmatch(r"(en|bridge)\d+", i["name"])
-             for e in i["inet"] if not _link_local(e["addr"])]
-    return sorted(found, key=lambda f: 0 if f[0] == "en0" else 1 if f[0].startswith("en") else 2)
-
-
-
-def network_name(iface):
-    """What the user calls the network on `iface`."""
-    return "个人热点" if iface.startswith("bridge") else "Wi-Fi"

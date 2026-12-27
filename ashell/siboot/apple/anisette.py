@@ -48,21 +48,23 @@ XCODE_VERSION = "14.2 (14C18)"
 # that still hands them out runs Apple's Android library.
 STOCK_CLIENTS = ("<MacBookPro13,2> <macOS;13.1;22C65>", "<MacBookPro15,1> <Mac OS X;10.15.2;19C57>")
 
-# 设置 › Anisette 服务器 › 客户端配置：siboot V 向 Apple 报的自己，手动填。
-# 字段是 SideStore 的，名字和它配置文件里一样（AnisetteConfig），两个应用
-# 互相能读；每个字段带它对应的请求头。
+
+# Settings › Anisette server › Client config: what siboot reports of itself, set
+# by hand. The fields are SideStore's, by their names in its config file
+# (AnisetteConfig), so either app reads the other's; each with its header.
 CLIENT_FIELDS = {"clientInfo": "X-Mme-Client-Info", "userAgent": "User-Agent",
                  "customDeviceID": "X-Mme-Device-Id", "customLocalUserID": "X-Apple-I-MD-LU",
                  "customSerialNumber": "X-Apple-I-SRL-NO", "customRoutingInfo": "X-Apple-I-MD-RINFO",
                  "customLocale": "X-Apple-Locale", "customTimeZone": "X-Apple-I-TimeZone",
                  "customXcodeVersion": "X-Xcode-Version"}
-# 说清是哪台设备的几个：身份和用它登录都归这几个管。
+# Those that say which device it is: an identity, and a sign-in with it, belongs
+# to them.
 DEVICE_FIELDS = ("clientInfo", "customDeviceID", "customLocalUserID", "customSerialNumber")
-# 填了才发的几个。
+# Those siboot sends only when they're set.
 EXTRA_FIELDS = ("customLocalUserID", "customSerialNumber", "customRoutingInfo", "customLocale", "customTimeZone")
-# siboot V 自己的值，哪个服务器都一样的那几个。
+# siboot's own values, where it has one for every server.
 OWN = {"clientInfo": CURRENT_MAC_CLIENT_INFO, "userAgent": CURRENT_MAC_USER_AGENT, "customXcodeVersion": XCODE_VERSION}
-# 配置文件里还可能叫的名字，照 SideStore 读的。
+# What else a config file may call them, as SideStore reads it.
 OTHER_NAMES = {"clientInfo": ("client_info",), "userAgent": ("user_agent",),
                "customDeviceID": ("custom_device_id", "deviceUniqueIdentifier"),
                "customLocalUserID": ("custom_local_user_id", "localUserID"),
@@ -104,26 +106,26 @@ def choose(url):
             pass
         return
     if not url.startswith(("https://", "http://")):
-        raise ValueError("anisette 服务器地址应以 https:// 开头")
+        raise ValueError("An anisette server's address starts with https://")
     state.write_private(state.path("anisette-choice"), url)
 
 
 def client_config():
-    """手动填的字段，按名字；{} 是 siboot V 报自己的值。"""
+    """The fields set by hand, by name; {} when siboot reports its own values."""
     saved = state.settings()["anisette_client"]
     return {k: saved[k] for k in CLIENT_FIELDS if saved.get(k)}
 
 
 def configure(fields):
-    """把 `fields` 存成客户端配置；空着或没给的回到 siboot V 自己的值。
-    返回：这样 siboot V 在 Apple 眼里是不是换了台设备。请求头装不下的
-    值报 ValueError。"""
+    """Saves `fields` as the client config; an empty or missing one is siboot's
+    own value again. Whether siboot is another device to Apple with it.
+    ValueError for what no header can hold."""
     new = {}
     for k, header in CLIENT_FIELDS.items():
         v = fields.get(k)
         v = v.strip() if isinstance(v, str) else ""
         if not (v.isascii() and v.isprintable()):
-            raise ValueError("%s 不能填这个：只能是普通字母、数字和符号，一行写完。" % header)
+            raise ValueError("%s can't be that: only plain letters, digits and signs, on one line." % header)
         if v and v != OWN.get(k):
             new[k] = v
     old = client_config()
@@ -132,7 +134,7 @@ def configure(fields):
 
 
 def read_config(data):
-    """配置文件的字段，siboot V 的或 SideStore 的。"""
+    """The fields of a config file, siboot's or SideStore's."""
     try:
         d = json.loads(data)
     except ValueError:
@@ -143,13 +145,13 @@ def read_config(data):
         if v:
             fields[k] = v
     if not fields:
-        raise ValueError("这不是 anisette 客户端配置。SideStore 和 siboot V 导出的都是 .json 文件。")
+        raise ValueError("That isn't an anisette client config. SideStore and siboot export one as a .json file.")
     return fields
 
 
 def config_file():
-    """客户端配置做成文件。SideStore 没有 client info 和 user agent 就不收，
-    没填时把 siboot V 自己的写进去。"""
+    """The client config as a file. SideStore takes none without a client info
+    and a user agent, so siboot's own are in it when none are set."""
     own = {k: OWN[k] for k in ("clientInfo", "userAgent")}
     return json.dumps(dict(own, **client_config()), indent=2).encode()
 
@@ -221,20 +223,20 @@ def advertised(client, server):
     except http.HttpError as e:
         raise AnisetteError("%s: %s" % (server, e), reached) from e
     if not isinstance(info, dict) or not isinstance(info.get("client_info"), str):
-        raise AnisetteError("%s：client_info 无效" % server)
+        raise AnisetteError("%s: bad client_info" % server)
     info = {"client_info": info["client_info"], "user_agent": str(info.get("user_agent") or "")}
     if android_adi(info) or not info["client_info"].strip():
-        raise AnisetteError("%s 运行的是 Apple 的 Android ADI 库，Apple 会拒绝（-80046）" % server)
+        raise AnisetteError("%s runs Apple's Android ADI library, which Apple refuses (-80046)" % server)
     return info
 
 
 def extra_headers(config):
-    """客户端配置给每个发往 Apple 的请求加的头。"""
+    """What the client config adds to every request to Apple."""
     return [(CLIENT_FIELDS[k], config[k]) for k in EXTRA_FIELDS if k in config]
 
 
 class Headers:
-    """`config`：做这套头时用的客户端配置。"""
+    """`config`: the client config they were made with."""
 
     def __init__(self, machine_id, otp, routing_info, device_id, config=None):
         self.machine_id, self.otp, self.device_id, self.config = machine_id, otp, device_id, config or {}
@@ -346,8 +348,8 @@ class Anisette:
             if "-45061" in message:
                 self.forget()
                 continue
-            raise AnisetteError("anisette 服务器拒绝：%s" % message)
-        raise AnisetteError("anisette 身份预配一直失败")
+            raise AnisetteError("anisette server refused: %s" % message)
+        raise AnisetteError("anisette provisioning kept failing")
 
     def _get_headers(self, client, body):
         """POST /v3/get_headers; a 5xx is asked again twice (servers have
@@ -368,7 +370,7 @@ class Anisette:
                 return reply if isinstance(reply, dict) else {}
             except http.HttpError as e:
                 raise AnisetteError("%s: %s" % (self.server, e), reached) from e
-        raise AnisetteError("%s：无响应" % self.server)
+        raise AnisetteError("%s: no answer" % self.server)
 
     def _provision(self, gs):
         start, finish = gs.url("midStartProvisioning"), gs.url("midFinishProvisioning")
@@ -377,7 +379,7 @@ class Anisette:
         try:
             ws = http.websocket(ws_url, timeout=30)
         except http.HttpError as e:
-            raise AnisetteError("anisette 预配连接：%s" % e) from e
+            raise AnisetteError("anisette provisioning socket: %s" % e) from e
         extra = {"X-Apple-I-MD-LU": self.local_user(), "X-Mme-Device-Id": self.device_id()}
         extra.update(extra_headers(self.config))
         try:
@@ -385,14 +387,14 @@ class Anisette:
                 try:
                     text = ws.next_text(30)
                 except http.HttpError as e:
-                    raise AnisetteError("anisette 预配：%s" % e) from e
+                    raise AnisetteError("anisette provisioning: %s" % e) from e
                 if text is None:
-                    raise AnisetteError("anisette 预配连接已关闭")
+                    raise AnisetteError("anisette provisioning socket closed")
                 try:
                     m = json.loads(text)
                     result = m.get("result")
                 except (ValueError, AttributeError) as e:
-                    raise AnisetteError("anisette 预配：%s 返回了无法识别的内容" % self.server) from e
+                    raise AnisetteError("anisette provisioning: %s sent something else" % self.server) from e
                 if result == "GiveIdentifier":
                     reply = {"identifier": base64.b64encode(self.keychain_id).decode()}
                 elif result == "GiveStartProvisioningData":
@@ -407,10 +409,10 @@ class Anisette:
                     log("anisette: provisioned with %s" % self.server)
                     return
                 else:
-                    raise AnisetteError("anisette 预配失败：%s %s" % (result, m.get("message") or ""))
+                    raise AnisetteError("anisette provisioning failed: %s %s" % (result, m.get("message") or ""))
                 try:
                     ws.send_text(json.dumps(reply))
                 except OSError as e:
-                    raise AnisetteError("anisette 预配：%s" % http.cause(e)) from e
+                    raise AnisetteError("anisette provisioning: %s" % http.cause(e)) from e
         finally:
             ws.close()

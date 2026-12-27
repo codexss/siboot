@@ -5,8 +5,11 @@ the developer disk image's (SideInstaller 2.7.0's fixes).
 
     python3 -I tests/test_downloads.py"""
 
+import hashlib
+import json
 import os
 import plistlib
+import re
 import socket
 import sys
 import threading
@@ -40,10 +43,14 @@ def ipa(bid="com.example.app", minimum=None):
 
 class Server:
     """A web server that says a file's size or not ("sized", "unsized"), goes
-    quiet halfway ("quiet") or hangs up there ("cut")."""
+    quiet halfway ("quiet") or hangs up there ("cut"). "ranges": it sends the
+    parts asked for, a third of the file at most each time. `redirects`:
+    {path: where to}; `tag`: the ETag; `refuse`: a path's next answers, their
+    status lines and headers."""
 
     def __init__(self):
-        self.files, self.asked = {}, []
+        self.files, self.asked, self.redirects, self.tag, self.refuse = {}, [], {}, b"", {}
+        self.ranges = []
         self.sock = socket.create_server(("127.0.0.1", 0))
         self.url = "http://127.0.0.1:%d" % self.sock.getsockname()[1]
         self.halfway, self.gone = threading.Event(), threading.Event()
@@ -67,7 +74,28 @@ class Server:
                 head += piece
             method, path = head.split(b" ", 2)[:2]
             self.asked.append((method.decode(), path.decode()))
+            if self.refuse.get(path.decode()):
+                conn.sendall(b"HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" %
+                             self.refuse[path.decode()].pop(0))
+                return
+            if path.decode() in self.redirects:
+                conn.sendall(b"HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" %
+                             self.redirects[path.decode()].encode())
+                return
             data, how = self.files.get(path.decode(), (None, ""))
+            if how == "ranges":
+                asked = re.search(rb"(?i)^range: bytes=(\d+)-", head, re.M)
+                at = int(asked[1]) if asked else 0
+                self.ranges.append(at)
+                tag = self.tag and b"ETag: %s\r\n" % self.tag
+                first = b"HTTP/1.1 206 Part\r\nContent-Range: bytes %d-%d/%d\r\n" % (at, len(data) - 1, len(data)) \
+                    if asked else b"HTTP/1.1 200 OK\r\n"
+                conn.sendall(first + tag + b"Content-Length: %d\r\nConnection: close\r\n\r\n" % (len(data) - at))
+                try:
+                    conn.sendall(data[at:at + len(data) // 3 + 1])
+                except OSError:
+                    pass        # the other end wanted another part, and hung up
+                return
             if data is None:
                 conn.sendall(b"HTTP/1.1 404 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 return
@@ -190,9 +218,86 @@ class Downloads(Local):
 
     def test_a_download_cut_short_leaves_nothing(self):
         self.server.files["/a.ipa"] = ipa(), "cut"
-        with self.assertRaises(catalog.CatalogError) as e:
+        with mock.patch.object(catalog, "PAUSES", (0, 0, 0)), self.assertRaises(catalog.CatalogError) as e:
             catalog.fetch(self.server.url + "/a.ipa", os.path.join(self.dir, "x.part"), lambda d, t: None)
         self.assertRegex(str(e.exception), r"The download stopped at \d+ of \d+ bytes")
+        self.assertEqual(self.files(), [])
+        # This server only knows how to start over, which never gets any further.
+        self.assertEqual(len(self.server.asked), 5)
+
+    def resume(self, progress=lambda d, t: None):
+        """/start through a redirect to /storage: (size, SHA-256), and the file."""
+        dest = os.path.join(self.dir, "x.part")
+        with mock.patch.object(catalog.time, "sleep", lambda s: None), mock.patch.object(catalog, "PAUSES", (0, 0, 0)), \
+                mock.patch.object(catalog, "FIRST_PAUSES", (0, 0)), mock.patch.object(catalog.time, "monotonic", self.clock):
+            got = catalog.fetch(self.server.url + "/start", dest, progress)
+        with open(dest, "rb") as f:
+            return got, f.read()
+
+    def clock(self):
+        self.now = getattr(self, "now", 0) + 10
+        return self.now
+
+    def test_a_download_goes_on_from_where_it_stopped(self):
+        data = ipa()
+        third = len(data) // 3 + 1
+        self.server.redirects["/start"] = self.server.url + "/storage"
+        self.server.files["/storage"], self.server.tag = (data, "ranges"), b'"one"'
+        seen = []
+        got, file = self.resume(lambda d, t: seen.append((d, t)))
+        self.assertEqual((got, file == data), ((len(data), hashlib.sha256(data).hexdigest()), True))
+        self.assertEqual(self.server.ranges, [0, third, 2 * third])
+        self.assertEqual([p for _, p in self.server.asked], ["/start", "/storage", "/storage", "/storage"])
+        self.assertEqual((seen, seen[-1]), (sorted(seen), (len(data), len(data))), "what's shown never goes back")
+
+    def test_an_expired_storage_link_is_asked_for_again(self):
+        data = ipa()
+        self.server.redirects["/start"] = self.server.url + "/storage"
+        self.server.files["/storage"] = data, "ranges"
+        answer, asked = self.server.answer, []
+        # Refused the second time the storage is asked.
+        self.server.answer = lambda conn: (asked.append(1), self.server.refuse.update(
+            {"/storage": [b"403 Expired"]} if len(asked) == 3 else {}), answer(conn))
+        got, file = self.resume()
+        self.assertEqual(file, data)
+        self.assertEqual([p for _, p in self.server.asked], ["/start", "/storage", "/storage", "/start", "/storage",
+                                                              "/storage"])
+
+    def test_another_file_there_since_starts_over(self):
+        old, new = ipa(), ipa()
+        self.server.redirects["/start"] = self.server.url + "/storage"
+        self.server.files["/storage"], self.server.tag = (old, "ranges"), b'"old"'
+        swapped = []
+
+        def progress(done, total):
+            if done and not swapped:
+                swapped.append(1)
+                self.server.files["/storage"], self.server.tag = (new, "ranges"), b'"new"'
+
+        got, file = self.resume(progress)
+        self.assertTrue(file == new and got[1] == hashlib.sha256(new).hexdigest())
+        self.assertEqual(self.server.ranges[2], 0)
+
+    def test_which_refusals_are_asked_again(self):
+        self.server.files["/start"] = ipa(), "sized"
+        self.server.refuse["/start"] = [b"503 Busy", b"502 Busy"]
+        self.resume()
+        self.assertEqual(len(self.server.asked), 3)
+        for refusal, times in ((b"404 No", 1), (b"503 Busy\r\nRetry-After: 60", 1), (b"500 Broken", 3)):
+            self.server.asked.clear()
+            self.server.refuse["/start"] = [refusal] * 9
+            with self.assertRaises(catalog.CatalogError) as e:
+                self.resume()
+            self.assertIn("answered HTTP " + refusal[:3].decode(), str(e.exception))
+            self.assertEqual((len(self.server.asked), self.files()), (times, []), refusal)
+
+    def test_a_cancel_between_two_tries(self):
+        self.server.files["/a.ipa"] = ipa(), "cut"
+        self.app(lambda a: a.custom_from_link(self.server.url + "/a.ipa"))
+        self.assertTrue(self.server.halfway.wait(5))
+        time.sleep(0.3)
+        self.siboot.cancel_task()
+        self.assertEqual(self.ended(2)["error"], "Cancelled.")
         self.assertEqual(self.files(), [])
 
     def test_a_file_that_is_no_app_leaves_the_last_import(self):
@@ -215,6 +320,68 @@ class Downloads(Local):
 
 IDENTITY = {"Info": {"Variant": "Research Developer Disk Image Cryptex"}, "Manifest": {
     key: {"Info": {"Path": "%d.bin" % i}} for i, key in enumerate(jit.PAYLOADS)}}
+
+
+class Beta(Local):
+    """The SideInstaller a beta of siboot installs: the one on its own site."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(catalog, "BETA", self.server.url)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def publish(self, build, data, **changed):
+        about = dict({"version": "2.7.2", "build": build, "sha256": hashlib.sha256(data).hexdigest(), "date": "2026-12-26"},
+                     **changed)
+        self.server.files["/sideinstaller.json"] = json.dumps(about).encode(), "sized"
+        self.server.files["/SideInstaller.ipa"] = data, "sized"
+
+    def get(self, build=catalog.SIDEINSTALLER):
+        siboot = app_mod.App()
+        siboot.mobile.require_internet = lambda what: None
+        return siboot.get_build(build, {"channel": catalog.STABLE, "version": None}, "27.2")
+
+    def test_the_beta_is_installed_not_the_release(self):
+        first, second = ipa(), ipa() + b"\0"
+        self.publish("20261226.3", first)
+        # What an earlier siboot left: the public release.
+        with open(os.path.join(self.dir, "SideInstaller.ipa"), "wb") as f:
+            f.write(first)
+        catalog.keep_info(f.name, {"build": catalog.SIDEINSTALLER, "channel": catalog.STABLE, "version": "2.7.1",
+                                   "key": "v2.7.1", "size": len(first), "sha256": ""})
+        path, release = self.get()
+        self.assertEqual((os.path.basename(path), release.version), ("SideInstaller-beta.ipa", "2.7.2 beta (20261226.3)"))
+        self.get()
+        self.assertEqual(self.server.asked.count(("GET", "/SideInstaller.ipa")), 1, "kept: not downloaded again")
+        self.publish("20261226.4", second)
+        path, release = self.get()
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), second, "a newer beta takes its place")
+        self.assertEqual(catalog.kept(path)["version"], "2.7.2 beta (20261226.4)")
+        # A release picked under Advanced is kept as one, and the other apps are theirs as ever.
+        self.assertEqual(os.path.basename(catalog.kept_path(catalog.SIDEINSTALLER, catalog.STABLE, "2.7.1")),
+                         "SideInstaller (2.7.1).ipa")
+        self.assertEqual(os.path.basename(catalog.kept_path(catalog.SIDESTORE, catalog.STABLE)), "SideStore.ipa")
+        with mock.patch.object(catalog, "redirect_of", lambda url: "https://github.com/x/y/releases/download/0.6.2/SideStore.ipa"):
+            self.assertEqual(catalog.latest(catalog.SIDESTORE, catalog.STABLE, "27.2").version, "0.6.2")
+
+    def test_without_the_site_no_release_is_installed_instead(self):
+        with open(os.path.join(self.dir, "SideInstaller.ipa"), "wb") as f:
+            f.write(ipa())
+        catalog.keep_info(f.name, {"build": catalog.SIDEINSTALLER, "channel": catalog.STABLE, "version": "2.7.1",
+                                   "key": "v2.7.1", "size": len(ipa()), "sha256": ""})
+        with self.assertRaises(app_mod.Failure) as e:
+            self.get()
+        self.assertEqual(str(e.exception), "Couldn't get the SideInstaller beta (HTTP 404). Try again in a few minutes.")
+        for wrong in ({"sha256": "no"}, {"sha256": None}):
+            self.publish("1", ipa(), **wrong)
+            self.assertRaises(catalog.CatalogError, catalog.latest, catalog.SIDEINSTALLER, catalog.STABLE, "27.2")
+        self.publish("1", ipa(), sha256="0" * 64)
+        with self.assertRaises(catalog.CatalogError) as e:
+            self.get()
+        self.assertIn("isn't the file expected", str(e.exception))
+        self.assertEqual(self.files(), ["SideInstaller.ipa", "SideInstaller.json"])
 
 
 class DiskImage(Local):

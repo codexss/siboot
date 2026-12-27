@@ -1,5 +1,6 @@
-"""多个 Apple ID（SideInstaller 的「设置 › 账号」）：每个的登录状态、团队、
-密钥和 anisette 身份分开存，一个是当前账号，续签用签了那个应用的那个。
+"""Several Apple IDs (SideInstaller's Settings › Account): each one's sign-in,
+team, key and anisette identity kept apart, one in use, and a refresh that
+signs in with the one whose team signed the app.
 
     python3 -I tests/test_accounts.py"""
 
@@ -24,22 +25,22 @@ ANN, BOB = portal.Team("TEAMANN111", "Ann", "", True), portal.Team("TEAMBOB222",
 
 class Store(Case):
     def test_the_first_ones_files_stay_where_they_were(self):
-        """2.5.0 留下的就是第一个 Apple ID，原样不动。"""
-        gsa.Account("ann@example.com", xcode_token="t", xcode_expiry_ms=FRESH).save()
+        """What siboot 2.5.0 left is the first Apple ID, as it is."""
+        gsa.Account("ann@example.com", xcode_token="a").save()
         portal.load_or_create_key()
         state.write_private(state.path("anisette-server"), "https://one.example\nadvertised")
         state.write_private(state.path("anisette-one.example-12345678.plist"), b"identity")
         state.write_private(state.path("anisette-choice"), "https://one.example")
         self.assertEqual([(a.email, a.home) for a in accounts.saved()], [("ann@example.com", "")])
         self.assertEqual(accounts.home_for("Ann@example.com"), "")
-        # 另一个从现有的密钥和身份起步。
+        # Another starts from the key and identities siboot has.
         home = accounts.home_for("bob@example.com")
         self.assertTrue(home.startswith("accounts" + os.sep))
         self.assertNotIn("bob", home)
         self.assertEqual(sorted(os.listdir(state.path(home))),
                          ["anisette-one.example-12345678.plist", "anisette-server", "signing-key.der"])
         self.assertEqual(gsa.saved_route(home), ("https://one.example", "advertised"))
-        gsa.Account("bob@example.com", xcode_token="t", xcode_expiry_ms=FRESH, home=home).save()
+        gsa.Account("bob@example.com", xcode_token="b", home=home).save()
         self.assertEqual([a.email for a in accounts.saved()], ["ann@example.com", "bob@example.com"])
         self.assertEqual(accounts.in_use().email, "ann@example.com")
         accounts.use("bob@example.com")
@@ -67,25 +68,25 @@ class Store(Case):
         self.assertEqual([a.email for a in accounts.saved()], ["ann@example.com"])
         self.assertEqual((accounts.in_use().email, state.settings()["apple_id"]), ("ann@example.com", ""))
         self.assertEqual(accounts.home_for("bob@example.com"), home)
-        self.assertIsNotNone(portal.load_key(home), "它已有的证书是用这把密钥做的")
-        # 没人登录时，siboot V 自己的文件夹又空出来了。
+        self.assertIsNotNone(portal.load_key(home), "the certificate it has is made from this key")
+        # With nobody signed in, siboot's own folder is free again.
         accounts.forget("")
         self.assertEqual(accounts.home_for("cay@example.com"), "")
 
 
 class SignedIn(Case):
-    """Ann 在她的免费团队上，Apple 用替身。"""
+    """Ann, on her free team, and Apple stood in for."""
 
     def setUp(self):
         super().setUp()
-        gsa.Account("ann@example.com", xcode_token="t", xcode_expiry_ms=FRESH).save()
+        gsa.Account("ann@example.com", xcode_token="a", xcode_expiry_ms=FRESH).save()
         state.write_private(state.path("team"), "%s\nAnn\nfree" % ANN.id)
         self.siboot = app_mod.App()
         self.logins = []
 
         def login(email, password, ask, status, client, home):
             if password != "right":
-                raise gsa.WrongPassword("Apple 拒绝了邮箱或密码")
+                raise gsa.WrongPassword("Apple rejected the email or password")
             self.logins.append((email, home))
             return None, gsa.Account(email, xcode_token="t", xcode_expiry_ms=FRESH, home=home)
 
@@ -111,22 +112,22 @@ class SignedIn(Case):
 
 
 class Page(SignedIn):
-    """在设置里添加、切换、退出。"""
+    """Added, switched and signed out from Settings."""
 
     def test_add_switch_and_sign_out(self):
         self.assertEqual(self.shown(), ("ann@example.com", [("ann@example.com", ANN.id)]))
-        self.assertEqual(self.add()["result"], "已登录 bob@example.com。")
+        self.assertEqual(self.add()["result"], "Signed in as bob@example.com.")
         both = [("ann@example.com", ANN.id), ("bob@example.com", BOB.id)]
         self.assertEqual(self.shown(), ("bob@example.com", both))
         self.assertEqual(self.siboot.snapshot()["account"]["free"], False)
-        self.siboot.i["certs"] = ["Bob 的"]
+        self.siboot.i["certs"] = ["Bob's"]
         self.assertEqual(self.act("account_use", email="ann@example.com"), {"ok": True})
         self.assertEqual(self.shown(), ("ann@example.com", both))
-        self.assertIsNone(self.siboot.snapshot()["certs"], "那是另一个账号的列表")
+        self.assertIsNone(self.siboot.snapshot()["certs"], "that was the other one's list")
         self.assertEqual(self.siboot.apple()[1].email, "ann@example.com")
         self.act("account_use", email="bob@example.com")
         self.assertEqual(self.siboot.apple()[1].email, "bob@example.com")
-        # 页面重新打开还是这样。
+        # A page opened again shows the same.
         self.siboot = app_mod.App()
         self.assertEqual(self.shown(), ("bob@example.com", both))
         self.act("sign_out", email="bob@example.com")
@@ -136,29 +137,29 @@ class Page(SignedIn):
         self.assertEqual(self.shown(), ("", []))
 
     def test_a_wrong_password_changes_nothing(self):
-        self.assertIn("拒绝", self.add(password="wrong")["error"])
+        self.assertIn("rejected", self.add(password="wrong")["error"])
         self.assertEqual(self.shown(), ("ann@example.com", [("ann@example.com", ANN.id)]))
 
     def test_another_one_typed_at_a_sign_in_is_added(self):
-        """以前它会接管第一个账号的文件和团队。"""
+        """Before, it took over the first one's files, and its team."""
         def expired(keep=None, home=""):
-            raise RuntimeError("登录状态已过期")
+            raise RuntimeError("the sign-in expired")
 
         self.patch(gsa, "resume", expired)
-        self.siboot.spawn_task("certs", "正在读取", lambda a: a.apple()[1].email)
+        self.siboot.spawn_task("certs", "Loading", lambda a: a.apple()[1].email)
         self.assertEqual(self.answer({"email": "bob@example.com", "password": "right"})["email"], "ann@example.com")
         self.assertEqual(self.ended()["result"], "bob@example.com")
         self.assertEqual(self.shown(), ("bob@example.com", [("ann@example.com", ANN.id), ("bob@example.com", "")]))
-        # 续签要签了应用的那个账号，不管输入什么。
-        self.siboot.spawn_task("certs", "正在读取", lambda a: a.apple(accounts.find("ann@example.com"))[1].email)
+        # A refresh asks for the one that signed the app, whatever is typed.
+        self.siboot.spawn_task("certs", "Loading", lambda a: a.apple(accounts.find("ann@example.com"))[1].email)
         self.assertTrue(self.answer({"email": "x@example.com", "password": "right"})["only"])
         self.assertEqual(self.ended()["result"], "ann@example.com")
         self.assertEqual(self.logins[-1], ("ann@example.com", ""))
-        self.assertEqual(self.shown()[0], "bob@example.com", "当前账号不变")
+        self.assertEqual(self.shown()[0], "bob@example.com", "still the one in use")
 
 
 class Refresh(SignedIn):
-    """每个应用用签了它的 Apple ID 续签。"""
+    """Each app with the Apple ID whose team signed it."""
 
     def setUp(self):
         super().setUp()
@@ -176,47 +177,41 @@ class Refresh(SignedIn):
         install.save(self.entries)
 
     def refresh(self):
-        self.siboot.spawn_task("apps", "正在续签", lambda a: a.refresh())
+        self.siboot.spawn_task("apps", "Refreshing", lambda a: a.refresh())
         return self.ended()
 
     def test_each_with_its_own(self):
         self.assertEqual(self.refresh()["error"], "")
         self.assertEqual(sorted(self.done), [("Old", ANN.id), ("One", ANN.id), ("Three", ANN.id), ("Two", BOB.id)])
-        self.assertEqual(sorted(self.shared), [ANN.id, BOB.id], "每个账号登录一次")
+        self.assertEqual(sorted(self.shared), [ANN.id, BOB.id], "one sign-in for each")
         self.assertEqual(self.shown()[0], "ann@example.com")
 
     def test_one_that_cant_sign_in_doesnt_stop_the_others(self):
         def resume(keep=None, home=""):
             if home:
-                raise gsa.Unreachable("没有回应")
+                raise gsa.Unreachable("no answer")
             return None, gsa.Account.load(home)
 
         self.siboot.apple_pair = None
         self.patch(gsa, "resume", resume)
         error = self.refresh()["error"]
-        self.assertTrue(error.startswith("已续签 3 / 4。Two："), error)
+        self.assertTrue(error.startswith("Refreshed 3 of 4. Two: "), error)
         self.assertEqual({n for n, _ in self.done}, {"One", "Three", "Old"})
 
     def test_a_team_nobody_here_signs_for(self):
-        """用别的账号签会变成另一个应用，还占一个 App ID。"""
+        """Signed all the same, it'd be another app and take an App ID."""
         self.act("sign_out", email="bob@example.com")
-        self.patch(install, "sign", lambda *a, **kw: self.fail("为别的团队签名了"))
+        self.patch(install, "sign", lambda *a, **kw: self.fail("signed for another team"))
         error = self.refresh()["error"]
-        self.assertIn("已续签 3 / 4。Two：它是用团队 %s 签名的。在「设置」里添加那个团队的 Apple ID" % BOB.id, error)
+        self.assertIn("Refreshed 3 of 4. Two: it's signed for team %s. Add that team's Apple ID" % BOB.id, error)
 
 
-class Identities(unittest.TestCase):
-    """对着 Apple 和 anisette 服务器的替身（借 test_signin 的替身工具，
-    不继承它那批单账号测试）。"""
-
-    patch = signin.SignIn.patch
-    serve = signin.SignIn.serve
-    login = signin.SignIn.login
-    identities = signin.SignIn.identities
+class Identities(signin.Case):
+    """Over the stand-in for Apple's and the anisette servers."""
 
     def setUp(self):
+        super().setUp()
         rmtree(state.path("accounts"))
-        signin.SignIn.setUp(self)
 
     def test_one_refused_for_an_apple_id_stays_the_others(self):
         apple = signin.GrandSlam()
@@ -224,7 +219,7 @@ class Identities(unittest.TestCase):
         _, ann = self.login()
         ann.save()
         before = self.identities()
-        apple.refuse = lambda n: n == 1             # 它的令牌还能用，登录不行
+        apple.refuse = lambda n: n == 1             # a token from it still works, a sign-in doesn't
         home = accounts.home_for("bob@example.com")
         gs, bob = gsa.login("bob@example.com", "right", lambda p: None, self.statuses.append, signin.Store(), home)
         bob.save()

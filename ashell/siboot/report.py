@@ -1,73 +1,119 @@
-"""设置 › 日志 › 报告问题，照 SideInstaller 的：用户写了什么、siboot V
-现在什么状态（版本、iOS、型号、怎么连的、停在哪一步）、脱敏后的日志。
-存成文件放「文件」里，也能打开一个填好的 GitHub 报告。
+"""Settings › Report a problem, SideInstaller's (ProblemReport.swift): what
+the user wrote, where siboot stands (versions, iOS, model, how it connects,
+the step that failed), the log and the crash logs picked. It's saved as a
+file in the Files app, and opens as a GitHub issue that's filled in.
 
-GitHub 链接带不了文件，链接还有长度上限：没登录的浏览器会被送去登录页，
-整个链接都在里面，约 6.6 KB 起就失败。日志太长装不下时复制一份，
-让用户粘在链接填好的内容下面。"""
+GitHub takes no file through a link, and its links have a limit: a browser
+that isn't signed in is sent on to the sign-in page with the whole link in
+it, which fails from about 6.6 KB. A log too long for that is copied, for the
+user to paste below what the link fills in."""
 
 import datetime
 import os
 import platform
 import re
+import time
 import urllib.parse
 
 from . import REPOSITORY, VERSION, ashell, catalog, owncert, state
 from .apple import anisette
+from .log import recent
 from .pairing import netinfo
-from .redact import redact
+from .redact import mask_apple_id, redact
 
-LONGEST_LINK = 6000             # 登录页拿到的长度
-# GitHub 上限 65,536 字；剩下的留给用户自己加。
+LONGEST_LINK = 6000             # as the sign-in page gets it
+# GitHub stops at 65,536 characters; the rest is left for what the user adds.
 LONGEST_BODY = 62000
-KEPT = 5                        # 保存的报告文件数
-LOG_LINES = 400                 # 和页面日志一样，只带最后这些行
+KEPT = 5                        # saved report files
 
 
 def details(app):
-    """[(是什么, 现在怎样)]，中文，给报告用。不带 Apple ID、设备名、UDID。"""
+    """[(what, how it is)], in English, for the issue."""
     with app.lock:
         d, run, choice = dict(app.i["device"]), dict(app.i["run"]), app.i["choice"]
         mobile, account = app.i["mobile"]["on"], dict(app.i["account"])
     failed = next((s["title"] for s in run["steps"] if s["state"] == "failed"), "") if run["error"] else ""
     build = run["build"] or (choice or {}).get("build") or catalog.SIDEINSTALLER
     links, server = netinfo.links(), anisette.chosen()
-    on = lambda v: "开" if v else "关"
-    reach = {"ready": "免回环直连可用", "hotspot": "免回环，需开启热点", "none": "走回环"}
+    on = lambda v: "on" if v else "off"
+    reach = {"direct": "with no VPN", "backup": "through the backup connection" if d.get("direct") else "through Loopback",
+             "network": "no Wi-Fi or hotspot", "loopback": "Loopback is off", "failed": "couldn't connect"}
     try:
         model = os.uname().machine
     except (OSError, AttributeError):
         model = ""
     return [(k, v) for k, v in (
-        ("siboot V", VERSION),
-        ("运行环境", "%s，Python %s" % (ashell.app_name(), platform.python_version())),
-        ("iOS", d.get("ios") or ashell.ios_text() or "未知"),
-        ("设备", model or d.get("model") or "未知"),
-        ("应用", "导入的 IPA" if build == catalog.CUSTOM else catalog.NAMES.get(build, build)),
-        ("停在", failed),
-        ("连接", reach.get(app._direct_status(), "未检查")),
-        ("回环", "未检查" if d.get("vpn") is None else on(d["vpn"]) + ("，" + d["via"] if d.get("via") else "")),
-        ("Wi-Fi", on(links.wifi) if links.known else "未知"),
-        ("蜂窝数据", on(links.mobile) if links.known else "未知"),
-        ("蜂窝数据模式", on(mobile)),
-        ("配对文件", "没有" if not d.get("paired") else "导入的" if d.get("imported") else "本机配对的"),
-        ("开发者模式", "未知" if d.get("devmode") is None else on(d["devmode"])),
-        ("Apple ID", "免费" if account["free"] else "付费" if account["free"] is False else
-         "已登录" if account["email"] else "还没登录"),
-        ("签名方式", "导入的证书" if owncert.chosen() else "Apple ID"),
-        # 自定义服务器可能是用户自己的，只说自定义不写地址。
-        ("Anisette", "自动" if not server else urllib.parse.urlsplit(server).hostname
-         if server in anisette.SERVERS else "自定义服务器"),
-        ("客户端配置", "自定义" if anisette.client_config() else "默认")) if v]
+        ("siboot", VERSION),
+        ("Runs in", "%s, Python %s" % (ashell.app_name(), platform.python_version())),
+        ("iOS", d.get("ios") or ashell.ios_text() or "unknown"),
+        ("Device", model or d.get("model") or "unknown"),
+        ("App", "imported IPA" if build == catalog.CUSTOM else catalog.NAMES.get(build, build)),
+        ("Stopped at", failed),
+        ("Connection", reach.get(d.get("reach"), "not checked")),
+        ("Loopback", "not checked" if d.get("vpn") is None else on(d["vpn"]) + (", " + d["via"] if d.get("via") else "")),
+        ("Wi-Fi", on(links.wifi) if links.known else "unknown"),
+        ("Mobile data", on(links.mobile) if links.known else "unknown"),
+        ("Mobile Data Mode", on(mobile)),
+        ("Device IP", state.settings()["device_ip"] or netinfo.VPN_PEER),
+        ("Pairing file", "none" if not d.get("paired") else "imported" if d.get("imported") else "made on this iPhone"),
+        ("Developer Mode", "unknown" if d.get("devmode") is None else on(d["devmode"])),
+        ("Signs with", "an imported certificate" if owncert.chosen() else "a free Apple ID" if account["free"] else
+         "a paid Apple ID" if account["free"] is False else "no Apple ID yet"),
+        # A custom server can be someone's own.
+        ("Anisette", "Auto" if not server else urllib.parse.urlsplit(server).hostname
+         if server in anisette.SERVERS else "custom server")) if v]
 
 
-def _log_lines():
-    """日志最后 LOG_LINES 行，逐行脱敏（旧日志行写入时还没脱敏）。"""
-    return [redact(line) for line in state.read_text("siboot.log").splitlines()[-LOG_LINES:]]
+# --- crash logs -------------------------------------------------------------------
 
+# The processes whose reports are read, and the app each belongs to: LiveProcess is LiveContainer's multitasking
+# extension, MadeiraJITHelper Madeira's JIT extension. a-Shell's are siboot's own.
+PROCESSES = {"SideInstaller": "SideInstaller", "SideStore": "SideStore", "LiveContainer": "LiveContainer",
+             "LiveProcess": "LiveContainer", "Madeira": "Madeira", "MadeiraJITHelper": "Madeira", "AltStore": "AltStore"}
+DAYS, PER_APP = 30, 3
+
+
+def _parse(name):
+    """`SideStore-2026-10-17-101010.ips`: (its app, when), or None."""
+    m = re.match(r"(.+)-(\d{4}-\d{2}-\d{2}-\d{6})\.ips", name)
+    app = m and ("a-Shell" if m[1].lower().startswith("a-shell") else PROCESSES.get(m[1]))
+    if not app:
+        return None
+    try:
+        return app, time.mktime(time.strptime(m[2], "%Y-%m-%d-%H%M%S"))
+    except ValueError:
+        return None
+
+
+def pick(paths, now=None):
+    """The paths of each app's newest reports, from what the crash folders
+    list."""
+    since, found, seen = (now or time.time()) - DAYS * 86400, {}, set()
+    for path in paths:
+        name = path.rsplit("/", 1)[-1]
+        parsed = _parse(name)
+        if parsed and parsed[1] >= since and name not in seen:
+            seen.add(name)
+            found.setdefault(parsed[0], []).append((parsed[1], path))
+    newest = sorted((c for reports in found.values() for c in sorted(reports, reverse=True)[:PER_APP]), reverse=True)
+    return [path for _, path in newest]
+
+
+def crash(path, data):
+    """A crash report as it's kept: without the device's stable keys and any
+    address, still the JSON it was (it symbolicates)."""
+    name = path.rsplit("/", 1)[-1]
+    app, at = _parse(name)
+    text = re.sub(r'"(crashReporterKey|deviceIdentifierForVendor)"\s*:\s*"[^"]*"', r'"\1":"‹redacted›"',
+                  data.decode("utf-8", "replace"))
+    text = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", lambda m: mask_apple_id(m[0]), text)
+    return {"name": name, "app": app, "date": int(at), "text": text}
+
+
+# --- the report -------------------------------------------------------------------
 
 def _length(text):
-    """GitHub 怎么数：浏览器把换行发成两个字。"""
+    """As GitHub counts it: a browser sends a line break as two."""
     return len(text) + text.count("\n")
 
 
@@ -88,14 +134,15 @@ def _folded(summary, content):
 
 
 class Report:
-    def __init__(self, app, description=""):
+    def __init__(self, app, description="", crashes=()):
         with app.lock:
             run, task = app.i["run"], app.i["task"] or {}
             self.error = redact(run["error"] or task.get("error") or "")
         self.details = details(app)
-        self.stopped_at = dict(self.details).get("停在", "")
-        self.lines = _log_lines()
+        self.stopped_at = dict(self.details).get("Stopped at", "")
+        self.lines = recent()
         self.written = redact(description.strip())
+        self.crashes = list(crashes)
         self.created = datetime.datetime.now()
 
     @property
@@ -103,38 +150,42 @@ class Report:
         return "siboot-report-%s.txt" % self.created.strftime("%Y-%m-%d-%H%M%S")
 
     def text(self):
-        """全部内容，保存的文件就是这样。"""
-        out = "siboot V 问题报告\n生成时间 %s\n\n## 发生了什么\n\n%s\n\n## 详情\n\n" % (
+        """All of it, as the saved file has it."""
+        out = "siboot problem report\nCreated %s\n\n## What happened\n\n%s\n\n## Details\n\n" % (
             self.created.isoformat(timespec="seconds"), self.written)
-        out += "".join("%s：%s\n" % d for d in self.details)
+        out += "".join("%s: %s\n" % d for d in self.details)
         if self.error:
-            out += "报错：%s\n" % self.error
-        out += "\n## 日志（%d 行，已脱敏）\n\n%s\n" % (len(self.lines), "\n".join(self.lines))
+            out += "Error: %s\n" % self.error
+        out += "\n## Log (%d lines, redacted)\n\n%s\n" % (len(self.lines), "\n".join(self.lines))
+        for c in self.crashes:
+            out += "\n## %s crash log from this iPhone: %s\n\n%s\n" % (c["app"], c["name"], c["text"])
         return out
 
     def save(self):
-        """文件放「文件」里，只留最新几个：返回「文件」里显示的位置。"""
+        """The file in the Files app, the newest few kept: where Files shows
+        it."""
         folder = os.path.join(state.exports(), "Reports")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, self.file_name), "w", encoding="utf-8") as f:
             f.write(self.text())
         for old in sorted((n for n in os.listdir(folder) if n.startswith("siboot-report-")), reverse=True)[KEPT:]:
             os.remove(os.path.join(folder, old))
-        return "我的 iPhone › %s › siboot › Reports" % ashell.app_name()
+        return "On My iPhone › %s › siboot › Reports" % ashell.app_name()
 
-    # GitHub 报告。先缩日志尾巴，再缩描述、报错和标题：中文在登录链接里
-    # 一个字约占 15 个位置，几样都可能要缩。复制的那份带全被缩掉的。
+    # The issue. The log's end shortens first, then the description, the error and the title: Chinese text takes about
+    # 15 characters of the sign-in link each, so all of them may have to go. The paste has whole whatever was cut.
 
     def issue(self):
-        """(链接, 要粘进去的内容或 None)。"""
-        link = self._link(self._title(), self._body(self.written, None))
-        if _signed_in_length(link) <= LONGEST_LINK:
-            return link, None
+        """(its link, what's to be pasted into it or None)."""
+        if not self.crashes:
+            link = self._link(self._title(), self._body(self.written, None))
+            if _signed_in_length(link) <= LONGEST_LINK:
+                return link, None
         tail, kept, error, title = min(15, len(self.lines)), len(self.written), None, 80
         while True:
             cut = kept < len(self.written)
-            shown = self.written if not cut else self.written[:kept] + " …（全文粘在下面）" if kept else \
-                "（太长装不进链接：粘在下面。）"
+            shown = self.written if not cut else self.written[:kept] + " … (all of it is pasted below)" if kept else \
+                "(Too long for the link: it's pasted below.)"
             body = self._body(shown, tail, error)
             link = self._link(self._title(title), body)
             if _signed_in_length(link) <= LONGEST_LINK or title <= 30:
@@ -155,38 +206,43 @@ class Report:
             {"title": title, "body": body, "labels": "bug"}, quote_via=urllib.parse.quote, safe=""))
 
     def _title(self, limit=80):
-        """写的第一行，前面带停在哪一步。粘进来的日志行当标题没用：
-        那时用报错的第一句。"""
+        """The first line written, after the step the install stopped at. A
+        pasted log line says nothing as a title: the error's first sentence
+        does then."""
         first = (self.written.splitlines() or [""])[0]
         if self.error and re.match(r"\s*\d{1,2}:\d{2}:\d{2}\.\d{3}", first):
-            first = re.split(r"(?<=[。！？])|(?<=[.!?])\s|\n", self.error)[0].rstrip(".。")
+            first = re.split(r"(?<=[.!?])\s|\n", self.error)[0].rstrip(".")
         first = first if len(first) <= limit else first[:limit - 1] + "…"
-        return "停在「%s」：%s" % (self.stopped_at, first) if self.stopped_at else first
+        return "Stopped at “%s”: %s" % (self.stopped_at, first) if self.stopped_at else first
 
     def _body(self, written, tail, error=None):
-        """`tail`：带日志最后几行，整份日志另外粘；None 是全带、不用粘。"""
-        out = "### 发生了什么\n\n%s\n\n### 详情\n\n" % written
-        out += "".join("- **%s：** %s\n" % d for d in self.details)
+        """`tail`: how many of the log's last lines, the whole log being
+        pasted; None for all of it, with nothing to paste."""
+        out = "### What happened\n\n%s\n\n### Details\n\n" % written
+        out += "".join("- **%s:** %s\n" % d for d in self.details)
         if self.error:
             said = self.error.replace("\n", " ")
-            out += "- **报错：** %s\n" % ("（太长装不进链接：粘在下面）" if error == 0 else
+            out += "- **Error:** %s\n" % ("(too long for the link: it's pasted below)" if error == 0 else
                                           said if error is None else _capped(said, error))
-        out += "\n### 日志\n\n"
+        out += "\n### Log\n\n"
         if tail is None:
-            return out + _folded("%d 行，已脱敏" % len(self.lines), _fenced("\n".join(self.lines)))
+            return out + _folded("%d lines, redacted" % len(self.lines), _fenced("\n".join(self.lines)))
         if tail:
-            out += _folded("最后 %d 行，共 %d 行" % (tail, len(self.lines)),
+            out += _folded("Last %d of %d lines" % (tail, len(self.lines)),
                            _fenced("\n".join(_capped(line, 300) for line in self.lines[-tail:]))) + "\n"
-        return out + ("报告文件 `%s` 里有全部内容：「文件」› 我的 iPhone › %s › siboot › Reports。\n\n"
-                      "📋 **siboot V 已复制完整日志（%d 行）。粘在这行下面：**\n\n"
-                      % (self.file_name, ashell.app_name(), len(self.lines)))
+        n = len(self.crashes)
+        copied = "the full log (%d lines)%s" % (len(self.lines), " and %d crash log%s" % (n, "" if n == 1 else "s") if n else "")
+        return out + ("The report file, `%s`, has all of it too: Files › On My iPhone › %s › siboot › Reports.\n\n"
+                      "📋 **siboot copied %s. Paste below this line:**\n\n" % (self.file_name, ashell.app_name(), copied))
 
     def _paste(self, written, error, room):
-        """粘在正文下面的，至多 `room` 长：被链接缩掉的报错和描述
-        （描述占三分之一，万一它就是日志本身）、日志（装不下带最新的）。"""
-        parts = ["### 报错全文\n\n%s\n" % _capped(self.error, 4000)] if error else []
+        """What goes below the body, `room` long at most: the error and the
+        description the link had to cut (a third of the room, if it's the
+        log again), the log (its newest lines when all of them won't fit) and
+        each crash log there's still room for."""
+        parts = ["### Error, in full\n\n%s\n" % _capped(self.error, 4000)] if error else []
         if written:
-            parts.append("### 发生了什么全文\n\n%s\n" % _capped(self.written, room // 3))
+            parts.append("### What happened, in full\n\n%s\n" % _capped(self.written, room // 3))
         left = room - 300 - sum(map(_length, parts))
         kept, size = [], 0
         for line in reversed(self.lines):
@@ -194,16 +250,29 @@ class Report:
                 break
             kept.insert(0, line)
             size += _length(line) + 2
-        log = "### 完整日志\n\n"
+        log = "### Full log\n\n"
         if len(kept) < len(self.lines):
-            log += "前面 %d 行因长度略去；报告文件里有。\n\n" % (len(self.lines) - len(kept))
-        log += _folded("%d 行，已脱敏" % len(kept), _fenced("\n".join(kept)))
+            log += "The first %d lines are left out for length; the report file has them.\n\n" % (len(self.lines) - len(kept))
+        log += _folded("%d lines, redacted" % len(kept), _fenced("\n".join(kept)))
+        left -= _length(log)
         parts.append(log)
+        out = []
+        for c in self.crashes:
+            title = "%s crash (%s)" % (c["app"], time.strftime("%Y-%m-%d %H:%M", time.localtime(c["date"])))
+            part = "### %s\n\n%s" % (title, _folded(c["name"], _fenced(c["text"])))
+            if _length(part) <= left:
+                parts.append(part)
+                left -= _length(part)
+            else:
+                out.append(title)
+        if out:
+            parts.append("Left out for length, in the report file: %s.\n" % ", ".join(out))
         return "\n".join(parts)
 
 
 def _signed_in_length(link):
-    """GitHub 登录页链接有多长：路径和查询串转义进 `return_to`，
-    这几个字符每个多占两个位置。"""
+    """How long the link of GitHub's sign-in page is for `link`: its path and
+    query escaped into `return_to`, which lengthens each of these by two."""
     rest = link[len("https://github.com"):]
     return 60 + len(rest) + 2 * sum(map(rest.count, "%&=/?"))
+

@@ -53,18 +53,18 @@ class WrongPassword(LoginError):
 
     def __str__(self):
         if self.args[0].startswith("-20970"):
-            return ("Apple 在核对密码之前就拒绝了登录（%s）。请检查邮箱地址有没有打错。"
-                    "如果没错，换密码或多试几次都没用：请检查 siboot V 有没有更新"
+            return ("Apple turned the sign-in down before checking your password (%s). Check the email address for a "
+                    "typo. If it's right, a new password or more attempts won't help: check for a siboot update"
                     % self.args[0])
-        return ("Apple 拒绝了该邮箱或密码（%s）。如果邮箱和密码无误，可能是 Apple 正在限制登录："
-                "请稍后再试" % self.args[0])
+        return ("Apple rejected the email or password (%s). If they are right, Apple may be limiting sign-ins: "
+                "wait a while" % self.args[0])
 
 
 class IdentityRefused(LoginError):
     """Apple refused this anisette identity (-80045/-80046/-23782/-22410)."""
 
     def __str__(self):
-        return "Apple 拒绝了此次登录的身份标识（%s）" % self.args[0]
+        return "Apple refused the sign-in identity (%s)" % self.args[0]
 
 
 class Mismatch(IdentityRefused):
@@ -74,25 +74,26 @@ class Mismatch(IdentityRefused):
     `login_through`). What's left after several."""
 
     def __str__(self):
-        return ("Apple 在核对密码之前就拒绝了登录（错误 -29004，“possible environment mismatch”）。"
-                "这与你的 Apple ID 或密码无关：Apple 没有接受 anisette 服务器发送的设备信息。"
-                "请稍后再试、在「设置 › Anisette 服务器」里换一个服务器，或检查 siboot V 有没有更新。")
+        return ("Apple refused the sign-in before checking your password (error -29004, “possible environment "
+                "mismatch”). It isn't about your Apple ID or your password: Apple didn't accept the device details "
+                "the anisette server sent. Try again later, pick another server in Settings › Anisette server, or "
+                "check for a siboot update.")
 
 
 class ServiceRefused(LoginError):
     """Apple's front end answered HTTP 503: it refuses the client claimed."""
 
     def __str__(self):
-        return ("Apple 登录服务器拒绝了 siboot V 能冒充的全部客户端（%s）。请稍后再试，或"
-                "更新 siboot V" % self.args[0])
+        return ("Apple's sign-in server refused every client siboot can claim to be (%s). Try again later or "
+                "update siboot" % self.args[0])
 
 
 class NoCode(LoginError):
     """Apple asked for a code and could not send one: another client may get one."""
 
     def __str__(self):
-        return ("Apple 无法发送验证码（%s）。请在 account.apple.com 添加受信任电话号码，"
-                "或稍后再试" % self.args[0])
+        return ("Apple could not send a verification code (%s). Add a trusted phone number at account.apple.com, "
+                "or wait a while and try again" % self.args[0])
 
 
 class Stop(LoginError):
@@ -101,7 +102,7 @@ class Stop(LoginError):
 
 class Cancelled(LoginError):
     def __str__(self):
-        return "已取消登录"
+        return "sign-in cancelled"
 
 
 class Unreachable(LoginError):
@@ -109,9 +110,9 @@ class Unreachable(LoginError):
     why (DNS, connection, TLS), which tells a DNS filter from a firewall."""
 
     def __str__(self):
-        return ("siboot V 连不上 Apple 的登录服务器（gsa.apple.com），但这台 iPhone 有网络连接。"
-                "有什么在拦截它：防火墙、DNS 过滤或广告拦截、屏幕使用时间的内容限制，或其他 VPN 应用。"
-                "请关掉它或换一个网络，然后重试。（%s）"
+        return ("siboot can't reach Apple's sign-in server (gsa.apple.com), though this iPhone has an internet "
+                "connection. Something is blocking it: a firewall, a DNS filter or ad blocker, Screen Time content "
+                "restrictions, or another VPN app. Turn it off or try another network, then try again. (%s)"
                 % self.args[0])
 
 
@@ -119,8 +120,8 @@ class Offline(LoginError):
     """Neither Apple nor an anisette server could be reached."""
 
     def __str__(self):
-        return ("siboot V 连不上 Apple：这台 iPhone 似乎没有网络连接。请连接 Wi-Fi，或打开蜂窝数据"
-                "（也要在「设置 › 蜂窝网络」里为 %s 打开），然后重试。（%s）"
+        return ("siboot can't reach Apple: this iPhone seems to have no internet connection. Connect to Wi-Fi, or "
+                "turn on Cellular Data (for %s too, in Settings › Cellular), then try again. (%s)"
                 % (app_name(), self.args[0]))
 
 
@@ -146,8 +147,8 @@ def check(response):
     if code in (-80045, -80046, -23782, -22410):   # -22410: an identity provisioned under another client info
         raise IdentityRefused(what)
     if code == -20209:
-        raise Stop("Apple 出于安全原因锁定了此 Apple 账户（%s）；请在 iforgot.apple.com 解锁" % what)
-    raise Other("Apple 返回错误：%s" % what)
+        raise Stop("Apple locked this Apple Account for security reasons (%s); unlock it at iforgot.apple.com" % what)
+    raise Other("Apple error %s" % what)
 
 
 def request_body(request):
@@ -175,7 +176,7 @@ class GrandSlam:
         self.http = http_client()
         a = anisette.Anisette.for_claim(server, adv, claim, home)
         if a is None:
-            raise RuntimeError("%s 无法以 %s 身份登录" % (server, claim))
+            raise RuntimeError("%s cannot sign in as %s" % (server, claim))
         self.anisette = a
         self.anisette_lock = threading.Lock()
         self.info = a.info
@@ -197,11 +198,11 @@ class GrandSlam:
                     raise Unreachable(str(e)) from e
                 time.sleep(2)
         if not r.ok:
-            raise _gsa_failure(RuntimeError("Apple 返回 HTTP %d：%s" % (r.status, text[:200].decode(
+            raise _gsa_failure(RuntimeError("HTTP %d from Apple: %s" % (r.status, text[:200].decode(
                 "utf-8", "replace"))))
         urls = (bare_plist(text) or {}).get("urls")
         if not isinstance(urls, dict):
-            raise Other("Apple 的登录服务器没有发送地址列表")
+            raise Other("Apple's sign-in server sent no list of its addresses")
         return urls
 
     def base_headers(self, as_json):
@@ -215,7 +216,7 @@ class GrandSlam:
     def url(self, key):
         v = self.bag.get(key)
         if not isinstance(v, str):
-            raise RuntimeError("Apple 的 URL 列表中没有 %s" % key)
+            raise RuntimeError("Apple's URL bag has no %s" % key)
         return v
 
     def plist_post(self, url, body, extra=None):
@@ -241,36 +242,63 @@ class GrandSlam:
             if d and isinstance(d.get("Response"), dict) and "Status" in d["Response"]:
                 log("gsa: HTTP %d with a Status" % r.status)
                 return d["Response"]
-            raise RuntimeError("Apple 返回 HTTP %d：%s" % (r.status, text[:200].decode("utf-8", "replace")))
+            raise RuntimeError("HTTP %d from Apple: %s" % (r.status, text[:200].decode("utf-8", "replace")))
         d = bare_plist(text)
         if d is None:
-            raise RuntimeError("Apple 返回的内容不是 plist：%s"
+            raise RuntimeError("Apple answered with something that is not a plist: %s"
                                % text[:200].decode("utf-8", "replace"))
         return d["Response"] if isinstance(d.get("Response"), dict) else d
 
     def headers(self):
+        """Fresh anisette headers, kept as `recent` for `headers_cached`.
+        A slow server is asked once more in place (the same server, the same
+        identity): one timeout used to fail the whole sign-in attempt, and
+        after a code was sent the retry sent another code. The -45061
+        identity-forget handling lives inside `anisette.headers` and is
+        untouched."""
         with self.anisette_lock:
-            return self.anisette.headers(self.http, self)
+            try:
+                h = self.anisette.headers(self.http, self)
+            except anisette.AnisetteError as e:
+                log("gsa: anisette headers failed (%s); asking the same server again" % e)
+                time.sleep(1)
+                h = self.anisette.headers(self.http, self)
+            self.recent = (time.monotonic(), h)
+            return h
+
+    def headers_cached(self, max_age=30):
+        """The last headers while they are under `max_age` seconds old (the
+        portal's 30 s: anisette data is a machine's, not a one-time nonce,
+        and each fresh set is a round trip to a server that can take 20 s
+        to time out). The second factor's steps — listing the ways, sending
+        the code, checking it — share one set this way; a user who takes
+        longer than that to type gets a fresh set, asked in place."""
+        with self.anisette_lock:
+            if self.recent and time.monotonic() - self.recent[0] < max_age:
+                return self.recent[1]
+        return self.headers()
+
+    def forget_headers(self):
+        """The cached headers belong to the identity just replaced."""
+        with self.anisette_lock:
+            self.recent = None
 
     def portal_headers(self):
         """Headers for the developer services, reused for 30 s: a refresh asks
         for many profiles at once, and each new set costs the anisette server
         a round trip."""
-        with self.anisette_lock:
-            if self.recent and time.monotonic() - self.recent[0] < 30:
-                return self.recent[1]
-            h = self.anisette.headers(self.http, self)
-            self.recent = (time.monotonic(), h)
-            return h
+        return self.headers_cached(30)
 
     def resync(self, sim):
         with self.anisette_lock:
-            return self.anisette.headers(self.http, self, sim)
+            h = self.anisette.headers(self.http, self, sim)
+            self.recent = (time.monotonic(), h)
+            return h
 
 
 class Account:
     """What a signed-in account keeps (no password). `home`: its folder in
-    siboot V's (accounts.py)."""
+    siboot's (accounts.py)."""
 
     def __init__(self, email="", adsid="", idms_token="", session_key=b"", c=b"", first_name="", last_name="",
                  xcode_token="", xcode_expiry_ms=0, home=""):
@@ -336,7 +364,8 @@ def _gsa_failure(e):
     if "HTTP 503" in text:
         return ServiceRefused("HTTP 503")
     if "HTTP 429" in text:
-        return Stop("Apple 正在限制此账户或网络的登录。请稍后再试：每次尝试都可能延长等待时间")
+        return Stop("Apple is limiting sign-ins for this account or network. Wait a while: every attempt can "
+                    "extend the wait")
     return Other(text)
 
 
@@ -398,18 +427,18 @@ def srp_login(gs, email, password):
     def data(d, k):
         v = d.get(k)
         if not isinstance(v, bytes):
-            raise Other("Apple 的响应缺少 %s" % k)
+            raise Other("Apple's answer lacks %s" % k)
         return v
 
     salt, b_pub = data(r1, "s"), data(r1, "B")
     iterations, c = r1.get("i"), r1.get("c")
     if not isinstance(iterations, int):
-        raise Other("缺少迭代次数")
+        raise Other("no iteration count")
     if not isinstance(c, str):
-        raise Other("缺少 c")
+        raise Other("no c")
     protocol = r1.get("sp") if isinstance(r1.get("sp"), str) else "s2k"
     if protocol not in ("s2k", "s2k_fo"):
-        raise Other("Apple 要求使用不受支持的协议：%s" % protocol)
+        raise Other("Apple asked for an unsupported protocol: %s" % protocol)
     digest = hashlib.sha256(password.encode()).digest()
     pin = digest.hex().encode() if protocol == "s2k_fo" else digest
     derived = hashlib.pbkdf2_hmac("sha256", pin, salt, iterations, 32)
@@ -420,7 +449,7 @@ def srp_login(gs, email, password):
                                       "u": email}), app)
     check(r2)
     if not srp.same(data(r2, "M2"), session.server_proof):
-        raise Other("Apple 服务器证明校验失败")
+        raise Other("Apple's server proof did not verify")
     sealed = data(r2, "spd")
     # isideload keys the session data on S, pysrp-based clients on H(S);
     # take whichever opens it (as the earlier Python sign-in did).
@@ -434,7 +463,7 @@ def srp_login(gs, email, password):
         if spd is not None:
             break
     if spd is None:
-        raise Other("无法解密 Apple 的会话数据")
+        raise Other("cannot decrypt Apple's session data")
     status = r2.get("Status") if isinstance(r2.get("Status"), dict) else {}
     au = status.get("au")
     if au == "trustedDeviceSecondaryAuth":
@@ -458,7 +487,9 @@ def srp_login(gs, email, password):
 
 
 def _second_factor_headers(gs, spd, as_json):
-    a = _other(gs.headers)
+    # One set of anisette headers for the whole second factor while it is
+    # fresh (`headers_cached`); fakes in tests may only offer `headers`.
+    a = _other(getattr(gs, "headers_cached", gs.headers))
     h = gs.base_headers(as_json)
     h.update(dict(a.pairs()))
     s = lambda k: spd.get(k) if isinstance(spd.get(k), str) else ""
@@ -486,7 +517,7 @@ def ways_of(reply):
     for n in listed if isinstance(listed, list) else []:
         if isinstance(n, dict) and isinstance(n.get("id"), int) and n["id"] >= 0:
             shown = n.get("numberWithDialCode") if isinstance(n.get("numberWithDialCode"), str) else \
-                "你的受信任电话号码"
+                "your trusted number"
             numbers.append((n["id"], shown, n.get("pushMode") == "voice"))
     no_devices = isinstance(reply, dict) and reply.get("noTrustedDevices") is True
     return Ways(numbers, no_devices)
@@ -523,8 +554,9 @@ def service_error(reply):
 
 
 def send_code(gs, spd, way):
-    """Asks Apple to send a code `way`: (None, way) when one is on its way
-    (or the last one still holds), else (why Apple would not, way). The
+    """Asks Apple to send a code `way`: (None, way, note) when one is on its
+    way (or the last one still holds; `note` says so for -22979/-22981),
+    else (why Apple would not, way, None). The
     devices' request may be turned away (a bare 403) with a code pushed all
     the same. A number: PUT /auth/verify/phone, "sms" or "voice" (a call
     reads the code out); a 412 names the number Apple has when ours is not
@@ -536,7 +568,7 @@ def send_code(gs, spd, way):
             r = gs.http.get(gs.url("trustedDeviceSecondaryAuth"), headers=_second_factor_headers(gs, spd, False))
             r.read()
             log("gsa: code to the trusted devices requested (%d)" % r.status)
-            return None, way
+            return None, way, None
         _, number, call = way
         mode = "voice" if call else "sms"
         for retried in (False, True):
@@ -548,18 +580,19 @@ def send_code(gs, spd, way):
                                                                   ": %s %s" % error if error else ""))
             way = ("phone", number, call)
             if 200 <= r.status < 300:
-                return None, way
+                return None, way, None
             if r.status == 412:
                 listed = ways_of(reply).numbers
                 theirs = listed[0][0] if listed else None
                 if theirs is not None and theirs != number and not retried:
                     number = theirs
                     continue
-                return None, way
+                return None, way, None
             if error and error[0] in ("-22979", "-22981"):
-                return None, way
-            return ("%s %s" % error if error else "HTTP %d" % r.status), way
-        return None, way
+                return None, way, ("Apple says too many codes have been sent. "
+                                   "Enter the last one you received.")
+            return ("%s %s" % error if error else "HTTP %d" % r.status), way, None
+        return None, way, None
     except (http.HttpError, RuntimeError) as e:
         raise Other(str(e)) from e
 
@@ -588,99 +621,192 @@ def check_code(gs, spd, way, code):
             return True
         error = service_error(reply)
         if error and error[0] != "-21669":
-            raise Other("Apple 拒绝了该验证码：%s %s" % error)
+            raise Other("Apple refused the code: %s %s" % error)
         return False
     except (http.HttpError, RuntimeError) as e:
         raise Other(str(e)) from e
 
 
 class CodePrompt:
-    """What the user is asked: where the code went, and the other ways
-    [(answer, label)]: a trusted number texted ("text:<id>") or called
-    ("call:<id>"), the trusted devices ("devices"), the same way again
-    ("again")."""
+    """What the user is shown, in one popup that changes in place:
 
-    def __init__(self, message, options):
+    * phase "choose": several destinations; nothing is sent until one is
+      tapped. `options` are the ways [(answer, label)].
+    * phase "sending": one destination (or the one just chosen); the popup
+      is up first saying where the code is going, then `work()` sends it
+      and returns the next prompt (the same popup becomes it), or raises
+      NoCode when Apple definitively refused before any code went out.
+    * phase "input": type the code; `options` are the other ways and
+      "again". `retry` offers re-checking the code already typed (the
+      check itself never reached Apple), answering "retry".
+
+    Answers: a way ("text:<id>", "call:<id>", "devices"), "again", "retry",
+    the six digits, or None for cancel."""
+
+    def __init__(self, message, options, phase="input", retry=False, work=None):
         self.message, self.options = message, options
+        self.phase, self.retry, self.work = phase, retry, work
 
 
-def prompt(way, ways, hint=None):
-    def shown(number):
-        return next((s for i, s, _ in ways.numbers if i == number), "你的受信任电话号码")
+def _shown(ways, number):
+    return next((s for i, s, _ in ways.numbers if i == number), "your trusted number")
 
-    if way == DEVICES:
-        sent = "请输入 Apple 发送到你的 Apple 设备的验证码。"
-    elif way[2]:
-        sent = "Apple 正在拨打 %s：请输入语音播报的验证码。" % shown(way[1])
-    else:
-        sent = "请输入 Apple 通过短信发送到 %s 的验证码。" % shown(way[1])
+
+def _way_options(ways):
+    """Every way a code can be sent [(answer, label)], texts and calls per
+    number and the devices; no "again"."""
     options = []
     for number, label, calls_only in ways.numbers:
         if not calls_only:
-            options.append(("text:%d" % number, "短信发送到 %s" % label))
-        options.append(("call:%d" % number, "拨打 %s" % label))
+            options.append(("text:%d" % number, "Text %s" % label))
+        options.append(("call:%d" % number, "Call %s" % label))
     if not ways.no_devices:
-        options.append(("devices", "发送到我的 Apple 设备"))
-    options.append(("again", "重新发送验证码"))
-    return CodePrompt("%s %s" % (hint, sent) if hint else sent, options)
+        options.append(("devices", "Send it to my Apple devices"))
+    return options
+
+
+def prompt(way, ways, hint=None, retry=False):
+    """The input prompt for a code already on its way to `way`."""
+    if way == DEVICES:
+        sent = "Enter the code Apple sent to your Apple devices."
+    elif way[2]:
+        sent = "Apple is calling %s: enter the code it reads out." % _shown(ways, way[1])
+    else:
+        sent = "Enter the code Apple texted to %s." % _shown(ways, way[1])
+    options = _way_options(ways) + [("again", "Send the code again")]
+    return CodePrompt("%s %s" % (hint, sent) if hint else sent, options, retry=retry)
+
+
+def sending_prompt(way, ways, work):
+    """The popup shown before the code is sent to `way`."""
+    if way == DEVICES:
+        message = "Sending a code to your Apple devices…"
+    elif way[2]:
+        message = "Calling %s to read out a code…" % _shown(ways, way[1])
+    else:
+        message = "Texting a code to %s…" % _shown(ways, way[1])
+    return CodePrompt(message, [], phase="sending", work=work)
 
 
 def answer_of(text):
-    """("code", digits), ("way", way) or ("again",)."""
+    """("code", digits), ("way", way), ("again",) or ("retry",)."""
     text = text.strip()
+    if text in ("again", "retry"):
+        return (text,)
     kind, _, rest = text.partition(":")
     if kind in ("text", "call") and rest.isdigit():
         return ("way", ("phone", int(rest), kind == "call"))
     if text == "devices":
         return ("way", DEVICES)
-    if text == "again":
-        return ("again",)
     return ("code", "".join(ch for ch in text if ch.isascii() and ch.isdigit()))
 
 
-def second_factor(gs, spd, by_phone, sent, ask):
-    """The second factor: a code from the trusted devices or a trusted number,
-    with the other ways on offer (each number texted or called, the devices,
-    the same again), as SideStore and siboot offer them. Apple refusing to
-    send the code the way it asked for, or an account with nowhere to send
-    one (no trusted number or device: an Apple ID made without a phone), is
-    NoCode at once, so the other client is tried: Apple may not ask that one
-    for a code."""
+def second_factor(gs, spd, by_phone, sent, ask, flow=None):
+    """The second factor, in one popup: choose a destination when there are
+    several, the popup up saying "sending" before the code goes out when
+    there is one (or after the choice), then type it. A code Apple already
+    pushed (`sent`, hsc 409) goes straight to typing; nothing more is sent.
+
+    `flow` is the whole sign-in's state: once a code has gone out (pushed,
+    chosen, resent — or a send whose outcome never came back, which may
+    have gone out), `flow["code_sent"]` stays set and `login` stops
+    switching servers and identities, which would only send more codes.
+    Before that, Apple refusing to send the way it asked for, or an account
+    with nowhere to send one, is NoCode at once, so the other client is
+    tried: Apple may not ask that one for a code."""
+    flow = flow if flow is not None else {}
+    if sent:
+        flow["code_sent"] = True
     ways = account_ways(gs, spd)
     if not ways.numbers and ways.no_devices:
-        raise NoCode("此 Apple ID 没有受信任电话号码或 Apple 设备")
+        raise NoCode("this Apple ID has no trusted phone number or Apple device")
     if by_phone:
         # `secondaryAuth` names no number: the first that takes texts (Apple's id 1 when /auth lists none).
         first = next((n for n in ways.numbers if not n[2]), ways.numbers[0] if ways.numbers else None)
         way = ("phone", first[0], first[2]) if first else ("phone", 1, False)
     else:
         way = DEVICES
-    send, chosen, hint = not sent, False, None
-    for _ in range(8):
-        if send:
-            why, way = send_code(gs, spd, way)
-            if why is not None:
-                if not chosen:
-                    raise NoCode(why)
-                hint = "Apple 未能以该方式发送（%s）：请选择其他方式。" % why
-            send = False
-        answer = ask(prompt(way, ways, hint))
-        hint = None
+    # Destinations, not spellings: one number texted or called is one
+    # destination and needs no choice; devices plus a number, or several
+    # numbers, is a choice the user makes before anything is sent.
+    destinations = len(ways.numbers) + (0 if ways.no_devices else 1)
+    chosen = sent            # a pushed code, or a way the user picked
+    hint, retry, last_code, wrong = None, False, None, 0
+    need_send = not sent
+    if need_send and destinations > 1:
+        answer = ask(CodePrompt("Choose how the code is sent.", _way_options(ways), phase="choose"))
+        if answer is None:
+            raise Cancelled()
+        a = answer_of(answer)
+        if a[0] != "way":
+            raise Cancelled()
+        way, chosen = a[1], True
+    while True:
+        if need_send:
+            box = {"way": way}
+
+            def work(way=way, chosen=chosen, box=box):
+                was_sent = flow.get("code_sent", False)
+                # Set before the request: if its outcome never comes back,
+                # the code may still have gone out, so no automatic retry
+                # may send another. A definite refusal restores it.
+                flow["code_sent"] = True
+                try:
+                    why, new_way, note = send_code(gs, spd, way)
+                except LoginError as e:
+                    log("gsa: sending the code did not finish (%s); asking for the last code received" % e)
+                    return prompt(way, ways, "It isn't confirmed the code was sent: if one arrived, "
+                                             "enter the last one you received; if none did, choose "
+                                             "Send the code again.")
+                if why is not None:
+                    flow["code_sent"] = was_sent
+                    if not chosen and not was_sent:
+                        raise NoCode(why)
+                    return prompt(way, ways, "Apple did not send it that way (%s): choose another." % why)
+                box["way"] = new_way
+                return prompt(new_way, ways, note)
+
+            # `ask` shows the sending popup, runs work() under it, and the
+            # same popup becomes the input prompt work() returns; its answer
+            # is the user's. Fakes in tests do the same in one call.
+            answer = ask(sending_prompt(way, ways, work))
+            way = box["way"]
+            need_send = False
+        else:
+            answer = ask(prompt(way, ways, hint, retry=retry))
+        hint, retry = None, False
         if answer is None:
             raise Cancelled()
         a = answer_of(answer)
         if a[0] == "way":
-            way, send, chosen = a[1], True, True
+            way, chosen, need_send = a[1], True, True
         elif a[0] == "again":
-            send, chosen = True, True
-        elif len(a[1]) == 6:
-            if check_code(gs, spd, way, a[1]):
+            chosen, need_send = True, True
+        elif a[0] == "retry" and last_code or a[0] == "code" and len(a[1]) == 6:
+            # A fresh code, or the same one re-checked after the check
+            # itself never reached Apple ("retry").
+            last_code = last_code if a[0] == "retry" else a[1]
+            a = ("code", last_code)
+            try:
+                ok = check_code(gs, spd, way, a[1])
+            except LoginError as e:
+                # The check never reached Apple (the anisette server timed
+                # out, the connection dropped): the code is still good and
+                # still the only one sent. Stay in the popup and offer
+                # re-checking the same code; never restart the sign-in.
+                log("gsa: checking the code did not finish (%s); offering to check the same code again" % e)
+                hint = ("The server didn't answer, so the code wasn't checked. "
+                        "Tap Check the code again to check the same code; no new code will be sent.")
+                retry = True
+                continue
+            if ok:
                 return
-            hint = "验证码错误，请重试。"
+            wrong += 1
+            hint = "That code was wrong or has expired. Try again."
         else:
-            hint = "验证码为 6 位数字。"
-    raise Other("验证码尝试次数过多")
-
+            hint = "The code has 6 digits."
+        if wrong >= 8:
+            raise Other("too many tries for the verification code")
 
 def app_token(gs, account):
     app = "com.apple.gs.xcode.auth"
@@ -693,38 +819,39 @@ def app_token(gs, account):
     check(reply)
     sealed = reply.get("et")
     if not isinstance(sealed, bytes):
-        raise Other("缺少加密令牌")
+        raise Other("no encrypted token")
     if len(sealed) < 35 or sealed[:3] != b"XYZ":
-        raise Other("未知的应用令牌格式")
+        raise Other("unknown app token format")
     try:
         opened = crypto.aes_gcm_open(account.session_key, sealed[3:19], sealed[19:], sealed[:3])
     except ValueError:
-        raise Other("无法解密应用令牌")
+        raise Other("cannot decrypt the app token")
     token = bare_plist(opened)
     if token is None:
-        raise Other("应用令牌不是 plist")
+        raise Other("the app token is not a plist")
     if token.get("status-code") != 200:
-        raise Other("应用令牌被拒绝：%r" % token)
+        raise Other("app token refused: %r" % token)
     entry = (token.get("t") or {}).get(app) if isinstance(token.get("t"), dict) else None
     if not isinstance(entry, dict):
-        raise Other("缺少 Xcode 令牌")
+        raise Other("no xcode token")
     account.xcode_token = entry.get("token") if isinstance(entry.get("token"), str) else ""
     account.xcode_expiry_ms = entry.get("expiry") if isinstance(entry.get("expiry"), int) else 0
 
 
-def login_on(gs, email, password, ask):
-    """Full sign-in on one anisette server."""
+def login_on(gs, email, password, ask, flow=None):
+    """Full sign-in on one anisette server. `flow` carries the code-sent
+    brake across the second SRP and the app token (`second_factor`)."""
     stage = srp_login(gs, email, password)
     for _ in range(2):
         if stage[0] == "logged_in":
             break
         if stage[0] == "devices":
-            second_factor(gs, stage[1], False, stage[2], ask)
+            second_factor(gs, stage[1], False, stage[2], ask, flow)
         else:
-            second_factor(gs, stage[1], True, False, ask)
+            second_factor(gs, stage[1], True, False, ask, flow)
         stage = srp_login(gs, email, password)
     if stage[0] != "logged_in":
-        raise Other("Apple 一直要求二次验证")
+        raise Other("Apple kept asking for a second factor")
     spd = stage[1]
     s = lambda k: spd.get(k) if isinstance(spd.get(k), str) else ""
     b = lambda k: bytes(spd.get(k)) if isinstance(spd.get(k), bytes) else b""
@@ -780,12 +907,13 @@ def check_online():
         raise Offline(str(e)) from e
 
 
-def login_through(gs, email, password, ask, trying, keep):
+def login_through(gs, email, password, ask, trying, keep, flow=None):
     """`login_on`, with another anisette identity each time Apple refuses the
     one it's offered (-29004), up to IDENTITIES of them; not once a code was
     asked for, which each new one would ask for again. `trying()` before each;
     `keep`: whether the saved sign-in's token belongs to the first."""
     asked = []
+    flow = flow if flow is not None else {}
 
     def asking(prompt):
         asked.append(prompt)
@@ -794,12 +922,13 @@ def login_through(gs, email, password, ask, trying, keep):
     for n in range(1, IDENTITIES + 1):
         trying()
         try:
-            return login_on(gs, email, password, asking)
+            return login_on(gs, email, password, asking, flow)
         except Mismatch:
             # The last one is given up as well: the next sign-in needn't start with it.
             with gs.anisette_lock:
                 gs.anisette.replace(keep)
-            if asked or n == IDENTITIES:
+            gs.forget_headers()
+            if asked or flow.get("code_sent") or n == IDENTITIES:
                 raise
             log("gsa: Apple refused this anisette identity (-29004); trying another (%d of %d)" % (n + 1, IDENTITIES))
 
@@ -816,7 +945,6 @@ def _says(e):
 
 def login(email, password, ask, status, store_client, home=""):
     """Signs in through every server and claim in turn until one works.
-
     `home`: the account's folder (accounts.home_for).
 
     * -29004: Apple refused the anisette identity; another is offered, up to
@@ -833,10 +961,14 @@ def login(email, password, ask, status, store_client, home=""):
     * -20101/-20970/-22406 (credentials) stop at once: more attempts with the
       same password risk a lock.
     * 429, a locked account and Apple not being reachable stop at once.
+    * Once a verification code has gone out (`flow["code_sent"]`), any
+      failure stops at once: switching server or identity and starting
+      over would only send another code.
 
     Of the errors that say most about why (`_says`), it ends with the first:
     servers are tried most likely to work first."""
     email = email.strip().lower()
+    flow = {}       # code_sent: the brake, once a code has gone out
     shown, online, attempts = None, False, 0
     refused, no_code, mismatched = [], [], []
     route = saved_route(home)
@@ -849,7 +981,7 @@ def login(email, password, ask, status, store_client, home=""):
     def trying():
         nonlocal attempts
         attempts += 1
-        status("正在登录 Apple" if attempts == 1 else "正在登录 Apple（第 %d 次尝试）" % attempts)
+        status("Signing in to Apple" if attempts == 1 else "Signing in to Apple (attempt %d)" % attempts)
 
     for server in candidate_servers(store_client, home):
         host = server.removeprefix("https://")
@@ -879,48 +1011,63 @@ def login(email, password, ask, status, store_client, home=""):
             try:
                 gs = GrandSlam(server, adv, claim, home)
                 account = login_through(gs, email, password, ask, trying, route == (server, claim) and
-                                        saved_session(home) is not None)
+                                        saved_session(home) is not None, flow)
                 account.home = home
                 _save_route(server, claim, home)
                 with gs.anisette_lock:
                     gs.anisette.signed_in()
                 return gs, account
-            except Mismatch as e:
-                log("gsa: %s: Apple refused every identity offered through it (%s)" % (host, e.args[0]))
-                mismatched.append(machine)
-                failed(e)
-                break       # it's the identity, whatever is claimed
-            except ServiceRefused as e:
-                log("gsa: %s as %s: %s" % (host, claim, e.args[0]))
-                refused.append(claim)
-                failed(e)
-            except NoCode as e:
-                log("gsa: %s as %s: Apple sent no code (%s)" % (host, claim, e.args[0]))
-                no_code.append(claim)
-                failed(e)
-            except IdentityRefused as e:
-                log("gsa: %s as %s: identity refused (%s)" % (host, claim, e.args[0]))
-                with gs.anisette_lock:
-                    gs.anisette.forget()
-                failed(e)
-            except Unreachable:
-                log("gsa: stopping: the anisette server isn't the problem, so another wouldn't help")
-                raise
             except (WrongPassword, Stop, Cancelled):
                 raise
-            except Other as e:
+            except LoginError as e:
+                if flow.get("code_sent"):
+                    # A code has gone out: switching server or identity and
+                    # starting over would only send another (and another,
+                    # until Apple refuses to send more). Stop here; the
+                    # user re-signs-in by hand if they want another code.
+                    log("gsa: stopping after a code was sent (%s: %s); not switching server or identity"
+                        % (host, e))
+                    if isinstance(e, (Mismatch, ServiceRefused, NoCode, IdentityRefused)):
+                        raise Other("A verification code was already sent and this sign-in couldn't finish "
+                                    "(%s). Automatic retries stopped so no more codes are sent; "
+                                    "sign in again by hand." % e) from e
+                    raise
+                if isinstance(e, Mismatch):
+                    log("gsa: %s: Apple refused every identity offered through it (%s)" % (host, e.args[0]))
+                    mismatched.append(machine)
+                    failed(e)
+                    break       # it's the identity, whatever is claimed
+                if isinstance(e, ServiceRefused):
+                    log("gsa: %s as %s: %s" % (host, claim, e.args[0]))
+                    refused.append(claim)
+                    failed(e)
+                    continue
+                if isinstance(e, NoCode):
+                    log("gsa: %s as %s: Apple sent no code (%s)" % (host, claim, e.args[0]))
+                    no_code.append(claim)
+                    failed(e)
+                    continue
+                if isinstance(e, IdentityRefused):
+                    log("gsa: %s as %s: identity refused (%s)" % (host, claim, e.args[0]))
+                    with gs.anisette_lock:
+                        gs.anisette.forget()
+                    failed(e)
+                    continue
+                if isinstance(e, Unreachable):
+                    log("gsa: stopping: the anisette server isn't the problem, so another wouldn't help")
+                    raise
                 log("gsa: %s as %s: %s" % (host, claim, e))
                 failed(e)
     if shown is None:
-        raise Other("没有 siboot V 能用来登录的 anisette 服务器")
+        raise Other("no anisette server siboot can sign in through")
     if isinstance(shown, AnisetteFailed):
         raise AnisetteFailed(
-            "“%s”用不了（%s）。请在「设置 › Anisette 服务器」里选「自动」，siboot V 也会尝试其他服务器。"
+            "“%s” didn't work (%s). Pick Auto in Settings › Anisette server, and siboot tries the others too."
             % (host_of(anisette.chosen()), shown) if anisette.chosen() else
-            "没有 anisette 服务器能用，而登录需要一个（%s）。请稍后再试。" % shown)
+            "No anisette server worked, and sign-in needs one (%s). Try again later." % shown)
     if _says(shown) == 1 and anisette.client_config():
-        raise Other("%s。可能是客户端配置的问题：它不是 siboot V 自己的。在「设置 › Anisette 服务器 › 客户端配置」"
-                    "里重置后再试。" % str(shown).rstrip("。"))
+        raise Other("%s. It may be the client config: it isn't siboot's own. Reset it in Settings › Client config, "
+                    "then try again." % str(shown).rstrip("."))
     raise shown
 
 
@@ -935,7 +1082,7 @@ def resume(keep=None, home=""):
     help either. `keep(account)` saves what was renewed (Account.save)."""
     account = saved_session(home)
     if account is None:
-        raise RuntimeError("尚未登录")
+        raise RuntimeError("not signed in")
     route = saved_route(home) or (anisette.chosen() or anisette.SERVERS[0], anisette.ADVERTISED)
     try:
         adv = anisette.advertised(http_client(), route[0])
@@ -968,10 +1115,10 @@ def probe(server, claim):
     email = "siboot.probe%s@icloud.com" % os.urandom(4).hex()
     try:
         login_on(gs, email, "not-a-password", lambda prompt: None)
-        return "已登录？"
+        return "signed in?"
     except WrongPassword as e:
-        return "Apple 接受此方式" if e.args[0].startswith("-20970") else "%s(%s)" % (type(e).__name__, e.args[0])
+        return "Apple accepts it" if e.args[0].startswith("-20970") else "%s(%s)" % (type(e).__name__, e.args[0])
     except ServiceRefused as e:
-        return "Apple 拒绝此方式（%s）" % e.args[0]
+        return "Apple refuses it (%s)" % e.args[0]
     except LoginError as e:
         return "%s(%s)" % (type(e).__name__, e.args[0] if e.args else "")

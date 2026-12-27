@@ -32,7 +32,7 @@ import time
 import urllib.parse
 import uuid
 
-from .. import ashell, awake, devicekind, http, state
+from .. import ashell, awake, catalog, http, state
 from ..log import line as log
 from . import services
 from .xpc import I64, FileTransfer, RemoteXpc
@@ -83,13 +83,13 @@ def cryptexd(session, routine, argv, files=()):
     finally:
         conn.close()
     if not isinstance(reply, dict):
-        raise JitError("cryptexd 的回复不是字典")
+        raise JitError("cryptexd answered without a dictionary")
     err = reply.get("cferr")
     if isinstance(err, dict):
-        raise JitError("cryptexd %s：%s" % (routine, _d(err, "cferr_userinfo", "NSLocalizedDescription") or "错误"))
+        raise JitError("cryptexd %s: %s" % (routine, _d(err, "cferr_userinfo", "NSLocalizedDescription") or "error"))
     code = reply.get("error")
     if code not in (0, None):
-        raise JitError("cryptexd %s 失败（errno %s）" % (routine, code))
+        raise JitError("cryptexd %s failed (errno %s)" % (routine, code))
     return reply.get("argv")
 
 
@@ -135,7 +135,7 @@ def cryptex_identity(manifest):
         variant = _d(i, "Info", "Variant")
         if isinstance(variant, str) and variant.endswith("Developer Disk Image Cryptex"):
             return i
-    raise JitError("磁盘映像的 BuildManifest 里没有 cryptex 身份信息")
+    raise JitError("the disk image's BuildManifest has no cryptex identity")
 
 
 def _payload_name(identity, key):
@@ -145,17 +145,17 @@ def _payload_name(identity, key):
 
 def _number(v, key):
     if isinstance(v, bool):
-        raise JitError("%s 不是数字" % key)
+        raise JitError("%s is not a number" % key)
     if isinstance(v, int):
         if v < 0:
-            raise JitError("%s 是负数" % key)
+            raise JitError("%s is negative" % key)
         return v
     if isinstance(v, str):
         try:
             return int(v[2:], 16) if v.startswith("0x") else int(v)
         except ValueError:
-            raise JitError("%s：%s" % (key, v))
-    raise JitError("cryptex 身份信息里没有 %s" % key)
+            raise JitError("%s: %s" % (key, v))
+    raise JitError("the cryptex identity has no %s" % key)
 
 
 def ddi_urls(name, variant=CRYPTEX_DDI):
@@ -200,7 +200,7 @@ def ddi_download_size(client, session=None):
     try:
         identity = cryptex_identity(_manifest(client))
     except (http.HttpError, plistlib.InvalidFileException) as e:
-        raise JitError("磁盘映像：%s" % e) from e
+        raise JitError("disk image: %s" % e) from e
     total = 0
     for key in PAYLOADS:
         name = _payload_name(identity, key)
@@ -220,12 +220,8 @@ def _arriving(progress, size):
 
     def arrived(n):
         done[0] += n
-        if done[0] > 0:
-            mb = done[0] // 1000000
-            how = " · %d / %d MB" % (mb, max(size // 1000000, mb)) if size > 0 else " · %d MB" % mb
-        else:
-            how = ""
-        progress("正在下载开发者磁盘映像%s" % how, done[0] * 100 // size if size > 0 else None)
+        how = " · %s" % catalog.amount(done[0], size) if done[0] > 0 else ""
+        progress("Downloading the developer disk image%s" % how, done[0] * 100 // size if size > 0 else None)
 
     return arrived
 
@@ -251,7 +247,7 @@ def _fetch(client, name, variant=CRYPTEX_DDI, arrived=lambda n: None):
             r = client.get(url, timeout=60)
             if not r.ok:
                 r.read()
-                failed.append("%s：HTTP %d" % (host, r.status))
+                failed.append("%s: HTTP %d" % (host, r.status))
                 continue
             whole = r.content_length()
             try:
@@ -268,15 +264,15 @@ def _fetch(client, name, variant=CRYPTEX_DDI, arrived=lambda n: None):
             finally:
                 r.close()
         except http.HttpError as e:
-            failed.append("%s：%s" % (host, e))
+            failed.append("%s: %s" % (host, e))
         else:
             data = b"".join(pieces)
             if data and got == (whole or got):
                 break
-            failed.append("%s：%s" % (host, "在 %d / %d 字节处中断" % (got, whole) if data else "返回为空"))
+            failed.append("%s: %s" % (host, "broke off at %d of %d bytes" % (got, whole) if data else "empty"))
         arrived(-got)       # the other server starts it again
     else:
-        raise JitError("磁盘映像下载失败（%s）：%s" % (name, "; ".join(failed)))
+        raise JitError("disk image download failed (%s): %s" % (name, "; ".join(failed)))
     if failed:
         log("jit: %s came from jsDelivr (%s)" % (name, "; ".join(failed)))
     tmp = path + ".part"
@@ -293,7 +289,7 @@ def _ddi_files(client, progress, size):
     for key in PAYLOADS:
         name = _payload_name(identity, key)
         if not name:
-            raise JitError("清单里没有为 %s 指定文件" % key)
+            raise JitError("the manifest names no file for %s" % key)
         payloads.append(_fetch(client, name, arrived=arrived))
     return identity, payloads
 
@@ -306,15 +302,15 @@ def _tss(client, req):
                         body=plistlib.dumps(req, fmt=plistlib.FMT_XML), timeout=60)
         text = r.text()
     except http.HttpError as e:
-        raise JitError("Apple 签名服务器：%s" % e) from e
+        raise JitError("Apple's signing server: %s" % e) from e
     if "REQUEST_STRING=" not in text:
-        raise JitError("Apple 签名服务器拒绝了这个磁盘映像（%s）" % text.split("&REQUEST_STRING=")[0][:200])
+        raise JitError("Apple's signing server refused the disk image (%s)" % text.split("&REQUEST_STRING=")[0][:200])
     try:
         reply = plistlib.loads(text.split("REQUEST_STRING=", 1)[1].encode())
     except Exception as e:
-        raise JitError("TSS 回复：%s" % e) from e
+        raise JitError("TSS answer: %s" % e) from e
     if not isinstance(reply, dict):
-        raise JitError("TSS 的回复不是字典")
+        raise JitError("TSS answered without a dictionary")
     return reply
 
 
@@ -327,18 +323,18 @@ def cryptex_ticket(client, identity, chip, nonce):
     for key in ("Cryptex1,Type", "Cryptex1,SubType", "Cryptex1,UseProductClass", "Cryptex1,NonceDomain",
                 "Cryptex1,Version", "Cryptex1,PreauthorizationVersion"):
         if key not in identity:
-            raise JitError("cryptex 身份信息里没有 %s" % key)
+            raise JitError("the cryptex identity has no %s" % key)
         req[key] = identity[key]
     req["Cryptex1,Nonce"] = nonce
     production = chip.get("img4_chip_cpro")
     if not isinstance(production, (bool, int)):
-        raise JitError("设备没有说明它是否为量产设备")
+        raise JitError("the device did not say whether it is a production device")
     req["Cryptex1,ProductionMode"] = bool(production)
 
     def field(k):
         v = chip.get(k)
         if not isinstance(v, int):
-            raise JitError("设备没有发送 %s" % k)
+            raise JitError("the device sent no %s" % k)
         return v
 
     req["Cryptex1,UDID"] = field("img4_chip_chip").to_bytes(8, "big") + field("img4_chip_ecid").to_bytes(8, "big")
@@ -350,7 +346,7 @@ def cryptex_ticket(client, identity, chip, nonce):
     reply = _tss(client, req)
     ticket = reply.get("Cryptex1,Ticket") or reply.get("ApImg4Ticket")
     if not isinstance(ticket, bytes):
-        raise JitError("Apple 的回复里没有 Cryptex1 票据")
+        raise JitError("Apple's answer has no Cryptex1 ticket")
     return ticket
 
 
@@ -364,24 +360,24 @@ def ensure_ddi(session, client, progress, size=0):
     if not uses_cryptex(session):
         return mount_personalized(session, client, progress, size)
     identity, payloads = _ddi_files(client, progress, size)
-    progress("正在请 Apple 为%s签署磁盘映像" % devicekind.this_spaced())
+    progress("Asking Apple to sign the disk image for this device")
     chip = cryptexd(session, "read-personalization-id", {})
     if not isinstance(chip, dict):
-        raise JitError("cryptexd 没有发送个性化标识")
+        raise JitError("cryptexd sent no personalization identifiers")
     domain = _number(identity.get("Cryptex1,NonceDomain"), "Cryptex1,NonceDomain")
     blob = _d(cryptexd(session, "get-nonce", {"nonce-domain-handle": domain}), "nonce")
     # A 2-byte lead, the nonce, then its length as little-endian u32.
     if not isinstance(blob, bytes) or len(blob) < 6:
-        raise JitError("cryptexd 发送的 nonce 格式不对")
+        raise JitError("cryptexd sent a malformed nonce")
     n = int.from_bytes(blob[-4:], "little")
     if 2 + n > len(blob):
-        raise JitError("cryptexd 发送的 nonce 格式不对")
+        raise JitError("cryptexd sent a malformed nonce")
     ticket = cryptex_ticket(client, identity, chip, blob[2:2 + n])
-    progress("正在安装开发者磁盘映像")
+    progress("Installing the developer disk image")
 
     def need(k):
         if k not in identity:
-            raise JitError("cryptex 身份信息里没有 %s" % k)
+            raise JitError("the cryptex identity has no %s" % k)
         return identity[k]
 
     properties = {"Cryptex1,UseProductClass": need("Cryptex1,UseProductClass"), "MountedCryptex": False,
@@ -410,7 +406,7 @@ def images_mounted(session):
     finally:
         s.close()
     if "Error" in reply and "EntryList" not in reply:
-        raise JitError("映像挂载服务：%s" % reply["Error"])
+        raise JitError("the image mounter: %s" % reply["Error"])
     listed = reply.get("EntryList")
     return listed if isinstance(listed, list) else []
 
@@ -449,7 +445,7 @@ def personalized_request(manifest, identifiers, ecid, nonce):
     their digests (idevice's get_manifest_from_tss)."""
     board, chip = identifiers.get("BoardId"), identifiers.get("ChipID")
     if not isinstance(board, int) or not isinstance(chip, int):
-        raise JitError("映像挂载服务没有发送主板或芯片信息")
+        raise JitError("the image mounter sent no board or chip")
     identity = None
     for i in manifest.get("BuildIdentities") or []:
         try:
@@ -459,7 +455,7 @@ def personalized_request(manifest, identifiers, ecid, nonce):
         except JitError:
             continue
     if identity is None:
-        raise JitError("磁盘映像里没有适用于%s的构建（主板 %#x，芯片 %#x）" % (devicekind.this_spaced(), board, chip))
+        raise JitError("the disk image has no build for this device (board %#x, chip %#x)" % (board, chip))
     req = {"@HostPlatformInfo": "mac", "@VersionInfo": "libauthinstall-1033.0.2",
            "@UUID": str(uuid.uuid4()).upper(), "@ApImg4Ticket": True, "@BBTicket": True,
            "ApBoardID": board, "ApChipID": chip, "ApECID": ecid, "ApNonce": nonce, "ApProductionMode": True,
@@ -486,12 +482,12 @@ def _ecid(session):
     if not isinstance(v, int) or isinstance(v, bool) or v <= 0:
         v = services.device_values(session).get("UniqueChipID")
     if not isinstance(v, int) or isinstance(v, bool) or v <= 0:
-        raise JitError("设备没有提供它的 UniqueChipID")
+        raise JitError("the device didn't give its UniqueChipID")
     return v
 
 
 def _mounter_error(reply):
-    return reply.get("DetailedError") or reply.get("Error") or reply.get("Status") or "无回复"
+    return reply.get("DetailedError") or reply.get("Error") or reply.get("Status") or "no answer"
 
 
 def mount_personalized(session, client, progress, size=0):
@@ -501,7 +497,7 @@ def mount_personalized(session, client, progress, size=0):
     arrived = _arriving(progress, size)
     manifest, image, trustcache = (_fetch(client, name, PERSONALIZED_DDI, arrived) for name in PERSONALIZED_FILES)
     manifest = plistlib.loads(manifest)
-    progress("正在请 Apple 为%s签署磁盘映像" % devicekind.this_spaced())
+    progress("Asking Apple to sign the disk image for this device")
     s = services.ServiceConn.open(session, IMAGE_MOUNTER)
     try:
         try:
@@ -517,37 +513,37 @@ def mount_personalized(session, client, progress, size=0):
             ids = s.request({"Command": "QueryPersonalizationIdentifiers",
                              "PersonalizedImageType": "DeveloperDiskImage"}).get("PersonalizationIdentifiers")
             if not isinstance(ids, dict):
-                raise JitError("映像挂载服务没有发送个性化标识")
+                raise JitError("the image mounter sent no personalization identifiers")
             nonce = s.request({"Command": "QueryNonce",
                                "PersonalizedImageType": "DeveloperDiskImage"}).get("PersonalizationNonce")
             if not isinstance(nonce, bytes):
-                raise JitError("映像挂载服务没有发送 nonce")
+                raise JitError("the image mounter sent no nonce")
             ticket = _tss(client, personalized_request(manifest, ids, _ecid(session), nonce)).get("ApImg4Ticket")
             if not isinstance(ticket, bytes):
-                raise JitError("Apple 的回复里没有 ApImg4Ticket")
-        progress("正在发送开发者磁盘映像")
+                raise JitError("Apple's answer has no ApImg4Ticket")
+        progress("Sending the developer disk image")
         reply = s.request({"Command": "ReceiveBytes", "ImageType": "Personalized", "ImageSize": len(image),
                            "ImageSignature": ticket})
         if reply.get("Status") != "ReceiveBytesAck":
-            raise JitError("映像挂载服务没有接收磁盘映像：%s" % _mounter_error(reply))
+            raise JitError("the image mounter didn't take the disk image: %s" % _mounter_error(reply))
         step, shown = 1 << 20, -1
         for at in range(0, len(image), step):
             s.conn.write_all(image[at:at + step])
             pct = (at + step) * 100 // len(image)
             if pct // 10 != shown:
                 shown = pct // 10
-                progress("正在发送开发者磁盘映像 %d%%" % min(pct, 100), pct)
+                progress("Sending the developer disk image %d%%" % min(pct, 100), pct)
         reply = s.recv(300)
         if reply.get("Status") != "Complete":
-            raise JitError("映像挂载服务没有接收磁盘映像：%s" % _mounter_error(reply))
-        progress("正在挂载开发者磁盘映像")
+            raise JitError("the image mounter didn't take the disk image: %s" % _mounter_error(reply))
+        progress("Mounting the developer disk image")
         s.send({"Command": "MountImage", "ImageType": "Personalized", "ImageSignature": ticket,
                 "ImageTrustCache": trustcache})
         reply = s.recv(300)
         if "Developer mode is not enabled" in str(reply.get("DetailedError") or ""):
-            raise JitError("开发者模式未开启：请在「设置 › 隐私与安全性」中开启，然后重试。")
+            raise JitError("Developer Mode is off: turn it on in Settings › Privacy & Security, then try again.")
         if reply.get("Status") != "Complete":
-            raise JitError("挂载开发者磁盘映像失败：%s" % _mounter_error(reply))
+            raise JitError("mounting the developer disk image failed: %s" % _mounter_error(reply))
     finally:
         s.close()
     log("jit: developer disk image mounted (personalized)")
@@ -586,7 +582,7 @@ class AppService:
         reply = self.x.recv()
         output = _d(reply, "CoreDevice.output")
         if not isinstance(output, dict):
-            raise JitError("设备拒绝了%s：%r" % (what, _d(reply, "CoreDevice.error")))
+            raise JitError("the device refused the %s: %r" % (what, _d(reply, "CoreDevice.error")))
         return output
 
     def launch(self, bundle_id, stopped, arguments=()):
@@ -599,17 +595,22 @@ class AppService:
             "options": {"arguments": list(arguments), "environmentVariables": {}, "standardIOUsesPseudoterminals": True,
                         "startStopped": stopped, "terminateExisting": True, "user": {"active": True},
                         "platformSpecificOptions": plistlib.dumps({}, fmt=plistlib.FMT_XML)},
-            "standardIOIdentifiers": {}}, "启动")
+            "standardIOIdentifiers": {}}, "launch")
         pid = _d(output, "processToken", "processIdentifier")
         if not isinstance(pid, int):
-            raise JitError("启动回复里没有进程 ID")
+            raise JitError("the launch answer has no process id")
         return pid
+
+    def kill(self, pid):
+        """Ends a process (SIGKILL)."""
+        self.invoke("com.apple.coredevice.feature.sendsignaltoprocess",
+                    {"process": {"processIdentifier": I64(pid)}, "signal": I64(9)}, "signal")
 
     def processes(self):
         """The processes running on the device (what iLoader X reads from
         DVT's device info; CoreDevice's list here, as `devicectl device info
         processes`)."""
-        return parse_processes(self.invoke("com.apple.coredevice.feature.listprocesses", {}, "进程列表"))
+        return parse_processes(self.invoke("com.apple.coredevice.feature.listprocesses", {}, "process list"))
 
 
 def parse_processes(output):
@@ -698,7 +699,7 @@ def open_gdb(session):
             log("jit: debugserver answered QStartNoAckMode with %r" % answer)
     except TimeoutError:
         gdb.conn.close()
-        raise JitError("debugserver 没有回复")
+        raise JitError("debugserver did not answer")
     except BaseException:
         gdb.conn.close()
         raise
@@ -729,17 +730,17 @@ def attach(gdb, pid):
         try:
             answer = resume(gdb, "vAttach;%x" % pid, timeout=20)
         except TimeoutError:
-            raise JitError("debugserver 没有回复附加请求")
+            raise JitError("debugserver did not answer the attach")
         if answer.startswith(("T", "S")):
             return
         if answer.startswith(("W", "X")):
-            raise JitError("应用在调试器附加之前就结束了（%s）。" % answer)
+            raise JitError("the app ended before the debugger attached (%s)." % answer)
         if not answer or answer.startswith("E"):
             log("jit: debugserver answered the attach with %r (attempt %d)" % (answer, attempt))
             if attempt == 1:
                 time.sleep(0.5)
                 continue
-            raise JitError("debugserver 无法附加（%s）。" % answer)
+            raise JitError("debugserver could not attach (%s)." % answer)
         log("jit: debugserver answered the attach with %r; going on, as StikDebug does" % answer[:40])
         return
 
@@ -782,13 +783,13 @@ def le_hex(v):
 def prepare_region(gdb, start, size):
     """Writes one byte to every 16 KiB page of the region, which makes the
     pages usable for JIT (StikDebug's prepare_memory_region), 128 writes a
-    round, then their answers."""
+    round, then their answers. The bytes made ready."""
     page = 16384
     if size <= 0:
-        return
+        return 0
     if size > LARGEST_REGION or start + size > 0xFFFFFFFFFFFFFFFF:
         log("jit: %d bytes asked for at %#x: more than any region, skipped" % (size, start))
-        return
+        return 0
     count = (size + page - 1) // page
     refused = 0
     for first in range(0, count, 128):
@@ -803,6 +804,7 @@ def prepare_region(gdb, start, size):
                 refused += 1
     log("jit: region ready at %#x (%d bytes, %d pages%s)"
         % (start, size, count, ", %d of them refused" % refused if refused else ""))
+    return size if not refused else (count - refused) * page
 
 
 def copy_memory(gdb, dest, src, size):
@@ -961,11 +963,12 @@ def debugger_signal(stop):
     return stop[1:3] in ("00", "02", "11")
 
 
-def serve(gdb, script):
+def serve(gdb, script, prepared=lambda size: None):
     """Answers the app's JIT requests until `script` lets go, as iLoader X
     1.6 does: "detached", "ended" when the app quit meanwhile, or
     "relaunched" when it ended with exit status 45, as LiveContainer does to
-    reopen itself into an app. Universal (universal.js): `brk #0xf00d` with
+    reopen itself into an app. `prepared` gets the size of each region it was
+    given. Universal (universal.js): `brk #0xf00d` with
     the call in x16 (0 lets go, 1 a region, allocated by debugserver when x0
     is 0), the legacy call given its region when it names one (a legacy app
     inside LiveContainer), else answered with an error (`LEGACY_REFUSED`),
@@ -992,7 +995,7 @@ def serve(gdb, script):
                 return "ended"
             unreadable += 1
             if unreadable >= 5:
-                raise JitError("debugserver 一直回复 %r" % stop[:40])
+                raise JitError("debugserver kept answering %r" % stop[:40])
             log("jit: debugserver answered %r; continuing" % stop[:40])
             stop = resume(gdb, "c")
             continue
@@ -1032,7 +1035,7 @@ def serve(gdb, script):
                     if page == 0:
                         log("jit: debugserver couldn't allocate %d bytes (%r)" % (x1, r))
                 if page:
-                    prepare_region(gdb, page, x1)
+                    prepared(prepare_region(gdb, page, x1))
                     gdb.command("P0=%s;thread:%s;" % (le_hex(page), tid))
             elif x16 == 2:
                 log("jit: the app sent a script for StikDebug's script engine: not run")
@@ -1042,7 +1045,7 @@ def serve(gdb, script):
             if x0 and x1:
                 # A legacy app (inside LiveContainer): its region, and the
                 # debugger stays, for the universal calls that may follow.
-                prepare_region(gdb, x0, x1)
+                prepared(prepare_region(gdb, x0, x1))
             else:
                 gdb.command("P0=%s;thread:%s;" % (le_hex(LEGACY_REFUSED), tid))
                 log("jit: the app made the legacy JIT call (brk #0x69) with nothing to prepare, answered with an "
@@ -1052,7 +1055,7 @@ def serve(gdb, script):
             if x0 == 0:
                 log("jit: the app asked for a region at address 0: skipped")
             else:
-                prepare_region(gdb, x0, size)
+                prepared(prepare_region(gdb, x0, size))
             if left is not None:
                 left -= 1
                 if left == 0:
@@ -1064,6 +1067,37 @@ def serve(gdb, script):
         else:
             return "detached"
         stop = resume(gdb, "c")
+
+
+class Served:
+    """An app siboot serves, as Tools › JIT shows it: `prepared`, the bytes
+    of JIT memory it was given; `pids`, its process, then those of
+    LiveContainer's multitask windows."""
+
+    def __init__(self, own, name, bundle_id, pid):
+        self.own, self.name, self.bundle_id = own, name, bundle_id
+        self.prepared, self.pids = 0, [pid]
+
+    def add(self, size):
+        with _serving_lock:
+            self.prepared += size
+
+    def quit(self):
+        """Quits the app, which ends its session: the debugger can't let go
+        of one that still asks for memory without it crashing at its next
+        request (SideInstaller's JITSession.quit)."""
+        apps = AppService(self.own)
+        try:
+            pids = list(self.pids)
+            apps.kill(pids[0])
+            for pid in pids[1:]:
+                # They end with LiveContainer. One that didn't would keep the session going.
+                try:
+                    apps.kill(pid)
+                except JitError as e:
+                    log("jit: the window (pid %d) isn't quit: %s" % (pid, e))
+        finally:
+            apps.close()
 
 
 _serving = []
@@ -1078,7 +1112,12 @@ def serving():
         return list(_serving)
 
 
-def _serve_on(own, gdb, script, name, bundle_id, pid, follow, owns=True):
+def sessions():
+    """The apps served now, as `Served`."""
+    return [t.app for t in serving() if hasattr(t, "app")]
+
+
+def _serve_on(own, gdb, script, name, bundle_id, pid, follow, owns=True, app=None):
     """Serves on the app's own tunnel (`own`), with what StikDebug keeps for a
     debug session: the device's heartbeat answered, and a-Shell kept running
     behind the app (silent audio): a request that comes while a-Shell is
@@ -1090,6 +1129,7 @@ def _serve_on(own, gdb, script, name, bundle_id, pid, follow, owns=True):
     time is lost. While LiveContainer is served, the apps it opens in
     multitask windows are attached to and served too; the tunnel is closed
     (`owns`) once they end as well."""
+    app = app or Served(own, name, bundle_id, pid)
     beating = threading.Event()
     # One heartbeat per tunnel: a multitask window shares LiveContainer's. On
     # the lockdown route lockdownd's answers already, and a second would end it.
@@ -1111,13 +1151,12 @@ def _serve_on(own, gdb, script, name, bundle_id, pid, follow, owns=True):
                     spare = open_gdb(own)
                 except Exception as e:
                     log("jit: no spare debugger connection (%s)" % e)
-        main = [pid]
         if follow and is_live_container(bundle_id):
-            threading.Thread(target=_watch_multitask, args=(own, main, name, bundle_id, watching, windows),
+            threading.Thread(target=_watch_multitask, args=(own, app, name, bundle_id, watching, windows),
                              daemon=True, name="multitask").start()
         relaunches = 0
         while True:
-            how = serve(gdb, script)
+            how = serve(gdb, script, app.add)
             if how == "relaunched" and process is not None and relaunches < LARGEST_RELAUNCHES:
                 found = _follow_relaunch(apps, process, spare, own, name)
                 spare = None
@@ -1126,7 +1165,7 @@ def _serve_on(own, gdb, script, name, bundle_id, pid, follow, owns=True):
                 relaunches += 1
                 gdb.conn.close()
                 gdb, process = found
-                main[0] = process[0]
+                app.pids[0] = process[0]
                 try:
                     spare = open_gdb(own)
                 except Exception:
@@ -1182,7 +1221,7 @@ def _follow_relaunch(apps, old, spare, own, name):
     return gdb, found
 
 
-def _watch_multitask(own, main, name, bundle_id, done, windows):
+def _watch_multitask(own, app, name, bundle_id, done, windows):
     """LiveContainer's multitask windows (its LiveProcess extension, a
     process per window): new ones are attached to by pid and served the
     universal calls on a thread of their own, as iLoader X does. What already
@@ -1203,7 +1242,7 @@ def _watch_multitask(own, main, name, bundle_id, done, windows):
                 return
             if seen is None:
                 seen = {p for p, _ in listed}
-            m = main[0]
+            m = app.pids[0]
             if m != folder_pid:
                 for p, path in listed:
                     if p == m:
@@ -1217,7 +1256,7 @@ def _watch_multitask(own, main, name, bundle_id, done, windows):
                     continue
                 log("jit: %s opened an app in a multitask window (pid %d, %s); attaching to it" % (name, p, path))
                 t = threading.Thread(target=_serve_window, args=(own, p, "%s multitask window (pid %d)" % (name, p),
-                                                                bundle_id), daemon=True, name="jit-window-%d" % p)
+                                                                bundle_id, app), daemon=True, name="jit-window-%d" % p)
                 windows.append(t)
                 t.start()
             done.wait(MULTITASK_INTERVAL)
@@ -1225,7 +1264,7 @@ def _watch_multitask(own, main, name, bundle_id, done, windows):
         apps.close()
 
 
-def _serve_window(own, pid, name, bundle_id):
+def _serve_window(own, pid, name, bundle_id, app):
     try:
         gdb = open_gdb(own)
         try:
@@ -1234,9 +1273,13 @@ def _serve_window(own, pid, name, bundle_id):
             gdb.conn.close()
             raise
     except Exception as e:
-        log("jit: %s：%s" % (name, e))
+        log("jit: %s: %s" % (name, e))
         return
-    _serve_on(own, gdb, UNIVERSAL_JS, name, bundle_id, pid, False, owns=False)
+    app.pids.append(pid)
+    try:
+        _serve_on(own, gdb, UNIVERSAL_JS, name, bundle_id, pid, False, owns=False, app=app)
+    finally:
+        app.pids.remove(pid)
 
 
 def _heartbeat(own, done):
@@ -1258,17 +1301,17 @@ def enable(session, open_own, bundle_id, name, progress, script, arguments=()):
     served = script != DETACH
     own = None
     if served:
-        progress("正在为 %s 连接" % name)
+        progress("Connecting for %s" % name)
         own = open_own()
     gdb = None
     handed = False
     try:
-        progress("正在启动 %s" % name)
+        progress("Starting %s" % name)
         # An app that is only attached and detached starts running: one started
         # stopped stayed frozen after the detach (BariStore's owner: JITProbe hung).
         pid = launch(own or session, bundle_id, served, arguments)
         log("jit: %s launched as pid %d" % (bundle_id, pid))
-        progress("正在附加调试器")
+        progress("Attaching the debugger")
         gdb = open_gdb(own or session)
         attach(gdb, pid)
         if not served:
@@ -1278,9 +1321,11 @@ def enable(session, open_own, bundle_id, name, progress, script, arguments=()):
                 gdb.command("D")
             except (TimeoutError, OSError):
                 pass
-            return "%s 已以 JIT 启动。" % name
+            return "%s started with JIT." % name
+        app = Served(own, name, bundle_id, pid)
         t = threading.Thread(target=_serve_on, args=(own, gdb, script, name, bundle_id, pid, True), daemon=True,
-                             name="jit-%s" % bundle_id)
+                             kwargs={"app": app}, name="jit-%s" % bundle_id)
+        t.app = app
         with _serving_lock:
             _serving.append(t)
         t.start()
@@ -1291,4 +1336,4 @@ def enable(session, open_own, bundle_id, name, progress, script, arguments=()):
                 gdb.conn.close()
             if own is not None:
                 own.close()
-    return "%s 已以 JIT 启动。请让 %s 在后台保持打开。" % (name, ashell.app_name())
+    return "%s started with JIT. Keep %s open in the background." % (name, ashell.app_name())

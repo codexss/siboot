@@ -1,7 +1,7 @@
 """The install line end to end, as a-Shell runs it: install.sh piped into
 dash against a local server (the build checked, a bad copy passed over for
-the next host), the `siboot` command it leaves, `siboot update` onto a newer
-build, and siboot itself started from the command: its first-start list, its
+the next host), the `sibootv` command it leaves, `sibootv update` onto a newer
+build, and siboot V itself started from the command: its first-start list, its
 page, a second `siboot` finding it, and `quit`.
 
     python3 -I tests/test_install.py"""
@@ -26,6 +26,7 @@ import helpers  # noqa: E402
 ASHELL = helpers.ROOT
 sys.path.insert(0, ASHELL)
 import build  # noqa: E402
+import siboot  # noqa: E402
 
 
 def make_build(version=None):
@@ -137,9 +138,9 @@ class InstallLine(unittest.TestCase):
                 time.sleep(0.1)
             else:
                 self.fail("siboot didn't start: %s" % lines)
-            self.assertIn("Next time, just type siboot.", lines)
+            self.assertIn("Next time, just type sibootv.", lines)
             url = next(l for l in lines if l.startswith("http://127.0.0.1:"))
-            self.assertIn(b"<title>siboot</title>", urllib.request.urlopen(url, timeout=10).read())
+            self.assertIn(b"<title>siboot V</title>", urllib.request.urlopen(url, timeout=10).read())
             port = url.split(":")[2].split("/")[0]
             req = urllib.request.Request(url + "api/action", data=b'{"action":"quit"}', method="POST", headers={
                 "Content-Type": "application/json", "Origin": "http://127.0.0.1:" + port})
@@ -156,9 +157,64 @@ class InstallLine(unittest.TestCase):
         r = subprocess.run(["/bin/dash"], input=self.script(), capture_output=True, env=env, timeout=60)
         out = r.stdout.decode()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("siboot runs in a-Shell or a-Shell mini", out)
-        self.assertIn("curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh", out)
+        self.assertIn("siboot V runs in a-Shell or a-Shell mini", out)
+        self.assertIn("curl -fsSL https://raw.githubusercontent.com/vaeann/siboot/%s/ashell/install.sh | sh"
+                      % siboot.BRANCH, out)
         self.assertEqual(os.listdir(os.path.join(home, "Documents")), [], "nothing is written")
+
+    def test_a_release_is_published_from_main(self):
+        """A version in the works ("2.6.0-wip") installs and updates from a
+        branch of its own, a release from main: install.sh and `siboot update`
+        from the same one."""
+        with open(build.INSTALL, encoding="utf-8") as f:
+            branch = re.search(r"^BRANCH=(\S+)$", f.read(), re.M).group(1)
+        self.assertEqual(branch, siboot.BRANCH)
+        self.assertEqual(branch == "main", "-" not in siboot.VERSION, (branch, siboot.VERSION))
+
+    def test_a_beta_comes_from_its_own_site(self):
+        """`build.py --beta`: the short install line, the command and `siboot
+        update` all go by the beta's site, with no SIBOOT_BASE."""
+        site, folder = Site(), tempfile.mkdtemp(prefix="siboot-beta-")
+        self.addCleanup(site.close)
+
+        def publish(version):
+            sha, _, _ = build.beta(site.url + "/", version, folder)
+            for name in ("install.sh", "ashell/install.sh", "ashell/bin/siboot.zip", "ashell/CHANGELOG.md"):
+                with open(os.path.join(folder, name), "rb") as f:
+                    site.files["/" + name] = f.read()
+            return sha
+
+        def siboot_says(*args):
+            r = subprocess.run([sys.executable, os.path.join(docs, "bin", "sibootv"), *args], capture_output=True, text=True,
+                               env=env)
+            return r.stdout + r.stderr
+
+        with open(build.INSTALL, "rb") as f:
+            before = f.read()
+        publish("2.6.0-beta.1")
+        home = tempfile.mkdtemp(prefix="siboot-home-")
+        docs = os.path.join(home, "Documents")
+        os.makedirs(docs)
+        env = self.env(home, "")
+        del env["SIBOOT_BASE"]
+        script = site.files["/install.sh"]
+        self.assertNotIn(b"githubusercontent.com/FrizzleM", b"\n".join(
+            l for l in script.splitlines() if not l.startswith(b"#")))
+        out = subprocess.run(["/bin/dash"], input=script, capture_output=True, timeout=60,
+                             env=dict(env, TERM_PROGRAM="Apple_Terminal")).stdout.decode()
+        self.assertIn("curl -fsSL %s/install.sh | sh" % site.url, out)
+        out = subprocess.run(["/bin/dash"], input=script, capture_output=True, timeout=60,
+                             env=dict(env, SIBOOT_NO_START="1")).stdout.decode()
+        self.assertIn("siboot V 2.6.0-beta.1 is installed.", out)
+        self.assertIn("siboot V 2.6.0-beta.1 is the newest.", siboot_says("update"))
+        sha = publish("2.6.0-beta.2")
+        self.assertIn("Updated to 2.6.0-beta.2.", siboot_says("update"))
+        self.assertEqual(siboot_says("--version").strip(), "siboot V 2.6.0-beta.2")
+        os.remove(os.path.join(docs, ".siboot", "app", "siboot-%s.zip" % sha[:16]))
+        self.assertIn("curl -fsSL %s/install.sh | sh" % site.url, siboot_says())
+        with open(build.INSTALL, "rb") as f:
+            self.assertEqual(f.read(), before, "siboot's own install.sh stays as it is")
+        self.assertEqual(siboot.BETA, "", "no other build is a beta")
 
     def test_only_what_a_shell_runs(self):
         """No heredoc (cat, an a-Shell command, read the terminal instead and
@@ -177,31 +233,31 @@ class InstallLine(unittest.TestCase):
         out = r.stdout.decode()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("The copy from %s is not the build this install line carries." % self.site.url[7:], out)
-        self.assertIn("siboot %s is installed." % build.version(), out)
-        self.assertIn("Next time, just type siboot.", out)
+        self.assertIn("siboot V %s is installed." % build.version(), out)
+        self.assertIn("Next time, just type sibootv.", out)
         docs = os.path.join(home, "Documents")
         self.assertFalse(os.path.exists(os.path.join(docs, ".siboot", "install")))
         app = os.path.join(docs, ".siboot", "app")
         with open(os.path.join(app, "current")) as f:
             self.assertEqual(f.read(), "siboot-%s.zip" % self.sha[:16])
-        command = os.path.join(docs, "bin", "siboot")
+        command = os.path.join(docs, "bin", "sibootv")
         self.assertTrue(os.access(command, os.X_OK))
         r = subprocess.run([sys.executable, command, "--version"], capture_output=True, text=True,
                            env=self.env(home, self.site.url))
-        self.assertEqual(r.stdout.strip(), "siboot %s" % build.version())
+        self.assertEqual(r.stdout.strip(), "siboot V %s" % build.version())
 
         # Nothing that matches: nothing installed, and said so.
         empty = tempfile.mkdtemp(prefix="siboot-home-")
         os.makedirs(os.path.join(empty, "Documents"))
         r = self.install(empty, self.site.url + "/bad " + self.site.url + "/none")
         self.assertIn("No answer from %s; trying the next." % self.site.url[7:], r.stdout.decode())
-        self.assertIn("Couldn't download siboot.", r.stdout.decode())
-        self.assertFalse(os.path.exists(os.path.join(empty, "Documents", "bin", "siboot")))
+        self.assertIn("Couldn't download siboot V.", r.stdout.decode())
+        self.assertFalse(os.path.exists(os.path.join(empty, "Documents", "bin", "sibootv")))
 
-        # `siboot update`: the newest, then a newer build in its place.
+        # `sibootv update`: the newest, then a newer build in its place.
         r = subprocess.run([sys.executable, command, "update"], capture_output=True, text=True,
                            env=self.env(home, self.site.url))
-        self.assertIn("siboot %s is the newest." % build.version(), r.stdout)
+        self.assertIn("siboot V %s is the newest." % build.version(), r.stdout)
         newer, newer_sha = make_build("9.9.9")
         site = Site()
         try:
@@ -214,13 +270,13 @@ class InstallLine(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(app)), ["current", "siboot-%s.zip" % newer_sha[:16]])
         r = subprocess.run([sys.executable, command, "--version"], capture_output=True, text=True,
                            env=self.env(home, self.site.url))
-        self.assertEqual(r.stdout.strip(), "siboot 9.9.9")
+        self.assertEqual(r.stdout.strip(), "siboot V 9.9.9")
 
     def test_siboot_runs_from_the_command(self):
         home = tempfile.mkdtemp(prefix="siboot-home-")
         os.makedirs(os.path.join(home, "Documents"))
         self.assertEqual(self.install(home, self.site.url).returncode, 0)
-        command = os.path.join(home, "Documents", "bin", "siboot")
+        command = os.path.join(home, "Documents", "bin", "sibootv")
         env = self.env(home, self.site.url)
         env["SIBOOT_DEVICE"] = "127.0.0.1:9"        # no iPhone: nothing is dialled
         p = subprocess.Popen([sys.executable, "-u", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -242,17 +298,17 @@ class InstallLine(unittest.TestCase):
             self.fail("no %r in %s" % (text, lines))
 
         try:
-            wait_for("Press Return to open siboot.")
+            wait_for("Press Return to open siboot V.")
             self.assertTrue(all(len(re.sub(r"\x1b\[[0-9;]*m", "", l)) <= 34 for l in lines), lines)
             p.stdin.write("\n")
             p.stdin.flush()
             wait_for("siboot runs in this window.")
             url = next(l for l in lines if l.startswith("http://127.0.0.1:"))
             page = urllib.request.urlopen(url, timeout=10).read()
-            self.assertIn(b"<title>siboot</title>", page)
+            self.assertIn(b"<title>siboot V</title>", page)
             state = json.loads(urllib.request.urlopen(url + "api/state", timeout=10).read())
             self.assertEqual(state["version"], build.version())
-            # A second `siboot` (another window) finds it.
+            # A second `sibootv` (another window) finds it.
             r = subprocess.run([sys.executable, command], capture_output=True, text=True, env=env, timeout=30)
             self.assertIn("siboot is running already.", r.stdout)
             self.assertIn(url, r.stdout)
@@ -262,7 +318,7 @@ class InstallLine(unittest.TestCase):
             p.stdin.write("quit\n")
             p.stdin.flush()
             self.assertEqual(p.wait(20), 0)
-            wait_for("siboot closed. Type siboot to open it again.")
+            wait_for("siboot V closed. Type sibootv to open it again.")
         finally:
             if p.poll() is None:
                 p.kill()

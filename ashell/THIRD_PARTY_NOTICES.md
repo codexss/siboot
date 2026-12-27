@@ -9,8 +9,9 @@ its XPC included), `siboot/pairing` (the pairable host, its ways to
 mDNSResponder, the pairing flow), `siboot/sign` (the .p12 reader and writer
 included), `crypto.py`, `der.py`, `srp.py`, `http.py`, `log.py`, `state.py`,
 `held.py`, `ashell.py`, `launcher.py`, `certs/`, and the tests that came with
-it (`tests/` but `test_siboot.py` and `test_install.py`, with
-`tests/peers/`); `app.py`, `main.py`, `web.py` and the page's Picture in
+it (`tests/`'s `test_apple.py`, `test_device.py`, `test_engine.py`,
+`test_pairing.py`, `test_sign.py` and `test_tcp.py`, with `helpers.py`,
+`mock_pairing_device.py` and `peers/`); `app.py`, `main.py`, `web.py` and the page's Picture in
 Picture follow its `app.py`, `main.py`, `web.py` and `page.html`. siboot
 changed it where it differs from a store: its names, `~/Documents/.siboot`,
 the certificate's machine name ("siboot"), the anisette server chosen in a
@@ -41,14 +42,11 @@ with their tests in `tests/test_device.py` and `tests/test_siboot.py`.
 StikDebug's scripts (AGPL) are not copied: their behaviour is written again,
 as BariStore and iLoader X write it.
 
-The full-screen page (`siboot/bridge.py`, added in this Chinese fork's
-2.4.0-zh.2) is adapted from BariStore 1.5.0/1.5.1's `baristore/bridge.py`
-on its `main` branch, under the same MIT licence below (Copyright (c) 2026
-BariStore contributors): presenting the page in a web view of the program's
-own over a-Shell's root view controller, hiding a-Shell's navigator bar in
-the fallback, putting a-Shell back as the program quits, and handing the
-view to the next build at an update. BariStore's link catching, Home Screen
-icon, background task and iPad window handling are not taken.
+From BariStore 1.6.9 (`2fd0900`), written again for siboot: its store in a view
+of its own over a-Shell (its `bridge.py`), which is `bridge.py`, `objc.py` and
+`web.py`'s `Web.watch` here; and what a Shortcut's command needs (its 1.4.1 and
+1.4.2), which is `main.py`'s `Shortcut` and `task_taker`, and `ashell.py`'s
+`context` and `progress`.
 
 ```
 MIT License
@@ -94,11 +92,48 @@ heartbeat and CoreDeviceProxy, and the personalized disk image below iOS 26.4
 SideInstaller's own releases from its GitHub releases when it installs them;
 it doesn't redistribute them.
 
+Customize, a certificate of one's own, the location, Side by Side, the reports, the
+sounds and the translations are SideInstaller's too, written again in Python
+(`customize.py`, `tweaks.py`, `owncert.py`, `location.py`, `routes.py`,
+`planner.py`, `maps.py`, `sidebyside.py`, `report.py`, `redact.py`, `sounds.py`,
+`assets/lang`). SideInstaller made its Customize after
+[Feather](https://github.com/khcrysalis/Feather)'s.
+
+## SideStore
+
+Settings › Developer portal and the anisette server's Client config do what
+[SideStore](https://github.com/SideStore/SideStore)'s do (its develop branch at
+`0a83c78`). Its source was read for facts: which of Apple's requests the portal
+answers and what their fields are called, and the names in its config file and
+its settings, so that either app reads the other's. None of its code is copied.
+
+## idevice
+
+The messages that set a location (`siboot/device/dvt.py`), the pairing with
+someone else's iPhone (`siboot/pairing/trust.py`) and the lockdown route
+(`siboot/device/lockdown.py`) are written in Python from what
+[idevice](https://github.com/jkcoxson/idevice) by Jackson Coxson does, under the
+MIT licence.
+
+## ElleKit
+
+`siboot/assets/CydiaSubstrate` is [ElleKit](https://github.com/tealbathingsuit/ellekit),
+built from the source SideInstaller vendors (its `scripts/build-ellekit.sh`).
+It goes into an app only when a tweak added in Customize needs it. BSD
+3-Clause; the licence is in `siboot/assets/ElleKit-LICENSE.txt`.
+
+## The map in Tools › Location
+
+Map pictures, streets and speed limits are © OpenStreetMap contributors
+(ODbL). siboot asks three free public servers for them as they're needed:
+OpenStreetMap's own for the pictures, FOSSGIS's Valhalla for routes and
+komoot's Photon for searches.
+
 ## What it runs on
 
 a-Shell's own Python (3.13) and its standard library, and `cryptography`
 (Apache-2.0 OR BSD-3-Clause), which a-Shell ships (3.4.8): nothing is
-installed with pip, and no library is carried here. TLS to the web is
+installed with pip, and the one library carried here is ElleKit, for tweaks. TLS to the web is
 Python's `ssl`; the tunnel's TLS-PSK is BariStore's own.
 
 Test-only (not in the program): `tests/peers/smolpeer` uses `smoltcp` (0BSD) as

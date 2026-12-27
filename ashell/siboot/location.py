@@ -1,116 +1,110 @@
-"""工具 › 模拟定位的后端（最小版）：把这台设备告诉成在某个经纬度，
-或恢复它自己的真实位置。走苹果开发者工具服务（device/dvt.py，
-SideInstaller 的 Location 页、Xcode 的 Simulate Location 用的就是它），
-需要开发者磁盘镜像在设备上，和 JIT 一样（app.jit_device /
-app.developer_device 负责）。
+"""Tools › Location: where this iPhone is told it is. SideInstaller's
+Location page (LocationView.swift): a place set through Apple's developer
+tools (device/dvt.py), which needs the developer disk image, as JIT does;
+saved places; and routes, from a file (routes.py) or planned along streets
+(planner.py), that the iPhone then moves along.
 
-iOS 只在设定位置的那条连接还开着时保留模拟位置，隔一阵没再告诉它
-也会掉。所以一条线程独占那条隧道、每 4 秒重发一次，静音保活
-（awake.py）让 a-Shell 切到后台还继续跑。
+iOS gives an iPhone its own location back once the connection that set
+another one ends, and when it isn't told again for a while. So a thread holds
+that connection, on a tunnel no other task uses, and sends the place every
+4 s, or where a route has got to every half second; and silent audio keeps
+a-Shell running behind the app the location is for (awake.py)."""
 
-上游 parity-2.6.0 的 location.py 还有地图、路线、收藏，这里全砍掉，
-只留定点、恢复、保活重发、状态查询。接线（app.py）要给的只有：
-一个 app 对象，带 developer_device(用途) 或现有的 jit_device()、
-status(文字)；hand_over(隧道) 和 note(工具, 标题, error=…) 有就用，
-没有时本模块自己做等效的（把 app.session 让出来、走 note_failure）。
-"""
-
-import math
+import base64
+import json
+import os
 import threading
 import time
 
-from . import awake
+from . import awake, maps, planner, routes, state
 from .device import dvt, tcp
 from .log import line as log
 
-TITLE = "模拟定位"
+TITLE = "Location spoofing"
 RESEND = 4              # s between sends of a place that's held (StikDebug's)
+TICK = 0.5              # s between sends along a route
 FAILED = 3              # sends in a row: a connection that has died can still look open
+STAY, AGAIN, RESET = "stay", "again", "reset"       # what a route does at its end
+ENDS = (STAY, AGAIN, RESET)
 
-CLOSED = ("保持模拟位置的连接断了，这台设备已回到自己的真实位置。"
-          "重新设定位置即可继续。")
+CLOSED = ("The connection that held the location closed, so this iPhone goes back to its own. Set the location again "
+          "to go on.")
 
 
 class LocationError(Exception):
     pass
 
 
+class Playing:
+    """A route on its way."""
+
+    def __init__(self, timeline, planned):
+        self.timeline, self.planned = timeline, planned
+        self.started = time.monotonic()     # when it would have left, had it never paused
+        self.elapsed = 0.0
+        self.paused = False
+
+
 def _point(at):
     """The (latitude, longitude) the page or a command sent, or an error in
     words."""
     if isinstance(at, (list, tuple)) and len(at) == 2 and all(
-            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-            for v in at) and -90 <= at[0] <= 90 and -180 <= at[1] <= 180:
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in at) and routes.valid(*at):
         return float(at[0]), float(at[1])
-    raise LocationError("这不是有效的经纬度。")
+    raise LocationError("That isn't a valid coordinate.")
 
 
-def _shown(point):
-    return "%.5f, %.5f" % point
+def saved():
+    """The saved places: [{"id", "name", "at"}]."""
+    try:
+        listed = json.loads(state.read_text("places.json", "[]"))
+        return [{"id": int(p["id"]), "name": str(p["name"]), "at": list(_point(p["at"]))} for p in listed]
+    except (ValueError, KeyError, TypeError, LocationError):
+        return []
 
 
 class Location:
     def __init__(self, app):
         self.app = app
         self.lock = threading.RLock()       # what's below
-        self.sending = threading.Lock()     # one message at a time to the device; taken before `lock`, never after
+        self.sending = threading.Lock()     # one message at a time to the iPhone; taken before `lock`, never after
         self.session = self.sim = None      # the tunnel and the service on it, while a place is held
         self.over = self.release = None     # what ends its thread, and what lets a-Shell stop again
-        self.at = None                      # where the device is told it is
-        self.since = None                   # monotonic time the place was first set, for `shown`
+        self.at = None                      # where the iPhone is told it is
+        self.playing = None
+        self.places = saved()
+        self.stops, self.numbers = [], 0
+        self.mode, self.from_here = routes.DRIVE, True
+        self.route = self.planned = None    # the way on the map: from a file or planned, one at a time
+        self.asked = None                   # the plan that's on its way
+        self.speed, self.end = routes.WALK, STAY
+        self.way = 0                        # which way is on the map: the page asks for its points once it changes
 
     # ------------------------------------------------------------ the page
 
     def shown(self):
-        """What the page shows of it: {"active", "at", "since"}; `at` is
-        [latitude, longitude] or None, `since` seconds held or None."""
+        """What the page shows of it."""
         with self.lock:
-            return {"active": self.sim is not None,
-                    "at": list(self.at) if self.at else None,
-                    "since": int(time.monotonic() - self.since) if self.since is not None else None}
+            p, planned, route = self.playing, self.planned, self.route
+            return {
+                "at": self.at and list(self.at), "places": list(self.places), "stops": list(self.stops),
+                "mode": self.mode, "from_here": self.from_here, "speed": self.speed, "end": self.end, "way": self.way,
+                "route": route and {"name": route.name, "distance": route.distance,
+                                    "speeds": [[s, route.duration(s)] for s in route.speeds]},
+                "planned": planned and {"mode": planned.mode, "distance": planned.distance, "mapped": planned.mapped,
+                                        "duration": planned.timeline.duration,
+                                        "start": planned.start and list(planned.start)},
+                "playing": p and {"elapsed": p.elapsed, "duration": p.timeline.duration, "paused": p.paused,
+                                  "planned": p.planned is not None,
+                                  "road": p.planned and p.planned.road(p.elapsed)._asdict()},
+            }
 
-    # ------------------------------------------------------------ what app gives
-
-    def _device(self):
-        """A session with the developer disk image on, from app: the
-        generalised developer_device(TITLE) when app.py grows one, else
-        today's jit_device() (same tunnel and image; only its download
-        prompt still says JIT)."""
-        developer = getattr(self.app, "developer_device", None)
-        if callable(developer):
-            return developer(TITLE)
-        jit_device = getattr(self.app, "jit_device", None)
-        if callable(jit_device):
-            return jit_device()
-        raise LocationError("模拟定位需要开发者磁盘镜像，但现在拿不到设备连接。")
-
-    def _hand_over(self, s):
-        """`s` is kept by this module from here on: the next task must open
-        a tunnel of its own, not share (and close) this one."""
-        hand_over = getattr(self.app, "hand_over", None)
-        if callable(hand_over):
-            hand_over(s)
-            return
-        lock = getattr(self.app, "session_lock", None)
-        if lock is not None:
-            with lock:
-                if getattr(self.app, "session", None) is s:
-                    self.app.session = None
-        elif getattr(self.app, "session", None) is s:
-            self.app.session = None
-
-    def _note(self, error):
-        """Says what happened with no task to show it in (the held
-        connection died behind another app)."""
-        note = getattr(self.app, "note", None)
-        if callable(note):
-            note("location", TITLE, error=error)
-            return
-        note_failure = getattr(self.app, "note_failure", None)
-        if callable(note_failure):
-            note_failure("location", TITLE, error)
-        else:
-            log("定位：%s" % error)
+    def drawn(self):
+        """The way on the map, as few points as it takes."""
+        with self.lock:
+            way, number = self.planned or self.route, self.way
+        points = routes.drawn(way.points) if way else []
+        return {"way": number, "points": [[round(a, 5), round(b, 5)] for a, b in points]}
 
     # ------------------------------------------------------------ holding a place
 
@@ -118,17 +112,15 @@ class Location:
         """The connection the location is held on, unless it's open."""
         if self.sim is not None:
             return
-        s = self._device()
-        status = getattr(self.app, "status", None)
-        if callable(status):
-            status("正在打开定位服务")
+        s = self.app.developer_device(TITLE)
+        self.app.status("Opening the location service")
         sim = dvt.LocationSimulation.open(s)
-        self._hand_over(s)
+        self.app.hand_over(s)
         with self.lock:
             self.session, self.sim = s, sim
 
     def _close(self, clear):
-        """Lets go of the connection, and of a-Shell. `clear`: the device's
+        """Lets go of the connection, and of a-Shell. `clear`: the iPhone's
         own location is asked for first; the connection's end gives it back
         too."""
         with self.sending:
@@ -142,7 +134,7 @@ class Location:
                     try:
                         sim.clear(timeout=5)
                     except Exception as e:
-                        log("定位：没能恢复真实位置（%s）；连接断开后也会恢复" % e)
+                        log("location: not reset (%s); its connection's end does it" % e)
                 sim.close()
             if session is not None:
                 session.close()
@@ -150,106 +142,386 @@ class Location:
             release()
 
     def _forget(self):
-        """Nothing is held any more."""
+        """Nothing is held any more: a route planned from there wouldn't start
+        there."""
         with self.lock:
-            self.at = self.since = None
+            held, self.at, self.playing = self.at, None, None
+            if held and self.from_here:
+                self._drop_plan()
 
     def _send(self, point):
         with self.sending:
             if self.sim is None:
-                raise tcp.TcpError("连接已关闭")
+                raise tcp.TcpError("the connection closed")
             self.sim.set(*point)
             with self.lock:
                 self.at = point
-                if self.since is None:
-                    self.since = time.monotonic()
 
     def _put(self, point):
-        """Tells the device it's at `point` and goes on telling it, in a
-        thread: the connection is opened first when there's none. One that
-        closed without a word is opened again."""
+        """Tells the iPhone it's at `point` and goes on telling it, in a task:
+        the connection is opened first when there's none. One that closed
+        without a word is opened again."""
         while True:
             kept = self.sim is not None
             try:
                 self._open()
                 self._send(point)
                 break
-            except Exception:
+            except Exception as e:
                 self._close(clear=False)
                 if not kept:
                     self._forget()
                     raise
-                log("定位：保持位置的连接已断开；正在重新打开")
+                log("location: the connection had closed (%s); opening it again" % e)
         with self.lock:
             if self.over is None:
                 self.over, self.release = threading.Event(), awake.hold()
-                threading.Thread(target=self._keep, args=(self.over,), daemon=True,
-                                 name="location").start()
+                threading.Thread(target=self._keep, args=(self.over,), daemon=True, name="location").start()
 
     def _keep(self, over):
-        """The thread that goes on telling the device where it is, every
-        RESEND s, until it's `over`."""
-        failed = 0
-        while not over.wait(RESEND):
+        """The thread that goes on telling the iPhone where it is, until it's
+        `over`."""
+        failed, tried = 0, time.monotonic()
+        while not over.wait(TICK):
             with self.sending:
+                now = time.monotonic()
                 with self.lock:
-                    sim, point = self.sim, self.at
-                    if over.is_set() or sim is None or point is None:
+                    sim, p, point = self.sim, self.playing, self.at
+                    if over.is_set() or sim is None:
                         return
-                error = None
+                    moving = p is not None and not p.paused
+                    if moving:
+                        elapsed = min(now - p.started, p.timeline.duration)
+                        point = p.timeline.at(elapsed)
+                    elif now - tried < RESEND:
+                        continue
+                error, tried = None, now
                 try:
                     sim.set(*point)
                 except Exception as e:
                     error = e
                 else:
                     failed = 0
+                    with self.lock:
+                        self.at = point
+                        if moving:
+                            p.elapsed = elapsed
             if error is None:
+                if moving and elapsed >= p.timeline.duration:
+                    self._arrived(p)
                 continue
             failed += 1
-            log("定位：重发位置失败（%s）" % error)
+            log("location: not sent (%s)" % error)
             if isinstance(error, tcp.TcpError) or failed >= FAILED:
                 self._close(clear=False)
                 self._forget()
-                self._note(CLOSED)
+                self.app.note("location", TITLE, error=CLOSED)
                 return
+            if moving:
+                # The iPhone stays where it got to, and is told so again below.
+                self._halt(p)
+                self.app.note("location", TITLE, error="The route stopped: %s." % str(error).rstrip("."))
+
+    def _halt(self, p):
+        """Ends the route `p` where it is. False when it isn't playing."""
+        with self.lock:
+            if self.playing is not p or p is None:
+                return False
+            self.playing = None
+            return True
+
+    def _arrived(self, p):
+        with self.lock:
+            end = self.end
+            if end == AGAIN and p.timeline.duration > 0 and self.playing is p:
+                p.started, p.elapsed = time.monotonic(), 0.0
+                log("location: the route's end, starting again")
+                return
+        if not self._halt(p):
+            return
+        if end == RESET:
+            self._close(clear=True)
+            self._forget()
+            said = "Route finished. This iPhone is using its own location again."
+        else:
+            said = "Route finished. This iPhone stays at its last point."
+        self.app.note("location", TITLE, result=said)
 
     # ------------------------------------------------------------ what tasks do
 
-    def set(self, at, name=""):
-        """Tells the device it's at `at` ([latitude, longitude]), called
-        `name` where that's a place the page named. Opens the dedicated
-        tunnel first when none is held; may ask for the disk image
-        download, so it belongs in a task. Returns words for the page."""
+    def set(self, at, name="", put=None):
+        """Tells the iPhone it's at `at`, called `name` where that's a saved
+        place."""
         point = _point(at)
-        self._put(point)
-        log("定位：已设定模拟位置")
-        return "位置已设为 %s。" % (name or _shown(point))
+        with self.lock:
+            self.playing = None
+        (put or self._put)(point)
+        with self.lock:
+            if self.from_here:
+                self._drop_plan()       # it started where the iPhone was
+        log("location: set to %s" % routes.shown(point))
+        return "Location set to %s." % (name or routes.shown(point))
+
+    def play(self):
+        """Puts the iPhone at the way's first point and moves it along."""
+        with self.lock:
+            if self.playing is not None:
+                raise LocationError("A route is playing already.")
+            planned = self.planned
+            if planned is None and self.route is None:
+                raise LocationError("Plan a route or import one first.")
+            timeline = planned.timeline if planned else self.route.timeline(self.speed)
+        self._put(timeline.points[0])
+        with self.lock:
+            self.playing = Playing(timeline, planned)
+        log("location: playing %s, %d s" % ("a planned route" if planned else "a route from a file",
+                                            timeline.duration))
+        return ""
+
+    def travel(self, to, name="", start=None, start_name="", mode=routes.WALK):
+        """Plans a route to a place and plays it, from `start` or else from
+        where the iPhone is told it is: Shortcuts' Travel to Place in
+        SideInstaller. The page shows it as if it had been planned there."""
+        ends = ([(start, start_name)] if start else []) + [(to, name)]
+        with self.lock:
+            if not start and self.at is None:
+                raise LocationError("Set a location first, or say where the route starts.")
+            self.playing = None
+            self.mode, self.from_here, self.end = mode if mode in planner.COSTING else routes.WALK, not start, STAY
+            self.stops = []
+            self._drop_plan()
+        for at, called in ends:
+            self.add_stop(at, called)
+        changed = self.find_route()
+        if changed:
+            raise LocationError(changed)
+        planned = self.planned
+        self.play()
+        return "Route started: %s." % routes.in_words(planned.distance, planned.timeline.duration)
+
+    def play_file(self, data, file_name, speed=""):
+        """Plays the way in a file, at `speed` or else as it was recorded, or
+        walking: SideInstaller's Play GPX Route."""
+        with self.lock:
+            self.playing = None
+        spot = self.load(data, file_name).get("place")
+        if spot:
+            return self.set(spot, os.path.splitext(file_name)[0])
+        self.choose(speed=speed, end=STAY)
+        route = self.route
+        self.play()
+        return "Route started: %s." % routes.in_words(route.distance, route.duration(self.speed))
+
+    def ask(self, r):
+        """What a command asks for, in a task: `r` as the page's requests are."""
+        name = str(r.get("name") or "")
+        if r.get("do") == "travel":
+            return self.travel(r.get("at"), name, r.get("start"), str(r.get("start_name") or ""), r.get("mode"))
+        if r.get("do") == "file":
+            return self.play_file(base64.b64decode(r.get("data") or ""), name or "Route", r.get("speed"))
+        return self.set(r.get("at"), name)
+
+    def find_route(self):
+        """Plans a route through the stops, from where the iPhone is told it
+        is when that's how it's set."""
+        with self.lock:
+            self._still("plan another")
+            start = self.at if self.from_here else None
+            stops, mode = ([start] if start else []) + [tuple(s["at"]) for s in self.stops], self.mode
+            self.asked = asked = object()
+        if len(stops) < 2:
+            raise LocationError("Add one more stop to plan a route." if stops else "Add two stops to plan a route.")
+        self.app.mobile.require_internet("route")
+        self.app.status("Finding the route")
+        planned = planner.plan(stops, mode, self.app.check_cancel)
+        planned.start = start
+        with self.lock:
+            if self.asked is not asked:
+                return "The stops changed meanwhile. Find the route again."
+            self.route, self.planned, self.asked = None, planned, None
+            self.way += 1
+        log("location: planned a %s route through %d places: %d points, %d m, %d s%s" % (
+            mode, len(stops), len(planned.points), planned.distance, planned.timeline.duration,
+            "" if planned.mapped is None else ", %d%% of the limits mapped" % (planned.mapped * 100)))
+        return ""
+
+    # ------------------------------------------------------------ what's done at once
 
     def move(self, at, name=""):
         """`set` with no task, while the connection is open. None when it
-        takes one (no connection held, or the send failed)."""
+        takes one."""
         if self.sim is None:
             return None
         try:
-            point = _point(at)
-            self._send(point)
+            return self.set(at, name, self._send)
         except LocationError:
             raise
         except Exception as e:
-            log("定位：没能直接移动位置：%s" % e)
+            log("location: not moved at once: %s" % e)
             return None
-        return "位置已设为 %s。" % (name or _shown(point))
 
     def reset(self):
-        """The device's own location again. Safe when nothing is held."""
+        """The iPhone's own location again."""
         self._close(clear=True)
         self._forget()
-        log("定位：已恢复真实位置")
-        return "已恢复真实位置。这台设备正在使用自己的位置。"
+        log("location: reset")
+        return "Location reset. This iPhone is using its own again."
+
+    def _still(self, what):
+        if self.playing is not None:
+            raise LocationError("A route is playing. Stop it to %s." % what)
+
+    def _drop_plan(self):
+        """Forgets the planned route, and one that's on its way, once what it
+        was made from changed. One that's playing goes on."""
+        if self.playing is not None and self.playing.planned is not None:
+            return
+        self.asked = None
+        if self.planned is not None:
+            self.planned = None
+            self.way += 1
+
+    def pause(self):
+        with self.lock:
+            if self.playing is not None:
+                self.playing.paused = True
+
+    def resume(self):
+        with self.lock:
+            p = self.playing
+            if p is not None and p.paused:
+                p.started, p.paused = time.monotonic() - p.elapsed, False
+
+    def stop(self):
+        """Ends the route where it has got to, and keeps the iPhone there."""
+        if not self._halt(self.playing):
+            raise LocationError("No route is playing.")
+        self.app.note("location", TITLE, result="Route stopped. This iPhone stays where it got to.")
+
+    def choose(self, mode=None, from_here=None, speed=None, end=None):
+        """How a route is travelled. Its end can change on the way."""
+        with self.lock:
+            if mode in planner.COSTING and mode != self.mode:
+                self._still("change it")
+                self.mode = mode
+                self._drop_plan()
+            if isinstance(from_here, bool) and from_here != self.from_here:
+                self._still("change it")
+                self.from_here = from_here
+                self._drop_plan()
+            if self.route is not None and speed in self.route.speeds:
+                self._still("change it")
+                self.speed = speed
+            if end in ENDS:
+                self.end = end
+
+    def load(self, data, file_name):
+        """A route from a file: kept as the way on the map. A file with one
+        spot in it only says where that is, and the page moves the map there:
+        {"place": …}."""
+        route = routes.read(data, file_name)
+        if route.single:
+            return {"place": list(route.points[0])}
+        with self.lock:
+            self._still("import another")
+            self.asked = self.planned = None
+            self.route, self.speed = route, route.speeds[0]
+            self.way += 1
+        log("location: a route from a file: %d points, %d m%s" % (len(route.points), route.distance,
+                                                                  ", timed" if route.times else ""))
+        return {"way": self.way}
+
+    def drop(self):
+        """Takes the way off the map."""
+        with self.lock:
+            self._still("remove it")
+            self.route = self.planned = self.asked = None
+            self.way += 1
+
+    # ------------------------------------------------------------ stops
+
+    def _stops(self):
+        if self.playing is not None and self.playing.planned is not None:
+            raise LocationError("The route is playing. Stop it to change its stops.")
+
+    def add_stop(self, at, name=""):
+        """Adds a stop. One with no name is looked up, and named once the
+        answer comes."""
+        point = _point(at)
+        with self.lock:
+            self._stops()
+            self.numbers += 1
+            stop = {"id": self.numbers, "name": name.strip(), "at": list(point)}
+            self.stops.append(stop)
+            self._drop_plan()
+        if not stop["name"]:
+            threading.Thread(target=self._name, args=(stop,), daemon=True, name="stop").start()
+
+    def _name(self, stop):
+        try:
+            name = maps.name_of(*stop["at"])
+        except maps.MapError as e:
+            log("location: a stop's name: %s" % e)
+            return
+        with self.lock:
+            stop["name"] = stop["name"] or name
+
+    def _stop_at(self, number):
+        at = next((i for i, s in enumerate(self.stops) if s["id"] == number), None)
+        if at is None:
+            raise LocationError("That stop isn't there any more.")
+        return at
+
+    def move_stop(self, number, by):
+        with self.lock:
+            self._stops()
+            at = self._stop_at(number)
+            to = at + (1 if by > 0 else -1)
+            if 0 <= to < len(self.stops):
+                self.stops[at], self.stops[to] = self.stops[to], self.stops[at]
+                self._drop_plan()
+
+    def remove_stop(self, number):
+        with self.lock:
+            self._stops()
+            del self.stops[self._stop_at(number)]
+            self._drop_plan()
+
+    def clear_stops(self):
+        with self.lock:
+            self._stops()
+            self.stops = []
+            self._drop_plan()
+
+    # ------------------------------------------------------------ saved places
+
+    def _save(self):
+        state.write_private(state.path("places.json"), json.dumps(self.places))
+
+    def save_place(self, name, at):
+        """Saved under its coordinate when it isn't given a name."""
+        point = _point(at)
+        with self.lock:
+            self.places = saved()       # a command can have changed them meanwhile
+            place = {"id": max([p["id"] for p in self.places] + [0]) + 1, "name": name.strip() or routes.shown(point),
+                     "at": list(point)}
+            self.places = self.places + [place]
+            self._save()
+        return place
+
+    def rename_place(self, number, name):
+        with self.lock:
+            self.places = [dict(p, name=name.strip() or routes.shown(tuple(p["at"]))) if p["id"] == number else p
+                           for p in saved()]
+            self._save()
+
+    def delete_place(self, number):
+        with self.lock:
+            self.places = [p for p in saved() if p["id"] != number]
+            self._save()
 
     def shut(self):
         """siboot ends, or starts again into a new build."""
         if self.sim is not None:
-            log("定位：siboot V 结束，恢复真实位置")
+            log("location: given back as siboot ends")
             self._close(clear=True)
-            self._forget()

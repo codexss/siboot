@@ -18,12 +18,13 @@ import threading
 import time
 import unittest
 import uuid
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402,F401  (a scratch SIBOOT_HOME)
 import mock_pairing_device  # noqa: E402
-from siboot import awake, crypto  # noqa: E402
+from siboot import awake, crypto, state  # noqa: E402
 from siboot.device import jit, rppairing, session, tls_psk, xpc  # noqa: E402
 from siboot.pairing import identity, netinfo, tlv8  # noqa: E402
 
@@ -173,13 +174,49 @@ class Serve(unittest.TestCase):
             jit._serving.append(t)
         t.start()
         t.join(5)
-        self.assertEqual(jit.serving(), [])
+        self.assertEqual((jit.serving(), jit.sessions()), ([], []))
         self.assertEqual((gdb.sent[-1], closed), ("D", ["conn", "own"]))
         self.assertEqual(awake._holders, 0, "the silent audio is let go")
         # A tunnel that goes ends the serving quietly, its connections closed.
         broken = FakeGdb([], {}, closed)
         jit._serve_on(own, broken, jit.UNIVERSAL_JS, "App", "a.b", 9, False)
         self.assertEqual(closed, ["conn", "own", "conn", "own"])
+
+    def test_what_the_page_shows_of_a_session(self):
+        """The memory it was given, and Quit: LiveContainer first, then the
+        windows, one of which ended with it."""
+        app = jit.Served("tunnel", "App", "a.b", 9)
+        gdb = FakeGdb([stop(0x100, 0, 0x8000, 1), stop(0x200, 0x5000000, 0x4000), stop(0x300, x16=0)],
+                      {0x100: BRK(0xF00D), 0x200: BRK(0x69), 0x300: BRK(0xF00D)})
+        self.assertEqual(jit.serve(gdb, jit.UNIVERSAL_JS, app.add), "detached")
+        self.assertEqual(app.prepared, 0xC000)
+        app.pids += [11, 12]
+        killed, closed = [], []
+
+        class Apps:
+            def __init__(self, session):
+                killed.append(session)
+
+            def kill(self, pid):
+                killed.append(pid)
+                if pid == 11:
+                    raise jit.JitError("no such process")
+
+            def close(self):
+                closed.append(1)
+
+        with mock.patch.object(jit, "AppService", Apps):
+            app.quit()
+        self.assertEqual((killed, closed), (["tunnel", 9, 11, 12], [1]))
+
+    def test_quit_sends_a_signal(self):
+        sent = []
+        apps = jit.AppService.__new__(jit.AppService)
+        apps.invoke = lambda feature, input, what: sent.append((feature, input))
+        apps.kill(512)
+        feature, input = sent[0]
+        self.assertEqual(feature, "com.apple.coredevice.feature.sendsignaltoprocess")
+        self.assertEqual((input["process"]["processIdentifier"], input["signal"]), (512, 9))
 
     def test_output_comes_before_the_stop(self):
         # What the app prints comes as O packets ahead of the stop: read past, never answered with another "c".
@@ -453,6 +490,8 @@ class TlsPsk(unittest.TestCase):
                 finally:
                     server.kill()
 
+    @unittest.skipUnless(hasattr(ssl.SSLContext, "set_psk_server_callback"),
+                         "this OpenSSL has no PSK server callback")
     def test_wrong_key_fails(self):
         a, b = socket.socketpair()
         ctx = psk_server_context()
@@ -626,6 +665,27 @@ class Finding(unittest.TestCase):
         self.assertEqual(session._sweep(ports, lambda pct: None, wait=1.0), device.getsockname()[1])
         self.assertIsNone(session._sweep(closed, shown.append, window=8, rate=100, wait=1.0))
         self.assertTrue(shown and shown == sorted(shown) and shown[-1] == 99)
+
+    def test_the_device_ip_that_was_set(self):
+        """Settings' Device IP is dialled, unless it's this iPhone's own
+        address, which would answer itself."""
+        dialled = []
+        state.save_settings({"device_ip": "10.8.0.1/32"})
+        self.addCleanup(lambda: state.save_settings({"device_ip": ""}))
+        self.assertEqual((session.loopback(), session.lockdown_endpoint()),
+                         ("10.8.0.1", session.LockdownAt("10.8.0.1", 62078)))
+        tunnel = lambda own: ("utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1500\n\tinet %s --> %s "
+                              "netmask 0xffffff00\n" % (own, own))
+        with mock.patch.object(session, "tcp_echo", lambda host, wait: dialled.append(host) or True), \
+                mock.patch.object(netinfo, "run_ifconfig", lambda: (tunnel("10.8.0.0"), "")):
+            self.assertTrue(session.vpn_up())
+            self.assertEqual(netinfo.discover_vpn()["addr"], "10.8.0.0", "the tunnel is told by it too")
+            with mock.patch.object(netinfo, "run_ifconfig", lambda: (tunnel("10.8.0.1"), "")):
+                self.assertFalse(session.vpn_up())
+                self.assertIn("Device IP is 10.8.0.1, one of this iPhone's own", session.not_up_why())
+        self.assertEqual(dialled, ["10.8.0.1"])
+        self.assertEqual([state.ipv4(t) for t in (" 10.7.0.1/24 ", "10.7.0", "10.7.0.256", "::1", "")],
+                         ["10.7.0.1", "", "", "", ""])
 
     def test_sweep_with_nothing_answering_is_no_route(self):
         # Nothing answers at all, as with Loopback off. On macOS: an address of
@@ -824,7 +884,7 @@ class MobileData(unittest.TestCase):
             self.assertEqual((got.known, got.wifi, got.mobile, got.mobile_only), (True, wifi, mobile, mobile_only),
                              parts)
         self.assertTrue(self.links(LO, EN0_OFF, PDP_AIRPLANE, VPN).offline)
-        self.assertEqual(self.links(LO, EN0_OFF, PDP_V4).summary(), "Wi-Fi off, mobile data on")
+        self.assertEqual(self.links(LO, EN0_OFF, PDP_V4).summary(), "Wi-Fi 关，移动数据 开")
         nothing = netinfo.links_of("")
         self.assertEqual((nothing.known, nothing.mobile_only, nothing.offline), (False, False, False))
 

@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -57,6 +58,14 @@ except OSError:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as _probe:
         _probe.bind(("127.0.0.1", 0))
         mdns.PORT = _probe.getsockname()[1]
+try:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as _rx, \
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as _tx:
+        _rx.bind(("127.0.0.1", 0))
+        _tx.sendto(b"probe", _rx.getsockname())
+except OSError:
+    for _title, _spec in ways.WAYS.values():
+        _spec["connect"] = True
 
 
 class Responder(threading.Thread):
@@ -530,8 +539,8 @@ class SibootTask(unittest.TestCase):
         q = siboot.snapshot()["question"]
         self.assertEqual((q["title"], q["button"]), ("Pair this iPhone", "Start pairing"))
         self.assertTrue(siboot.answer(q["id"], True))
-        wait(lambda: siboot.snapshot()["pairing"] is not None, "waiting for Settings")
-        self.assertEqual(siboot.snapshot()["task"]["status"], "Waiting for Settings")
+        wait(lambda: siboot.snapshot()["task"]["status"] == "Waiting for Settings", "waiting for Settings")
+        self.assertEqual(siboot.snapshot()["pairing"], {"code": None})
         port = Flow.port_announced(self)
         codes = []
 
@@ -575,6 +584,8 @@ class Ways(unittest.TestCase):
         self.assertEqual(d["uni6"], [("fe80::1", port, 0, 16)])
         self.assertEqual(d["uni6-global"], [("2a02::99b", port, 0, 0)])
         self.assertEqual(net.ways(ways.DEFAULT), list(ways.DEFAULT), "IPv6 beside IPv4 changes nothing")
+        self.assertEqual(d["uni-theirs"], [], "no other iPhone's address")
+        self.assertEqual(ways.Way(ways.Net(info, "192.168.1.42"), "uni-theirs").destinations(), [("192.168.1.42", port)])
 
     def test_a_wifi_that_runs_ipv6_alone(self):
         info = {"wifi": None, "wifi6": {"iface": "en0", "addrs": ["2a02::99b"], "ifindex": 16}, "v6": "fe80::1",
@@ -590,6 +601,47 @@ class Ways(unittest.TestCase):
         self.assertEqual([ways.for_log((a, 5)) for a in ("192.168.1.42", "::ffff:192.168.1.42",
                                                          "fe80::1c2:3ff:fe4a:5b6c%en0", "2607:fb90:1234:5678::9")],
                          ["192.168.1.42", "192.168.1.42", "fe80::1c2:3ff:fe4a:5b6c", "an IPv6 address"])
+
+
+class TheirFlow(unittest.TestCase):
+    """Side by Side's: another iPhone's Settings pairs with this one."""
+    setUp, tearDown = Flow.setUp, Flow.tearDown
+
+    def test_nothing_of_it_is_saved(self):
+        """Its name in Settings is another one, what this iPhone is paired
+        with stays, and who it was and where come back."""
+        flow.import_file(plistlib.dumps(identity.HostIdentity.generate().base_dict()), "mine.plist")
+        events, out = [], {}
+        t = threading.Thread(target=lambda: out.update(got=flow.run_theirs(lambda k, v: events.append((k, v)),
+                                                                          address="127.0.0.1")))
+        t.start()
+        port = Flow.port_announced(self)
+        code = lambda: wait(lambda: any(k == "code" for k, _ in events), "the code") or \
+            next(v[0] for k, v in events if k == "code")
+        host = mock_device.pair("127.0.0.1", port, code)
+        t.join(10)
+        record, address = out["got"]
+        self.assertEqual((record.peer.name, address), ("Test device", "127.0.0.1"))
+        self.assertEqual(host["identifier"], record.host.identifier)
+        self.assertEqual([k for k, _ in events], ["waiting", "code", "paired"])
+        texts = [r[5] for packet in self.responder.heard for r in mdns.parse(packet)[2] if r[2] == mdns.TXT]
+        self.assertTrue(any(flow.THEIR_NAME.encode() in t for t in texts), texts)
+        self.assertFalse(os.path.exists(flow.record_path()))
+        self.assertEqual(flow.load_record().imported, "mine.plist")
+
+    def test_the_goodbye_of_a_run_that_was_closed_goes_there_too(self):
+        a = announcer.Announcer(state.home(), flow.THEIR_NAME, ways.THEIRS, net_info=LOOP, theirs="127.0.0.1")
+        a.start()
+        a.stop_flag.set()
+        a.thread.join(5)
+        a._remember()
+        self.responder.heard.clear()
+        sent = []
+        way = ways.Way.destinations
+        with unittest.mock.patch.object(ways.Way, "destinations", lambda w: sent.append(w.id) or way(w)):
+            announcer.Announcer(state.home(), "Other", net_info=LOOP).sweep()
+        self.assertIn("uni-theirs", sent)
+        self.assertIn(0, self.responder.ttls("siboot"))
 
 
 class PointerTarget(unittest.TestCase):

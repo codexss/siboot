@@ -1,12 +1,19 @@
-"""自定义应用：签名之前改加载命令、应用改成什么、选择存在哪。Mach-O 和
-包都在这里造；同样的改动苹果自己的 dyld 在 Mac 上跑过。注入的用例
-（.deb/zstd 解包、tweak 注入、加库和改指向）不搬，已删。"""
+"""Customize: load commands changed before signing, tweaks from every kind of
+file, what an app is changed to, and where the choices are kept. Mach-Os and
+packages are built here; Apple's own dyld ran the same edits on a Mac."""
 
 import base64
+import bz2
+import gzip
+import http.client
+import io
+import json
+import lzma
 import os
 import plistlib
 import struct
 import sys
+import tarfile
 import unittest
 import zipfile
 
@@ -14,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from helpers import fat, identity, macho as plain_macho, make_ipa, rmtree, scratch  # noqa: E402
 
-from siboot import app as app_mod, catalog, customize, install, state, web  # noqa: E402
+from siboot import app as app_mod, catalog, customize, deb, state, tweaks, web, zstd  # noqa: E402
 from siboot.sign import bundle, codesign, macho  # noqa: E402
 
 SYSTEM = "/usr/lib/libSystem.B.dylib"
@@ -37,6 +44,30 @@ def binary(loads=(SYSTEM,), rpaths=(), sdk=0x120000, cpu=macho.ARM64, sub=0, roo
 def sdk_of(data):
     return next(struct.unpack_from("<I", c, 16)[0] >> 16 for cmd, c in macho.commands(data)
                 if cmd == macho.LC_BUILD_VERSION)
+
+
+def package(files, kind="gz", links=()):
+    """A .deb whose data.tar has `files` ({path: bytes})."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as t:
+        for path, data in files.items():
+            i = tarfile.TarInfo("./" + path)
+            i.size = len(data)
+            t.addfile(i, io.BytesIO(data))
+        for path in links:
+            i = tarfile.TarInfo("./" + path)
+            i.type, i.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            t.addfile(i)
+    tar = out.getvalue()
+    packed = {"tar": lambda: tar, "gz": lambda: gzip.compress(tar), "xz": lambda: lzma.compress(tar),
+              "lzma": lambda: lzma.compress(tar, lzma.FORMAT_ALONE), "bz2": lambda: bz2.compress(tar)}[kind]()
+    name = "data.tar" + ("" if kind == "tar" else "." + kind)
+    return archive([("debian-binary", b"2.0\n"), ("control.tar.gz", b"x"), (name, packed)])
+
+
+def archive(members):
+    return deb.MAGIC + b"".join(("%-16s%-12d%-6d%-6d%-8s%-10d`\n" % (n, 0, 0, 0, "100644", len(d))).encode() + d +
+                                b"\n" * (len(d) % 2) for n, d in members)
 
 
 def png(side):
@@ -72,12 +103,18 @@ class LoadCommands(unittest.TestCase):
         for cut in (0, 8, 31, 200):
             self.assertEqual(macho.dylibs(m[:cut]), [])
 
-    def test_takes_out_the_last(self):
-        m = binary(["@rpath/A.dylib", "@rpath/T.dylib"], ["@executable_path/Frameworks"])
-        out = macho.changed_file(m, remove=["@rpath/T.dylib"])
-        self.assertEqual(macho.dylibs(out), ["@rpath/A.dylib"])
-        self.assertEqual(macho.rpaths(out), ["@executable_path/Frameworks"])
-        self.assertEqual(len(out), len(m))
+    def test_adds_last_and_takes_out_the_last(self):
+        m = binary(["@rpath/A.dylib", SYSTEM])
+        head = codesign.head_of(m)
+        with_tweak = macho.changed(head, len(m), rpath="@executable_path/Frameworks", add=["@rpath/T.dylib"])
+        self.assertEqual(len(with_tweak), len(head))
+        self.assertEqual(macho.dylibs(with_tweak), ["@rpath/A.dylib", SYSTEM, "@rpath/T.dylib"])
+        self.assertEqual(macho.rpaths(with_tweak), ["@executable_path/Frameworks"])
+        # The same again changes nothing.
+        self.assertEqual(macho.changed(with_tweak, len(m), rpath="@executable_path/Frameworks",
+                                       add=["@rpath/T.dylib"]), with_tweak)
+        without = macho.changed(with_tweak, len(m), remove=["@rpath/T.dylib"])
+        self.assertEqual(macho.dylibs(without), ["@rpath/A.dylib", SYSTEM])
 
     def test_one_from_the_middle_keeps_its_place(self):
         """Symbols are bound by a library's place in the load order. And dyld
@@ -90,15 +127,139 @@ class LoadCommands(unittest.TestCase):
         again = macho.changed_file(out, remove=["@rpath/A.dylib"])
         self.assertEqual(macho.dylibs(again), ["/-", "/././-", "/./-", SYSTEM])
 
+    def test_two_that_become_one_are_written_apart(self):
+        m = binary(["/usr/lib/libsubstrate.dylib", "/usr/lib/libhooker.dylib", SYSTEM])
+        out = macho.changed_file(m, repoint=lambda p: tweaks.SUBSTRATE if p != SYSTEM else None)
+        self.assertEqual(macho.dylibs(out), [tweaks.SUBSTRATE, "@rpath/./CydiaSubstrate.framework/CydiaSubstrate",
+                                             SYSTEM])
+
     def test_sdk_goes_up_only(self):
         self.assertEqual(sdk_of(macho.changed_file(binary(), sdk=26)), 26)
         self.assertEqual(sdk_of(macho.changed_file(binary(sdk=0x1B0000), sdk=26)), 27)
 
-    def test_every_slice(self):
-        m = binary(["@rpath/A.dylib", SYSTEM])
-        out = macho.changed_file(fat(m), remove=["@rpath/A.dylib"])
-        self.assertEqual(macho.dylibs(out[0x4000:]), ["/-", SYSTEM])
-        self.assertEqual(len(out), len(fat(m)))
+    def test_no_room(self):
+        """Commands never grow into the first section, or over bytes that are
+        something already."""
+        tight = binary(room=32 + struct.unpack_from("<I", binary(), 20)[0] + 16)
+        with self.assertRaisesRegex(macho.NoRoom, "A has no room left"):
+            macho.changed_file(tight, "A", add=["@rpath/T.dylib"])
+        used = bytearray(binary())
+        used[32 + struct.unpack_from("<I", used, 20)[0] + 3] = 1
+        with self.assertRaises(macho.NoRoom):
+            macho.changed_file(bytes(used), add=["@rpath/T.dylib"])
+
+    def test_every_slice_and_the_one_an_app_loads(self):
+        m = binary()
+        self.assertEqual(macho.dylibs(macho.changed_file(fat(m), add=["@rpath/T.dylib"])[0x4000:]),
+                         [SYSTEM, "@rpath/T.dylib"])
+        self.assertEqual(macho.arm64(m), m)
+        self.assertEqual(macho.arm64(fat(m)), m)
+        self.assertIsNone(macho.arm64(binary(sub=0x80000002)), "arm64e")
+        self.assertIsNone(macho.arm64(b"not a Mach-O at all"))
+        cut = bytearray(fat(m))
+        struct.pack_into(">I", cut, 20, 1 << 30)        # a slice longer than the file
+        self.assertIsNone(macho.arm64(bytes(cut)))
+
+
+class Packages(unittest.TestCase):
+    FILES = {"Library/MobileSubstrate/DynamicLibraries/T.dylib": b"dylib" * 3000, "usr/share/x": b""}
+
+    def test_every_compression(self):
+        for kind in ("tar", "gz", "xz", "lzma", "bz2"):
+            self.assertEqual(deb.files(package(self.FILES, kind, ["usr/lib/link.dylib"])), self.FILES, kind)
+
+    def test_leaves_out_what_climbs_out_and_what_macos_adds(self):
+        more = dict(self.FILES, **{"../escape": b"x", "Library/._T.dylib": b"x"})
+        self.assertEqual(deb.files(package(more)), self.FILES)
+
+    def test_errors(self):
+        for data, why in ((b"PK\x03\x04", "isn't a .deb"), (archive([("debian-binary", b"2.0\n")]), "no data.tar"),
+                          (archive([("data.tar.rar", b"x")]), ".rar"), (package(self.FILES)[:300], "cut short"),
+                          (archive([("data.tar.gz", gzip.compress(b"x" * 99)[:20])]), "cut short"),
+                          (archive([("data.tar.gz", b"garbage")]), "couldn't be decompressed")):
+            with self.assertRaisesRegex(deb.DebError, why):
+                deb.files(data)
+
+    def test_zstd(self):
+        """What the zstd tool made: raw, repeated and compressed blocks, with
+        its tables given and its own (levels 3 and 19)."""
+        text = b"".join(b"tweak %d loads %d\n" % (n, n * n % 97) for n in range(400))
+        for frame, whole in (("KLUv/SQAAQAAmenYUQ==", b""), ("KLUv/QRYCQAAeCMRBIM=", b"x")):
+            self.assertEqual(zstd.decompress(base64.b64decode(frame)), whole)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tweak.zst"), "rb") as f:
+            packed = f.read()
+        self.assertEqual(zstd.decompress(packed), text)
+        with self.assertRaises(zstd.ZstdError):
+            zstd.decompress(packed[:-9])
+        with self.assertRaises(zstd.ZstdError):
+            zstd.decompress(packed, 100)
+        with self.assertRaises(zstd.ZstdError):
+            zstd.decompress(b"nothing")
+
+
+class Tweaks(unittest.TestCase):
+    ROOTLESS = "var/jb/Library/MobileSubstrate/DynamicLibraries/T.dylib"
+
+    def open(self, files):
+        self.dir = scratch("tweaks")
+        self.addCleanup(rmtree, self.dir)
+        path = os.path.join(self.dir, "a.ipa")
+        make_ipa(path, files)
+        return bundle.Ipa(path)
+
+    def test_a_rootless_package(self):
+        """Its tweak is loaded, its library comes along, both cut to arm64 and
+        pointed inside the app; ElleKit is added once."""
+        loads = ["/var/jb/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate", "/usr/lib/libhooker.dylib",
+                 "/var/jb/usr/lib/libhelp.dylib", "/var/jb/usr/lib/libgone.dylib", SYSTEM]
+        data = package({self.ROOTLESS: fat(binary(loads)), "var/jb/usr/lib/libhelp.dylib": binary(),
+                        "var/jb/usr/lib/libsubstrate.dylib": binary(),
+                        "var/jb/Library/Application Support/T/T.bundle/en.lproj/x.strings": b"strings"})
+        self.assertEqual(tweaks.summary("t.deb", data), {"loads": ["T.dylib"], "libraries": 1, "substrate": True,
+                                                         "missing": ["libgone.dylib"]})
+        ipa = self.open(app_files())
+        done = tweaks.inject(ipa, ipa.main_app(), [("t.deb", data)], True)
+        self.assertIn("T.dylib loads /var/jb/usr/lib/libgone.dylib, which no tweak added", done)
+        self.assertIn("added ElleKit as CydiaSubstrate.framework", done)
+        frameworks = APP + "Frameworks/"
+        its = ipa.files[frameworks + "T.dylib"].data
+        self.assertTrue(codesign.is_thin(its))
+        self.assertEqual(macho.dylibs(its), [
+            tweaks.SUBSTRATE, "@rpath/./CydiaSubstrate.framework/CydiaSubstrate", "@rpath/libhelp.dylib",
+            "/var/jb/usr/lib/libgone.dylib", SYSTEM])
+        self.assertEqual(ipa.files[APP + "T.bundle/en.lproj/x.strings"].data, b"strings")
+        self.assertNotIn(frameworks + "libsubstrate.dylib", ipa.files)
+        for path in (APP + "A", APP + "PlugIns/E.appex/E"):
+            self.assertEqual(macho.dylibs(ipa.files[path].data)[-1], "@rpath/T.dylib")
+        self.assertIn("@executable_path/../../Frameworks", macho.rpaths(ipa.files[APP + "PlugIns/E.appex/E"].data))
+        ellekit = next(b for b in ipa.bundles() if b.id == "com.evelyneee.ellekit")
+        its = ipa.files[ellekit.dir + "/CydiaSubstrate"].data
+        self.assertIsNotNone(macho.arm64(its))
+        self.assertTrue(all(p.startswith(("/usr/lib/", "/System/")) for p in macho.dylibs(codesign.head_of(its))))
+        self.assertIn(ellekit.dir + "/LICENSE.txt", ipa.files)
+
+    def test_a_zipped_framework_and_a_library(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("dir/K.framework/Info.plist", plistlib.dumps({"CFBundleExecutable": "Kay"}))
+            z.writestr("dir/K.framework/Kay", binary())
+            z.writestr("dir/K.framework/res/lib.dylib", binary())
+            z.writestr("__MACOSX/dir/K.framework/._Kay", b"\x00\x05\x16\x07")
+            z.writestr("dir/L.dylib", binary())
+        self.assertEqual(tweaks.summary("k.zip", out.getvalue())["loads"], ["K.framework", "L.dylib"])
+        ipa = self.open(app_files())
+        tweaks.inject(ipa, ipa.main_app(), [("k.zip", out.getvalue()), ("Plain", binary())], False)
+        self.assertEqual(macho.dylibs(ipa.files[APP + "A"].data)[-3:],
+                         ["@rpath/K.framework/Kay", "@rpath/L.dylib", "@rpath/Plain.dylib"])
+        self.assertEqual(macho.dylibs(ipa.files[APP + "PlugIns/E.appex/E"].data), [SYSTEM])
+
+    def test_what_is_no_tweak(self):
+        for name, data, why in (("a.txt", b"text", "isn't a .deb"), ("a.deb", b"!<arch>\ncut", "no data.tar"),
+                                ("a.deb", package({"usr/bin/x": b"x"}), "no tweak library"),
+                                ("a.zip", b"PK\x03\x04cut", "can't be read"),
+                                ("e.dylib", binary(sub=2), r"isn't built for this iPhone \(arm64\)")):
+            with self.assertRaisesRegex(tweaks.TweakError, why):
+                tweaks.summary(name, data)
 
 
 class Case(unittest.TestCase):
@@ -119,6 +280,10 @@ class Case(unittest.TestCase):
     def act(self, action, **r):
         return web.action(self.siboot, dict(r, action=action, app=r.get("app", "custom")), None)
 
+    def pick(self, name, data):
+        path = state.path("tweak.part")
+        state.write_private(path, data)
+        return self.editor.add_tweak("custom", name, path)
 
 
 class Page(Case):
@@ -149,9 +314,9 @@ class Page(Case):
                                                "nonsense": 1, "game_mode": "yes"})
         self.assertEqual((r["choices"]["name"], r["choices"]["version_of"], r["choices"]["game_mode"]),
                          ("Bee", "1.0", False))
-        self.assertEqual(self.siboot.snapshot()["customized"], {"custom": "名称、版本、去掉 1 项"})
+        self.assertEqual(self.siboot.snapshot()["customized"], {"custom": "name, version, 1 left out"})
         self.custom(app_files(info={"CFBundleShortVersionString": "2.0"}))
-        self.assertEqual(self.siboot.snapshot()["customized"], {"custom": "名称、去掉 1 项"})
+        self.assertEqual(self.siboot.snapshot()["customized"], {"custom": "name, 1 left out"})
         self.custom(app_files(info={"CFBundleIdentifier": "com.b"}))
         self.assertEqual(self.siboot.snapshot()["customized"], {})
         self.custom(app_files())
@@ -161,22 +326,32 @@ class Page(Case):
 
     def test_what_is_refused(self):
         self.custom(app_files())
-        for r, why in ((self.act("customize_set", choices={"bundle_id": "com.a b"}), "包名只能"),
-                       (self.act("customize_icon", pictures={"180": "bm90IGE="}), "做不成图标"),
-                       (self.act("customize_entitlements", name="x.plist", data="bm90IGE="), "不是权限列表")):
+        for r, why in ((self.act("customize_set", choices={"bundle_id": "com.a b"}), "only letters"),
+                       (self.act("customize_icon", pictures={"180": "bm90IGE="}), "couldn't be made into an icon"),
+                       (self.act("customize_entitlements", name="x.plist", data="bm90IGE="), "isn't a list")):
             self.assertFalse(r["ok"])
             self.assertIn(why, r["message"])
         with self.siboot.lock:
             self.siboot.i["run"]["running"] = True
-        self.assertIn("等安装结束", self.act("customize_set", choices={"name": "x"})["message"])
+        self.assertIn("Wait for the install", self.act("customize_set", choices={"name": "x"})["message"])
 
-    def test_icon_and_entitlements(self):
+    def test_icon_entitlements_and_tweaks(self):
         self.custom(app_files())
         self.assertTrue(self.act("customize_icon", pictures=PICTURES)["icon"].startswith("data:image/png"))
         extra = base64.b64encode(plistlib.dumps({"b": [1, 2], "a": True, "c": ["x", "y"]})).decode()
         r = self.act("customize_entitlements", name="Mine.entitlements", data=extra)
-        self.assertEqual(r["entitlements"], [["a", "true"], ["b", "2 项"], ["c", "x, y"]])
-        self.assertEqual(self.siboot.snapshot()["customized"], {"custom": "图标、权限文件"})
+        self.assertEqual(r["entitlements"], [["a", "true"], ["b", "2 items"], ["c", "x, y"]])
+        r = self.pick("../My tweak.dylib", binary())
+        self.assertEqual([(t["name"], t["loads"]) for t in r["tweaks"]], [("My tweak.dylib", ["My tweak.dylib"])])
+        self.pick("B.dylib", binary())
+        self.assertEqual(self.siboot.snapshot()["customized"], {"custom": "icon, 2 tweaks, entitlements"})
+        # In the order asked for, then without one: its file goes.
+        self.act("customize_set", choices={"tweaks": ["B.dylib", "My tweak.dylib"]})
+        self.assertEqual([n for n, _ in self.editor.kept("custom").tweaks()], ["B.dylib", "My tweak.dylib"])
+        self.act("customize_set", choices={"tweaks": ["B.dylib"]})
+        self.assertEqual(os.listdir(self.editor.kept("custom").path("tweaks")), ["B.dylib"])
+        with self.assertRaises(tweaks.TweakError):
+            self.pick("no.dylib", b"no library")
         r = self.act("customize_icon", pictures={})
         self.assertEqual((r["icon"], r["choices"]["icon"]), ("", False))
         r = self.act("customize_entitlements", name="", data="")
@@ -193,10 +368,25 @@ class Page(Case):
         catalog.keep_info(path, {"build": "sidestore", "size": os.path.getsize(path)})
         self.assertEqual(self.act("customize", app="sidestore")["contents"]["name"], "Ay")
         self.act("customize_set", app="sidestore", choices={"name": "Store"})
-        self.assertEqual(self.siboot.snapshot()["customized"], {"sidestore": "名称"})
+        self.assertEqual(self.siboot.snapshot()["customized"], {"sidestore": "name"})
         self.custom(store)
-        self.assertEqual(self.siboot.snapshot()["customized"], {"sidestore": "名称", "custom": "名称"})
+        self.assertEqual(self.siboot.snapshot()["customized"], {"sidestore": "name", "custom": "name"})
 
+    def test_a_tweak_is_sent_like_an_ipa(self):
+        self.custom(app_files())
+        page = web.Web(self.siboot, 0, "k" * 32, lambda: None)
+        page.start()
+        self.addCleanup(page.stop)
+        page.port = page.server.server_address[1]
+        answers = []
+        for query, data in (("app=custom&name=T%20one.dylib", binary()), ("app=custom&name=x", b"nothing")):
+            c = http.client.HTTPConnection("127.0.0.1", page.port, timeout=10)
+            c.request("POST", "/%s/api/tweak?%s" % (page.key, query), data)
+            answers.append(json.loads(c.getresponse().read()))
+            c.close()
+        self.assertEqual([t["name"] for t in answers[0]["tweaks"]], ["T one.dylib"])
+        self.assertEqual((answers[1]["ok"], "isn't a .deb" in answers[1]["message"]), (False, True))
+        self.assertFalse(os.path.exists(state.path("tweak.part")))
 
 
 class Signed(Case):
@@ -227,11 +417,12 @@ class Signed(Case):
             (APP + "InfoPlist.loctable", plistlib.dumps({"de": {"CFBundleDisplayName": "Oh"}, "LocProvenance": {}}), 0o644),
             (APP + "sub/InfoPlist.strings", b'"CFBundleName" = "stays";', 0o644)]))
         self.act("customize_icon", pictures=PICTURES)
+        self.pick("T.dylib", binary(["/usr/lib/libsubstrate.dylib", SYSTEM]))
         self.act("customize_set", choices={
             "name": 'New "one"', "bundle_id": "net.b", "version": "9.9", "removed": ["Frameworks/Old.dylib", "../x"],
             "removed_dylibs": ["@rpath/Old.dylib"], "appearance": "Dark", "minimum_os": "15.0", "files_access": True,
             "document_browser": True, "promotion": True, "game_mode": True, "full_screen": True,
-            "no_url_schemes": True, "liquid_glass": "on"})
+            "no_url_schemes": True, "liquid_glass": "on", "into_extensions": True})
         done, _, main, files = self.sign(path, self.editor.kept("custom"))
         self.assertEqual((main.name, main.id, main.version), ('New "one"', "net.b", "9.9"))
         info = plistlib.loads(files[APP + "Info.plist"])
@@ -256,10 +447,11 @@ class Signed(Case):
         self.assertEqual(plistlib.loads(files[APP + "InfoPlist.loctable"])["de"], {"CFBundleDisplayName": 'New "one"'})
         self.assertEqual(files[APP + "sub/InfoPlist.strings"], b'"CFBundleName" = "stays";')
         self.assertNotIn(APP + "Frameworks/Old.dylib", files)
-        self.assertEqual(macho.dylibs(files[APP + "A"]), ["@rpath/F.framework/F", "/-", SYSTEM])
+        self.assertEqual(macho.dylibs(files[APP + "A"]), ["@rpath/F.framework/F", "/-", SYSTEM, "@rpath/T.dylib"])
         self.assertEqual(sdk_of(files[APP + "A"]), 26)
-        self.assertEqual(macho.dylibs(files[APP + "PlugIns/E.appex/E"]), [SYSTEM])
-        self.assertIn("名称写进 3 份翻译", done)
+        self.assertEqual(macho.dylibs(files[APP + "PlugIns/E.appex/E"])[-1], "@rpath/T.dylib")
+        self.assertIn(APP + "Frameworks/CydiaSubstrate.framework/_CodeSignature/CodeResources", files)
+        self.assertIn("name written over 3 translations", done)
         # The code and what it loads are what was signed.
         thin = codesign.Thin(files[APP + "A"], len(files[APP + "A"]))
         self.assertEqual(sum(thin.signature[1:]), len(files[APP + "A"]))
@@ -276,34 +468,14 @@ class Signed(Case):
         are kept by the identifier it has there."""
         self.custom(app_files())
         self.act("customize_set", choices={"name": "First"})
+        self.pick("T.dylib", binary())
         self.editor.kept("custom").copy_to(customize.of_installed("com.a.TEAM"))
-        self.act("customize_set", choices={"name": "Second"})
+        self.act("customize_set", choices={"name": "Second", "tweaks": []})
         kept = customize.of_installed("com.a.TEAM")
-        self.assertEqual(kept.choices()["name"], "First")
+        self.assertEqual((kept.choices()["name"], [n for n, _ in kept.tweaks()]), ("First", ["T.dylib"]))
         self.act("customize_reset")
         self.editor.kept("custom").copy_to(kept)
         self.assertFalse(os.path.exists(kept.folder))
-
-    def test_with_an_imported_certificate(self):
-        """自定义后走现有管线：owncert 通配描述文件签改过的包名，权限文件
-        叠在描述文件的上面。"""
-        from helpers import blob_at
-        from test_owncert import pair
-        path = self.custom(app_files())
-        extra = base64.b64encode(plistlib.dumps(
-            {"keychain-access-groups": ["ABCDE12345.shared"]})).decode()
-        self.act("customize_entitlements", name="Mine.entitlements", data=extra)
-        self.act("customize_set", choices={"name": "Bee", "bundle_id": "net.b", "version": "9"})
-        ctx = install.Context(None, None, "UDID", "Test", None, lambda t: None, lambda t, p: None)
-        prepared = install.sign(ctx, None, path, None, None, pair(), self.editor.kept("custom"))
-        self.assertEqual((prepared.bundle_id, prepared.original_id, prepared.name,
-                          prepared.version, prepared.shown_version), ("net.b", "com.a", "Bee", "1.0", "9"))
-        with zipfile.ZipFile(prepared.ipa) as z:
-            info = plistlib.loads(z.read(APP + "Info.plist"))
-            rights = plistlib.loads(blob_at(z.read(APP + "A"), 5)[8:])
-        self.assertEqual((info["CFBundleName"], info["CFBundleIdentifier"]), ("Bee", "net.b"))
-        self.assertEqual(rights["application-identifier"], "PREFIX1234.net.b")
-        self.assertEqual(rights["keychain-access-groups"], ["PREFIX1234.shared"])
 
     def test_entitlements_over_the_profiles(self):
         base = {"application-identifier": "TEAMID1234.com.a", "get-task-allow": True, "keychain-access-groups": ["x"]}

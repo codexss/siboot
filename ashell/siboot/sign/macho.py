@@ -1,11 +1,13 @@
-"""Mach-O 加载了什么，签名之前读和改（SideInstaller 的 `MachOEditor`，只搬
-自定义应用用得上的部分）：它不再加载的库、它说自己是用哪个 SDK 构建的。
-往里加库（注入）不搬。
+"""What a Mach-O loads, read and changed before it's signed (SideInstaller's
+`MachOEditor`): the libraries it no longer loads, the ones it loads as well
+(tweaks), the ones it finds somewhere else, a run path, and the SDK it says
+it was built with.
 
-加载命令在文件头和第一个段的数据之间，只指向别处的偏移、互不指向：原地
-重写，长进链接器在它们后面留的填充里。所以大二进制也只需要开头一段在
-内存里（`codesign.read_head`），签名时用改过的开头代替压缩包里的
-（`bundle.Entry.edited`）。"""
+Load commands sit between the header and the first section's bytes, and only
+point at offsets elsewhere, never at each other: they are rewritten in place,
+and grow into the padding the linker leaves after them. So a big binary needs
+no more than its first bytes in memory (`codesign.read_head`), and the signer
+takes those changed ones in place of the archive's (`bundle.Entry.edited`)."""
 
 import struct
 
@@ -20,16 +22,16 @@ LC_BUILD_VERSION, LC_VERSION_MIN_IPHONEOS = 0x32, 0x25
 ARM64, ARM64E = 0x0100000C, 2
 FAT, FAT_64 = b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"
 
-NOWHERE = "/-"      # 只占位置的库指向这里：那里什么都没有
+NOWHERE = "/-"      # what a library that only keeps its place is pointed at: nothing is there
 
 
 class NoRoom(codesign.SignError):
-    """加载命令在第一个段之前放不下了。"""
+    """The commands no longer fit before the first section."""
 
 
 def commands(head):
-    """thin 64 位 Mach-O 的 [(命令号, 它的字节)]，从它的开头读；不是这种
-    Mach-O、或加载命令没读全时是 []。"""
+    """[(command, its bytes)] of a thin 64-bit Mach-O, from its first bytes;
+    [] when it's none, or its load commands aren't all there."""
     if head[:4] != codesign.THIN or len(head) < 32:
         return []
     count, size = struct.unpack_from("<II", head, 16)
@@ -48,7 +50,7 @@ def commands(head):
 
 
 def _text(command):
-    """一条库或运行路径命令在它给的偏移处写的路径。"""
+    """The path a dylib or run path command names, at the offset it gives."""
     if len(command) < 12:
         return None
     at = struct.unpack_from("<I", command, 8)[0]
@@ -61,7 +63,7 @@ def _text(command):
 
 
 def dylibs(head):
-    """它加载的库，按加载顺序。"""
+    """The libraries it loads, in load order."""
     return [p for p in (_text(c) for cmd, c in commands(head) if cmd in LOADS) if p is not None]
 
 
@@ -70,7 +72,7 @@ def rpaths(head):
 
 
 def _named(cmd, middle, path):
-    """一条加载命令：命令号和大小、`middle`、然后 `path` 补齐到 8 的倍数。"""
+    """A load command: its number and size, `middle`, then `path` padded to 8."""
     name = path.encode() + b"\0"
     at = 12 + len(middle)
     size = (at + len(name) + 7) & ~7
@@ -78,22 +80,26 @@ def _named(cmd, middle, path):
 
 
 def _dylib(path, cmd=LC_LOAD_DYLIB, versions=struct.pack("<III", 2, 0x10000, 0x10000)):
-    """`versions`：它的时间戳、当前版本和兼容版本。"""
+    """`versions`: its timestamp, current and compatibility version."""
     return _named(cmd, versions, path)
 
 
-def changed(head, length, name="它", remove=(), sdk=None):
-    """`length` 字节的 Mach-O 的开头 `head`，加载命令改过：字节数不变，
-    没改动时就是原来的字节。
+def changed(head, length, name="It", remove=(), repoint=None, rpath=None, add=(), sdk=None):
+    """The first bytes `head` of a Mach-O of `length` bytes with its load
+    commands changed: as many bytes, the same ones when nothing changes.
 
-    `remove`：它不再加载的库。符号按库在加载顺序里的位置绑，拿掉一个
-    后面还有库的，会让后面的绑到错的库上：所以末尾的直接拿掉，中间的
-    原地变成弱加载一个不存在的路径，dyld 会跳过它。`sdk`：比它低时
-    抬到这个数。
+    `remove`: libraries it stops loading. Symbols are bound to libraries by
+    their place in the load order, so taking out one that others follow, as
+    zsign does, would bind theirs to the wrong library: those at the end,
+    where tweaks are injected, are taken out, and one further up becomes a
+    weak load of a path that isn't there, which dyld skips, in its place.
+    `repoint(path)`: another path for a library, or None. `rpath`: a run path
+    it has from now on. `add`: libraries it loads as well, last, so none
+    already there changes place. `sdk`: raised to this number when lower.
 
-    dyld 不接受一个二进制里同一个库写两次（「duplicate linked dylib」，
-    用新 SDK 构建的会这样），所以两个会变成同一个路径时，第二个换个
-    写法：`/./-`。"""
+    dyld refuses a binary that names a library twice ("duplicate linked
+    dylib", for one built with a recent SDK), so where two would become the
+    same path, the second is written another way: `/./-`, `@rpath/./X`."""
     mach = codesign.Thin(head, length)
     listed = commands(head)
     remove = set(remove)
@@ -104,7 +110,8 @@ def changed(head, length, name="它", remove=(), sdk=None):
             break
         gone.add(i)
     paths = {i: _text(listed[i][1]) for i in loads if i not in gone}
-    after = {i: NOWHERE if path in remove else path for i, path in paths.items() if path is not None}
+    after = {i: NOWHERE if path in remove else repoint(path) or path if repoint else path
+             for i, path in paths.items() if path is not None}
     taken = {path for i, path in paths.items() if after.get(i) == path}
     out = []
     for i, (cmd, c) in enumerate(listed):
@@ -115,16 +122,19 @@ def changed(head, length, name="它", remove=(), sdk=None):
             while path in taken:
                 path = path.replace("/", "/./", 1)
             taken.add(path)
-            c = _dylib(path, LC_LOAD_WEAK_DYLIB)
+            c = _dylib(path, LC_LOAD_WEAK_DYLIB) if paths[i] in remove else _dylib(path, cmd, c[12:24])
         elif sdk and cmd in (LC_BUILD_VERSION, LC_VERSION_MIN_IPHONEOS):
-            at = 16 if cmd == LC_BUILD_VERSION else 12      # 平台和最低版本之后；最低版本之后
+            at = 16 if cmd == LC_BUILD_VERSION else 12      # after the platform and minimum; after the minimum
             if len(c) >= at + 4 and struct.unpack_from("<I", c, at)[0] < sdk << 16:
                 c = c[:at] + struct.pack("<I", sdk << 16) + c[at + 4:]
         out.append(c)
+    if rpath and rpath not in rpaths(head):
+        out.append(_named(LC_RPATH, b"", rpath))
+    out += [_dylib(path) for path in dict.fromkeys(add) if path not in taken]
     body, old = b"".join(out), 32 + mach.sizeofcmds
     end = 32 + len(body)
     if end > old and (mach.first_section is None or end > min(mach.first_section, len(head)) or any(head[old:end])):
-        raise NoRoom("%s 没有空间改它加载的库。" % name)
+        raise NoRoom("%s has no room left for another library to load." % name)
     new = bytearray(head)
     new[32:max(end, old)] = body + b"\0" * (old - end)
     struct.pack_into("<II", new, 16, len(out), len(body))
@@ -132,8 +142,8 @@ def changed(head, length, name="它", remove=(), sdk=None):
 
 
 def slices(data):
-    """fat Mach-O 的 [(cpu, 子类型, 偏移, 大小)]；别的都是 []，切片不在
-    文件里面的也是。"""
+    """[(cpu, subtype, offset, size)] of a fat Mach-O; [] for anything else,
+    and for one whose slices don't lie inside it."""
     if data[:4] not in (FAT, FAT_64) or len(data) < 8:
         return []
     wide = data[:4] == FAT_64
@@ -145,9 +155,9 @@ def slices(data):
     return out if all(at + size <= len(data) for _, _, at, size in out) else []
 
 
-def changed_file(data, name="它", **changes):
-    """整个 Mach-O，thin 或 fat，每个 64 位切片的加载命令都照 `changed`
-    改。"""
+def changed_file(data, name="It", **changes):
+    """A whole Mach-O, thin or fat, with every 64-bit slice's load commands
+    changed as `changed` does."""
     if codesign.is_thin(data):
         head = codesign.head_of(data)
         return changed(head, len(data), name, **changes) + data[len(head):]
@@ -158,3 +168,17 @@ def changed_file(data, name="它", **changes):
             head = codesign.head_of(piece)
             out[at:at + len(head)] = changed(head, size, name, **changes)
     return bytes(out)
+
+
+def is_arm64(cpu, subtype):
+    return cpu == ARM64 and subtype & 0xFFFFFF != ARM64E
+
+
+def arm64(data):
+    """A library cut down to its arm64 slice, the one an app's process loads.
+    The others only add size, and an arm64e slice of the old ABI makes iOS 26
+    refuse the whole file ("does not match fat header"). None when it has
+    none: arm64e alone, 32-bit, or no Mach-O."""
+    if codesign.is_thin(data) and len(data) >= 12:
+        return data if is_arm64(*struct.unpack_from("<II", data, 4)) else None
+    return next((data[at:at + size] for cpu, sub, at, size in slices(data) if is_arm64(cpu, sub)), None)

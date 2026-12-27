@@ -1,14 +1,16 @@
-"""siboot V 保存的多个 Apple ID（SideInstaller 的 AccountStore）：每次登录留下的
-东西，绝不存密码。
+"""The Apple IDs siboot keeps (SideInstaller's AccountStore): what each
+sign-in left, never a password.
 
-第一个账号的文件就在 siboot V 自己的文件夹里，和只有一个账号时一样。其余
-每个账号有自己的文件夹，起步时复制一份现有的签名密钥和 anisette 身份，这样
-之前用这把密钥做的证书还能找到。之后各管各的：某个 Apple ID 接管了另一张
-证书、或某个身份被 Apple 拒绝，都不影响其他账号——它们的令牌属于做出来时
-的那个身份。
+The first one's files are in siboot's own folder, where they were when there
+was only one. Each further one has a folder of its own, which starts with a
+copy of the signing key and the anisette identities siboot has, so a
+certificate made from that key earlier is found again. From then on they're
+its own: another certificate taken over for one Apple ID, or an identity Apple
+refuses for it, changes nothing for the others, whose tokens belong to the
+identity they were made with.
 
-其中一个是当前账号：安装和工具用它登录。续签用签了那个应用的团队所属的
-账号。"""
+One is in use: installs and the tools sign in with it. A refresh takes the one
+whose team signed the app."""
 
 import hashlib
 import os
@@ -20,7 +22,7 @@ SIGN_IN = ("account.plist", "team", "anisette-server")
 
 
 def saved():
-    """保存的全部 Apple ID，siboot V 自己文件夹里的那个排第一。"""
+    """Every saved Apple ID, the one in siboot's own folder first."""
     try:
         folders = sorted(os.listdir(state.path("accounts")))
     except OSError:
@@ -34,7 +36,7 @@ def find(email):
 
 
 def in_use():
-    """安装时登录用的 Apple ID：选中的那个，没有就第一个。"""
+    """The Apple ID installs sign in with: the one picked, else the first."""
     return find(state.settings()["apple_id"]) or next(iter(saved()), None)
 
 
@@ -43,13 +45,13 @@ def use(email):
 
 
 def home_for(email):
-    """`email` 登录后存放在哪个文件夹，没有就建。"""
+    """The folder a sign-in as `email` is kept in, made when it has none."""
     known = find(email)
     if known is not None:
         return known.home
     home = os.path.join("accounts", hashlib.sha256(email.strip().lower().encode()).hexdigest()[:16])
     if os.path.isdir(state.path(home)):
-        return home             # 之前退出过：它的密钥和身份还在
+        return home             # signed out earlier: its key and identities are there still
     if Account.load() is None:
         return ""
     for name in os.listdir(state.home()):
@@ -60,8 +62,8 @@ def home_for(email):
 
 
 def forget(home):
-    """把 `home` 里的 Apple ID 退出登录。密钥和身份留着：再登录时接着用它
-    已有的证书。"""
+    """Signs the Apple ID in `home` out. Its key and identities stay: signed
+    in again, it goes on with the certificate it has."""
     account = Account.load(home)
     for name in SIGN_IN:
         try:

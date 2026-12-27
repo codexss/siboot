@@ -1,6 +1,5 @@
-"""siboot's page, full screen over a-Shell (bridge.py) or in a-Shell's own
-browser: siboot serves it on this iPhone's loopback and opens it there
-(main.py).
+"""siboot's page: siboot serves it on this iPhone's loopback and shows it full
+screen over a-Shell (bridge.py), or in a-Shell's own browser (main.py).
 
 The page reads siboot's state (`api/state`), sends what's tapped
 (`api/action`), uploads an IPA picked from Files (`api/upload`), and reads
@@ -25,15 +24,17 @@ iOS takes a suspended app's sockets: a listener that stops answering is made
 again on the same port (`Web.watch`, BariStore's), and the page, which keeps
 polling, goes on by itself.
 
-a-Shell's browser opens no other app and offers no share sheet or
-clipboard to the page: siboot does those for it (`openurl`, the Files
-app's siboot folder, `pbcopy`; ashell.py)."""
+Neither view opens another app or offers the page a clipboard, and a-Shell's
+browser has no share sheet: siboot does those for it (`openurl`, `pbcopy`,
+the Files app's siboot folder; ashell.py)."""
 
 import base64
 import binascii
+import html
 import json
 import os
 import pkgutil
+import re
 import socket
 import threading
 import time
@@ -42,19 +43,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 
 from . import app as app_mod
-from . import ashell, catalog, devicekind, owncert, state
-from . import log as log_mod
+from . import ashell, awake, bridge as bridge_mod, catalog, devportal, language, location, maps, notes, owncert, routes
+from . import sounds, state, update
 from .apple import anisette
 from .device import wireguard
+from . import log as log_mod
 from .log import line as log
-from .redact import redact
 
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
        "img-src 'self' data: https:; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'")
 # SideInstaller's art.
 ART = ("SibootLogo", "AppLogo", "SideStoreLogo", "LiveContainerLogo", "MadeiraLogo", "AltStoreLogo", "AppsLogo",
-       "CertsLogo", "EntitlementsLogo", "JITLogo", "PairingLogo", "SourcesLogo", "DownloadsLogo", "LocationLogo")
+       "CertsLogo", "EntitlementsLogo", "JITLogo", "LocationLogo", "PairingLogo", "SideBySideLogo", "SourcesLogo",
+       "DownloadsLogo")
 HEAD_WAIT = 15      # a request's head must come this soon (browsers open connections ahead of need)
 BODY_WAIT = 60      # an upload that sends nothing for this long has stopped
 PIECE = 4 << 20
@@ -65,7 +67,7 @@ ACTION_MOST = 6 << 20       # an action's request, with the files of a certifica
 OPENABLE = ("sideinstaller://", "sidestore://", "livecontainer://", "altstore-classic://", "shortcuts://",
             "https://")
 # What the page may save in the Files app's siboot folder.
-SAVABLE = (".plist", ".p12", ".json", ".txt")
+SAVABLE = (".plist", ".p12", ".mobileprovision", ".json", ".txt")
 
 
 class Server(ThreadingHTTPServer):
@@ -73,8 +75,8 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def server_bind(self):
-        # 不用 HTTPServer 的：它会查这个地址的名字，siboot V 用不上，
-        # DNS 不答时页面就被拖住（模拟器里 20 秒）。
+        # Not HTTPServer's: that one looks this address's name up, which siboot has no use for, and a DNS that doesn't
+        # answer would hold the page back (20 s, in the simulator).
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
@@ -132,33 +134,45 @@ def certificate_link(query):
     return p12, percent_decode(password).decode("utf-8", "replace")
 
 
-CERTIFICATE_PAGE = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>siboot V</title>
+CERTIFICATE_PAGE = """<!doctype html><html lang="%s"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>siboot</title>
 <style>body{font:17px -apple-system,system-ui,sans-serif;margin:0;padding:48px 24px;text-align:center;
 color:#111;background:#f2f2f7}@media(prefers-color-scheme:dark){body{color:#eee;background:#000}}
-h1{font-size:22px}a{color:#2669ed}</style></head><body><h1>siboot V 已收到 SideStore 的证书</h1>
-<p>回到 %s：siboot V 用它签名之前，会先在那里询问你。</p>
-<p><a href="/%s/#certs">在此打开 siboot V</a></p></body></html>"""
+h1{font-size:22px}a{color:#2669ed}</style></head><body><h1>%s</h1>
+<p>%s</p>
+<p><a href="/%s/#certs">%s</a></p></body></html>"""
 
 
-def page():
-    """web.html, with the saved theme and the colors picked in Settings on
-    its <html>: the first thing it draws is in them already, no mist flash
-    before state."""
+def certificate_page(accept, key):
+    """What Safari shows once SideStore's answer is here."""
+    lang = state.settings()["language"] or language.asked(accept)
+    words = language.table(lang)
+    say = lambda text: html.escape(words.get(text, text), quote=False)
+    return CERTIFICATE_PAGE % (
+        lang, say("siboot has SideStore's certificate"),
+        say("Go back to %@: siboot asks there before it signs with it.").replace("%@", ashell.app_name()), key,
+        say("Open siboot here"))
+
+
+def page(accept=""):
+    """web.html, with its language's table (language.py) in its script and the
+    colors picked in Settings on its <html>: the first thing it draws is in
+    them already. `accept`: the browser's Accept-Language."""
     s = state.settings()
-    theme = s["theme"]
+    lang = s["language"] or language.asked(accept)
+    words = json.dumps(language.table(lang), ensure_ascii=False).replace("<", "\\u003c")     # never ends the script
+    # The saved theme too, so warm/cocoa don't flash mist before state lands.
     scheme, colour = {"warm": ("dark", "#241a1e"), "cocoa": ("dark", "#2a1e1a")}.get(
-        theme, ("light", "#f7eef1"))
-    page = pkgutil.get_data(__package__, "web.html").decode("utf-8")
-    for lang in ("zh-Hans", "en"):
-        page = page.replace('<html lang="%s">' % lang,
-                            '<html lang="%s" data-theme="%s" data-colors="%s,%s">'
-                            % (lang, theme, s["main_color"], s["secondary_color"]), 1)
-    page = page.replace('<meta name="color-scheme" content="light">',
-                        '<meta name="color-scheme" content="%s">' % scheme, 1)
-    page = page.replace('<meta name="theme-color" content="#f7eef1">',
-                        '<meta name="theme-color" content="%s">' % colour, 1)
-    return page.encode("utf-8")
+        s["theme"], ("light", "#f7eef1"))
+    return pkgutil.get_data(__package__, "web.html").replace(
+        b'<html lang="en">',
+        ('<html lang="%s" data-theme="%s" data-colors="%s,%s">'
+         % (lang, s["theme"], s["main_color"], s["secondary_color"])).encode(), 1).replace(
+        b'<meta name="color-scheme" content="light">',
+        ('<meta name="color-scheme" content="%s">' % scheme).encode(), 1).replace(
+        b'<meta name="theme-color" content="#f7eef1">',
+        ('<meta name="theme-color" content="%s">' % colour).encode(), 1).replace(
+        b"const WORDS = {};", ("const WORDS = %s;" % words).encode(), 1)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -231,22 +245,22 @@ class Handler(BaseHTTPRequestHandler):
         route, query = r
         web = self.server.web
         app = web.app
-        if route in ("/", "/api/state"):
-            web.page_seen = time.time()     # the page's heartbeat (`Web._page_alive`)
         if route == "/":
-            # The page loads: in the fallback its web view is found now, so
-            # the navigator bar is hidden over it (bridge.py). Off the
-            # answer's thread: the bridge waits on a-Shell's main thread.
-            bridge = self.server.web.bridge
-            if bridge is not None and bridge.own is None:
-                threading.Thread(target=bridge.start, args=(web.url(),), daemon=True, name="bridge").start()
-            return self._send(200, page(), "text/html; charset=utf-8")
+            web.heard(shown=False)
+            return self._send(200, page(self.headers.get("Accept-Language") or ""), "text/html; charset=utf-8")
         if route.startswith("/assets/"):
             name = route[len("/assets/"):].removesuffix(".png")
             if name not in ART:
                 return self._send(404)
             return self._send(200, pkgutil.get_data(__package__, "assets/%s.png" % name), "image/png",
-                              "no-store")
+                              "private, max-age=86400")
+        picture = re.fullmatch(r"/map/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png", route)
+        if picture:
+            try:
+                png, good = maps.tile(*map(int, picture.groups()))
+            except maps.MapError:
+                return self._send(404)
+            return self._send(200, png, "image/png", "private, max-age=%d" % good)
         if route == "/certificate":
             # SideStore's answer to sidestore://certificate?callback_template=…,
             # opened in Safari while the Picture in Picture keeps siboot
@@ -254,21 +268,25 @@ class Handler(BaseHTTPRequestHandler):
             # says yes to its popup, back in a-Shell.
             got = certificate_link(query)
             if got is None:
-                app.note_failure("certs", "使用 SideStore 的证书",
-                                 "SideStore 的回复里没有 siboot V 能读取的证书。")
-            elif not app.spawn_task("certs", "正在检查 SideStore 的证书",
+                app.note("certs", "Use SideStore's certificate",
+                         "SideStore's answer carried no certificate siboot can read.")
+            elif not app.spawn_task("certs", "Checking SideStore's certificate",
                                     lambda a: a.use_certificate(got[0], got[1])):
-                app.note_failure("certs", "使用 SideStore 的证书", app_mod.BUSY)
-            return self._send(200, CERTIFICATE_PAGE % (ashell.app_name(), web.key), "text/html; charset=utf-8")
+                app.note("certs", "Use SideStore's certificate", app_mod.BUSY)
+            return self._send(200, certificate_page(self.headers.get("Accept-Language") or "", web.key),
+                              "text/html; charset=utf-8")
         if route == "/api/state":
+            # `hidden`: the page isn't shown. `command`: a command follows a task (main.follow), not the page.
+            if query != "command":
+                web.heard(shown=query != "hidden")
             return self._json(app.snapshot())
         if route == "/api/ping":
-            return self._json({"siboot": True, "boot": app_mod.boot_id(), "busy": app.busy()})
+            return self._json({"siboot": True, "boot": app_mod.boot_id(), "busy": app.busy(), "front": web.front(),
+                               "awake": awake.on(),
+                               "pid": os.getpid()})
         if route == "/api/log":
-            # 旧日志行写入时还没脱敏，显示和复制前再抹一遍。
             text = state.read_text("siboot.log")
-            return self._send(200, "".join(redact(l) + "\n" for l in text.splitlines()[-400:]),
-                              "text/plain; charset=utf-8")
+            return self._send(200, "".join(l + "\n" for l in text.splitlines()[-400:]), "text/plain; charset=utf-8")
         self._send(404)
 
     def do_POST(self):
@@ -278,25 +296,26 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is not None and origin not in ["http://" + h for h in self._ours()]:
             return self._send(403)
-        route, _ = r
+        route, query = r
         app = self.server.web.app
-        if route in ("/api/visible", "/api/use"):
-            self.server.web.page_seen = time.time()
         if route == "/api/upload":
             return self._json(self._upload(app))
-        if route in ("/api/hidden", "/api/visible"):
-            # The page went hidden (a beacon) or came back: another app came
-            # in front (ashell.open_url), and 后台保活 starts/stops. The body
-            # is the page's stamp, so a word overtaken on the way is ignored.
-            try:
-                at = float(self._body(1 << 10) or 0)
-            except ValueError:
-                at = 0.0
-            (app.page_hidden if route == "/api/hidden" else app.page_visible)(at)
+        if route == "/api/tweak":
+            return self._json(self._tweak(app, dict(urllib.parse.parse_qsl(query))))
+        if route == "/api/route":
+            return self._json(self._way(app, dict(urllib.parse.parse_qsl(query))))
+        if route == "/api/hidden":
+            # The page went hidden (a beacon): another app came in front (ashell.open_url).
+            self._body(1 << 10)
+            app.hidden_at = time.time()
             return self._send(204)
         if route == "/api/use":
             self._body(1 << 10)
             return self._json({})
+        if route == "/api/sound":
+            self._body(1 << 10)
+            self._send(204)
+            return sounds.play(query)
         body = self._body(ACTION_MOST)
         if body is None:
             return
@@ -310,20 +329,64 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404)
 
     def _upload(self, app):
-        """An IPA picked from Files: written to downloads/Custom.part a few MB
-        at a time (never all in memory), then read for what it is, and kept
-        in place of the last import when it's an app (App.set_custom)."""
+        """An IPA picked from Files: written to downloads/Custom.part, then
+        read for what it is, and kept in place of the last import when it's an
+        app (App.set_custom)."""
+        if app.busy():
+            return {"ok": False, "message": app_mod.BUSY}
+        part = os.path.join(catalog.downloads_dir(), app_mod.CUSTOM_PART)
+        failure = self._received(part)
+        if failure is None and not catalog.is_zip(part):
+            os.remove(part)
+            failure = "That file isn't an IPA."
+        if failure:
+            return {"ok": False, "message": failure}
+        try:
+            return {"ok": True, "custom": app.set_custom(part)}
+        except Exception as e:
+            return {"ok": False, "message": str(e)}
+
+    def _tweak(self, app, q):
+        """A tweak picked on the Customize page, for the app `q` names."""
+        part = state.path("tweak.part")
+        failure = self._received(part)
+        if failure:
+            return {"ok": False, "message": failure}
+        try:
+            return dict(app.customizer.add_tweak(app_key(q), q.get("name", ""), part), ok=True)
+        except Exception as e:
+            log("customize: %s: %s" % (q.get("name"), e))
+            return {"ok": False, "message": app_mod.words(e)}
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+
+    def _way(self, app, q):
+        """A route picked on the Location page."""
+        part = state.path("route.part")
+        failure = self._received(part)
+        if failure:
+            return {"ok": False, "message": failure}
+        try:
+            with open(part, "rb") as f:
+                return dict(app.location.load(f.read(), os.path.basename(q.get("name") or "route")), ok=True)
+        except Exception as e:
+            log("location: a route wasn't read: %s" % e)
+            return {"ok": False, "message": app_mod.words(e)}
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+
+    def _received(self, part):
+        """Writes the file sent to `part` a few MB at a time (never all in
+        memory); why it couldn't, with nothing left of it, or None."""
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = 0
         if n <= 0:
-            return {"ok": False, "message": "文件是空的。"}
-        if app.busy():
-            return {"ok": False, "message": app_mod.BUSY}
-        d = catalog.downloads_dir()
-        os.makedirs(d, exist_ok=True)
-        part = os.path.join(d, app_mod.CUSTOM_PART)
+            return "The file is empty."
+        os.makedirs(os.path.dirname(part), exist_ok=True)
         self.connection.settimeout(BODY_WAIT)
         received, failure = 0, None
         with open(part, "wb") as f:
@@ -333,45 +396,37 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     piece = b""
                 if not piece:
-                    failure = "上传在完成之前中断了。"
+                    failure = "The upload stopped before the end."
                     break
                 try:
                     f.write(piece)
                 except OSError:
-                    failure = "无法保存文件（%s 存储空间满了吗？）。" % devicekind.word()
+                    failure = "Couldn't save the file (is the iPhone full?)."
                     break
                 received += len(piece)
-        if failure is None and not catalog.is_zip(part):
-            failure = "那个文件不是 IPA。"
         if failure:
             os.remove(part)
-            return {"ok": False, "message": failure}
-        # The last import, if still uninstalled, is kept with the downloads
-        # before this one takes its place (set_custom reads the new file
-        # first and only then replaces Custom.ipa).
-        app.rescue_custom()
-        try:
-            return {"ok": True, "custom": app.set_custom(part)}
-        except Exception as e:
-            return {"ok": False, "message": str(e)}
+        return failure
 
 
 class Web:
     """The page's server at 127.0.0.1:`port`, under `key`."""
 
-    every, late = 1, 8      # watch: seconds between checks; a check this late means a-Shell was stopped
-    page_dead, page_grace = 15, 2   # no page heartbeat this long: white; after a stop, this long to answer
+    tick, gap = 0.25, 2.0   # watch: s between looks; a look this late means iOS stopped a-Shell meanwhile
+    every = 3               # watch: s between asks of its own address
+    silent = 12             # watch: the page in siboot's own view asks at least this often, or it's gone
+    back = 1.5              # watch: and this soon after a stop
+    tries = 3               # watch: times it's loaded again before a-Shell's browser is used instead
+    shown = 3               # front: a page that's shown asks at least every 1.5 s
 
     def __init__(self, app, port, key, on_quit, bridge=None):
         self.app, self.port, self.key, self.quit = app, port, key, on_quit
-        self.bridge = bridge
+        self.bridge = bridge or bridge_mod.Bridge()
         self.server = None
         self.stopped = threading.Event()
-        self.page_seen = 0.0    # when the page last asked (it polls state every 0.6–5 s)
-        self.resumed = 0.0      # when watch last found a-Shell had been stopped
-
-    def url(self):
-        return "http://127.0.0.1:%d/%s/" % (self.port, self.key)
+        self.guard = threading.Lock()   # the listener is made again (watch) or closed (stop), never both
+        self.asked_at = self.shown_at = 0.0     # when the page last asked, and last while it was shown
+        self.due, self.revived = 0.0, 0         # watch: when it has to have asked again; times it was loaded again
 
     def start(self):
         """Raises OSError when the port can't be taken."""
@@ -381,69 +436,112 @@ class Web:
                          name="web").start()
 
     def stop(self):
+        """Closes the listener for good: `watch` makes none after it, which
+        would keep the next build off the port."""
         self.stopped.set()
-        if self.server is not None:
-            self.server.shutdown()
-            self.server.server_close()
+        with self.guard:
+            if self.server is not None:
+                self.server.shutdown()
+                self.server.server_close()
 
-    def answers(self):
+    def url(self):
+        return "http://127.0.0.1:%d/%s/" % (self.port, self.key)
+
+    def heard(self, shown):
+        """The page asked for something; `shown`: it's in front."""
+        self.asked_at = time.time()
+        if shown:
+            self.shown_at = self.asked_at
+            self.app.seen()
+
+    def front(self):
+        """Whether the page is shown, so a-Shell is in front and goes on
+        running (main.task_taker)."""
+        return time.time() - self.shown_at < self.shown and self.shown_at > self.app.hidden_at
+
+    def answers(self, timeout=3):
         try:
-            with socket.create_connection(("127.0.0.1", self.port), timeout=1) as s:
+            with socket.create_connection(("127.0.0.1", self.port), timeout=timeout) as s:
                 s.sendall(("GET /%s/api/ping HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % (self.key, self.port)).encode())
                 return s.recv(16).startswith(b"HTTP/1.0 200")
         except OSError:
             return False
 
     def watch(self):
-        """Asks its own address every second; two misses in a row make the
-        listener again (iOS takes a suspended app's sockets), and the first
-        miss right after a-Shell was stopped does too, so a white page is
-        back in about two seconds. Gaps from a stopped a-Shell don't count
-        as misses before that first check."""
-        misses, last = 0, time.time()
-        while not self.stopped.wait(self.every):
-            just_resumed = time.time() - last > self.late
-            if just_resumed:
-                misses = 0          # late by far: a-Shell was stopped; judge from now on
-                self.resumed = time.time()
-            answered = self.answers()
-            last = time.time()      # after the check: one that hung is not a gap
-            if answered:
-                misses = 0
-            else:
-                misses += 1
-                log("web: the page's address didn't answer (%d)" % misses)
-                if misses >= 2 or just_resumed:
-                    log("web: making the page's listener again")
-                    try:
-                        self.server.shutdown()
-                        self.server.server_close()
-                    except OSError:
-                        pass
-                    for _ in range(20):
-                        try:
-                            self.start()
-                            break
-                        except OSError:
-                            time.sleep(0.5)
-                    misses = 0
-            self._page_alive()
+        """Keeps the page's address answering, and the page in siboot's own
+        view alive.
 
-    def _page_alive(self):
-        """The page white after long in the background (iOS killed its web
-        process; a-Shell and siboot live on): its polling stops, and the
-        bridge loads its address again. State and tasks are siboot's, so
-        nothing is lost. A page just back in front polls at once, so after
-        a-Shell was stopped it is given `page_grace` before it is judged;
-        one that never loaded is not judged at all. Trying counts as seen,
-        so a page that stays dead is retried every `page_dead`, not every
-        check."""
-        now = time.time()
-        if not self.page_seen or now - self.page_seen < self.page_dead or now - self.resumed < self.page_grace:
+        Four times a second it looks at the clock: a look that comes late by
+        far means iOS stopped a-Shell meanwhile, and may have taken the
+        listener. It's asked at once then, and made again before the page
+        gives up (BariStore's). Otherwise it's asked every 3 s, and two
+        misses in a row make it again.
+
+        siboot's own view has no reload button, and a page whose process iOS
+        ended to free memory can stay blank there, which nothing tells siboot.
+        So a page that asks nothing for 12 s, or for 1.5 s after a stop, is
+        loaded again (`revive`)."""
+        misses, last = 0, time.time()
+        asked, heard, self.due = last, 0.0, last + self.silent
+        while not self.stopped.wait(self.tick):
+            now = time.time()
+            if now - last > self.gap:
+                if not self.answers(timeout=0.5):
+                    self.make_again()
+                misses, asked, heard = 0, time.time(), last
+                self.due = asked + self.back
+            elif now - asked >= self.every:
+                if self.answers():
+                    misses = 0
+                else:
+                    misses += 1
+                    log("web: the page's address didn't answer (%d)" % misses)
+                    if misses >= 2:
+                        self.make_again()
+                        misses = 0
+                asked = time.time()
+            if self.asked_at > heard:
+                heard, self.revived = self.asked_at, 0
+                self.due = heard + self.silent
+            elif time.time() >= self.due:
+                self.revive()
+            last = time.time()      # after the checks: one that hung isn't a stop
+
+    def revive(self):
+        """The page asks for nothing. That's as it should be behind another
+        app, and in a-Shell's browser, which loads it again itself. In
+        siboot's own view, in front, it's loaded again, and when that doesn't
+        help, a-Shell's browser shows it instead."""
+        if not self.bridge.shown() or not self.bridge.in_front():
+            self.due = time.time() + self.every
             return
-        self.page_seen = now
-        if self.bridge is not None and self.bridge.reload_page():
-            log("页面：白屏已自动重载")
+        self.due = time.time() + self.silent
+        self.revived += 1
+        if self.revived <= self.tries:
+            log("web: the page asks for nothing; loading it again")
+            self.bridge.reload(self.url())
+        else:
+            log("web: the page still asks for nothing; in a-Shell's browser instead")
+            self.bridge.stop()
+            ashell.show_page(self.url())
+
+    def make_again(self):
+        with self.guard:
+            if self.stopped.is_set():
+                return
+            log("web: making the page's listener again")
+            try:
+                self.server.shutdown()
+                self.server.server_close()
+            except OSError:
+                pass
+            for _ in range(20):
+                try:
+                    self.start()
+                    return
+                except OSError:
+                    if self.stopped.wait(0.5):
+                        return
 
 
 def _s(r, k):
@@ -451,16 +549,14 @@ def _s(r, k):
     return v if isinstance(v, str) else ""
 
 
+def _strings(r, k):
+    v = r.get(k)
+    return [s for s in v if isinstance(s, str)] if isinstance(v, list) else []
+
+
 def _dict(r, k):
     v = r.get(k)
     return v if isinstance(v, dict) else {}
-
-
-def _decoded(data):
-    try:
-        return base64.b64decode(data, validate=True)
-    except (binascii.Error, ValueError):
-        raise app_mod.Failure("文件没有完整收到。")
 
 
 def _files(r):
@@ -493,15 +589,55 @@ def sidestore_certificate_link(web):
     return "sidestore://certificate?callback_template=" + app_mod.percent_encode(back)
 
 
+def locate(app, r, task):
+    """A tap on Tools › Location (location.py)."""
+    x, do, at, name, number = app.location, _s(r, "do"), r.get("at"), _s(r, "name"), _index(r, "id") or 0
+    if do == "set":
+        moved = x.move(at, name)
+        return {"ok": True, "message": moved} if moved else \
+            task("location", location.TITLE, lambda _: x.set(at, name))
+    if do in ("travel", "file"):        # a command's (commands.py)
+        return task("location", location.TITLE, lambda _: x.ask(r))
+    if do == "play":
+        return task("location", location.TITLE, lambda _: x.play())
+    if do == "find":
+        return task("location", "Plan a route", lambda _: x.find_route())
+    if do == "way":
+        return dict(x.drawn(), ok=True)
+    if do == "search":
+        text = _s(r, "text").strip()
+        typed = routes.coordinate(text)
+        return {"ok": True, "found": [{"at": list(typed), "name": "", "where": ""}] if typed else maps.search(text)}
+    return {"ok": True, "message": {
+        "reset": x.reset, "pause": x.pause, "resume": x.resume, "stop": x.stop, "drop": x.drop,
+        "choose": lambda: x.choose(_s(r, "mode"), r.get("from_here"), _s(r, "speed"), _s(r, "end")),
+        "stop_add": lambda: x.add_stop(at, name), "stop_remove": lambda: x.remove_stop(number),
+        "stop_move": lambda: x.move_stop(number, -1 if r.get("up") is True else 1), "stops_clear": x.clear_stops,
+        "place_save": lambda: x.save_place(name, at) and None, "place_rename": lambda: x.rename_place(number, name),
+        "place_delete": lambda: x.delete_place(number),
+    }[do]() or ""}
+
+
+def set_up_theirs(app, r):
+    """A tap on Tools › Side by Side (sidebyside.py)."""
+    x, do = app.side, _s(r, "do")
+    if do == "start":
+        return reply(x.start(r))
+    if do == "look":
+        return dict(x.look(), ok=True)
+    return {"ok": True, "message": {"choose": lambda: x.choose(r), "again": x.again, "clear": x.clear}[do]() or ""}
+
+
 def action(app, r, web):
     """What a tap on the page asks for. Long work runs as a task, and the page
     follows it in the state."""
     a = _s(r, "action")
-    if a not in ("answer", "check", "bridge_bar"):
-        log("page: %s" % a)
+    if a not in ("answer", "check", "delete_log"):
+        log("page: %s" % " ".join(filter(None, (a, _s(r, "do")))))
     ok = {"ok": True}
-    # `auto`: the page's own load as a tool's page opens, not a tap.
-    task = lambda tool, title, job: reply(app.spawn_task(tool, title, job, quiet=r.get("auto") is True))
+    # `auto`: the page's own load as a tool's page opens, not a tap. `alone`: a Shortcut's command (main.run_there).
+    task = lambda tool, title, job: reply(app.spawn_task(tool, title, job, quiet=r.get("auto") is True,
+                                                         alone=r.get("alone") is True))
     try:
         if a == "choose":
             app.choose_build(catalog.from_key(_s(r, "build")) or catalog.SIDEINSTALLER,
@@ -530,14 +666,17 @@ def action(app, r, web):
             return {"ok": app.answer(_index(r, "id") or 0, value)}
         if a == "custom_kept":
             return {"ok": True, "message": app.custom_kept(_s(r, "file"))}
+        if a == "custom_file":              # a command's: `siboot install FILE`
+            path = _s(r, "path")
+            return task("install", "Reading the IPA", lambda x: x.custom_from_file(path))
         if a == "custom_link":
             url = _s(r, "url").strip()
-            return task("install", "正在下载 IPA", lambda x: x.custom_from_link(url))
+            return task("install", "Downloading the IPA", lambda x: x.custom_from_link(url))
         if a == "customize":
             return dict(app.customizer.open(app_key(r)), ok=True)
         if a == "customize_get":
             key = app_key(r)
-            return task("customize", "正在下载 %s" % catalog.SHORT[key], lambda x: x.customizer.fetch(key))
+            return task("customize", "Downloading %s" % catalog.SHORT[key], lambda x: x.customizer.fetch(key))
         if a == "customize_set":
             return dict(app.customizer.set(app_key(r), _dict(r, "choices")), ok=True)
         if a == "customize_icon":
@@ -547,15 +686,20 @@ def action(app, r, web):
         if a == "customize_reset":
             return dict(app.customizer.reset(app_key(r)), ok=True)
         if a == "apps":
-            return task("apps", "正在读取 " + devicekind.word(), lambda x: x.load_apps())
+            return task("apps", "Reading the iPhone", lambda x: x.load_apps())
         if a == "refresh":
             only = r.get("bundle_id") if isinstance(r.get("bundle_id"), str) else None
-            return task("apps", "正在刷新", lambda x: x.refresh(only))
+            return task("apps", "Refreshing", lambda x: x.refresh(only))
         if a == "delete_app":
             bid = _s(r, "bundle_id")
-            return task("apps", "正在删除", lambda x: x.delete_app(bid))
+            return task("apps", "Deleting", lambda x: x.delete_app(bid))
         if a == "signing_import":
             return dict(app.import_signing(_files(r), _s(r, "password")), ok=True)
+        if a == "signing_order":
+            link = _s(r, "link")
+            if owncert.order_id(link) is None:
+                return {"ok": False, "message": "That isn't a link to an order at sideinstaller.net."}
+            return task("signing", "Getting your certificate", lambda x: x.order_certificate(link))
         if a == "signing_choose":
             owncert.choose(_s(r, "id"))
             app.signing_changed()
@@ -565,66 +709,90 @@ def action(app, r, web):
             app.signing_changed()
             return ok
         if a == "certs":
-            return task("certs", "正在读取证书", lambda x: x.load_certs())
+            return task("certs", "Reading the certificates", lambda x: x.load_certs())
         if a == "revoke":
             serial = _s(r, "serial")
-            return task("certs", "正在吊销", lambda x: x.revoke(serial))
+            return task("certs", "Revoking", lambda x: x.revoke(serial))
         if a == "export_cert":
             return {"ok": True, "file": app.export_certificate(_s(r, "password"))}
         if a == "import_cert":
             # A wrong password is answered here, with its popup still open.
             key = app.open_certificate(_s(r, "data"), _s(r, "password"))
-            return task("certs", "正在导入证书", lambda x: x.import_certificate(key))
+            return task("certs", "Import certificate", lambda x: x.import_certificate(key))
         if a == "sidestore_certificate":
             if not app.open_app(sidestore_certificate_link(web)):
-                return {"ok": False, "message": "SideStore 没有打开。它安装了吗？"}
+                return {"ok": False, "message": "SideStore didn't open. Is it installed?"}
             return ok
         if a == "targets":
-            return task("pairing", "正在扫描", lambda x: x.load_targets())
+            return task("pairing", "Scanning", lambda x: x.load_targets())
         if a == "write_pairing":
             only = r.get("bundle_id") if isinstance(r.get("bundle_id"), str) else None
-            return task("pairing", "正在写入配对", lambda x: x.write_pairing(only))
+            return task("pairing", "Writing the pairing", lambda x: x.write_pairing(only))
         if a == "import_pairing":
             return {"ok": True, "message": app.import_pairing(_s(r, "name"), _s(r, "data"))}
         if a == "export_pairing":
             return {"ok": True, "file": app.export_pairing()}
         if a == "pair_again":
-            return task("pairing", "正在配对", lambda x: x.pair_again())
+            return task("pairing", "Pairing", lambda x: x.pair_again())
         if a == "app_ids":
-            return task("entitlements", "正在读取 App ID", lambda x: x.load_app_ids())
+            return task("entitlements", "Reading the App IDs", lambda x: x.load_app_ids())
         if a == "capabilities":
-            app_id = _s(r, "app_id")
-            caps = [c for c in r.get("capabilities") or [] if isinstance(c, str)] \
-                if isinstance(r.get("capabilities"), list) else []
-            return task("entitlements", "正在询问 Apple", lambda x: x.add_capabilities(app_id, caps))
-        if a == "location_set":
-            lat, lon = r.get("lat"), r.get("lon")
-            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lat, lon)):
-                return {"ok": False, "message": "这不是有效的经纬度。"}
-            moved = app.location.move([lat, lon])
-            if moved:
-                return {"ok": True, "message": moved}
-            return task("location", "正在设定模拟定位", lambda x: x.location.set([lat, lon]))
-        if a == "location_reset":
-            return task("location", "正在恢复真实位置", lambda x: x.location.reset())
-        if a == "portal":
-            return task("settings", "正在读取开发者门户", lambda x: x.developer.load())
-        if a == "portal_profile":
-            return {"ok": True, "file": app.developer.profile(_s(r, "id"))}
+            app_id, caps = _s(r, "app_id"), _strings(r, "capabilities")
+            return task("entitlements", "Asking Apple", lambda x: x.add_capabilities(app_id, caps))
         if a == "jit_apps":
-            return task("jit", "正在读取应用", lambda x: x.load_jit_apps())
+            return task("jit", "Reading the apps", lambda x: x.load_jit_apps())
         if a == "lc_apps":
-            return task("jit", "正在读取 LiveContainer", lambda x: x.load_lc_apps())
+            return task("jit", "Reading LiveContainer", lambda x: x.load_lc_apps())
         if a == "jit":
             bid, name, script = _s(r, "bundle_id"), _s(r, "name"), _s(r, "script") or None
             if r.get("lc") is True:
-                return task("jit", "为 %s 启用 JIT" % name, lambda x: x.enable_jit_lc(bid, script))
-            return task("jit", "为 %s 启用 JIT" % name, lambda x: x.enable_jit(bid, name, script))
+                return task("jit", "JIT for %s" % name, lambda x: x.enable_jit_lc(bid, script))
+            return task("jit", "JIT for %s" % name, lambda x: x.enable_jit(bid, name, script))
+        if a == "portal":
+            return task("portal", "Reading the developer portal", lambda x: x.developer.load())
+        if a in devportal.CHANGES:
+            title, fields = devportal.CHANGES[a]
+            sent = [_strings(r, k) if k == "groups" else _s(r, k) for k in fields]
+            return task("portal", title, lambda x: x.developer.change(a, *sent))
+        if a == "app_profile":
+            return {"ok": True, "file": app.developer.app_profile(_s(r, "id"))}
+        if a == "profile":
+            return {"ok": True, "file": app.developer.profile(_s(r, "id"))}
         if a == "settings":
-            # Tools › JIT's script per app, Settings' switch and colors (state.settings).
-            state.save_settings(r.get("settings") if isinstance(r.get("settings"), dict) else {})
-            app.keepalive_sync()   # the 后台保活 switch going off stops a hold at once
+            # Tools › JIT's script per app, Settings' switch, colors and Device IP (state.settings).
+            patch = _dict(r, "settings")
+            if isinstance(patch.get("device_ip"), str):
+                app.set_device_ip(patch.pop("device_ip"))
+            state.save_settings(patch)
             return ok
+        if a == "crashes":
+            return task("report", "Looking for crash logs", lambda x: x.find_crashes())
+        if a == "report":
+            # The page's Included card; with a `description`, the report itself: as text, or as an issue.
+            made = app.report(_s(r, "description"), _strings(r, "without"))
+            if r.get("as") == "text":
+                return {"ok": True, "text": made.text()}
+            if r.get("as") == "file":
+                return {"ok": True, "file": {"name": made.file_name, "type": "text/plain",
+                                             "data": base64.b64encode(made.text().encode()).decode()}}
+            if r.get("as") == "issue":
+                where = made.save()
+                link, paste = made.issue()
+                log("report: saved %s, for a GitHub issue%s" % (made.file_name, ", its log to be pasted" if paste else ""))
+                return {"ok": True, "url": link, "paste": paste, "where": where}
+            return {"ok": True, "details": made.details, "error": made.error, "lines": len(made.lines)}
+        if a == "notes":
+            return {"ok": True, "notes": notes.read(catalog.client(20), update.bases()), "page": notes.PAGE}
+        if a == "update_dismiss":
+            app.dismiss_update()
+            return ok
+        if a == "jit_quit":
+            app.quit_jit(_s(r, "bundle_id"))
+            return ok
+        if a == "location":
+            return locate(app, r, task)
+        if a == "side":
+            return set_up_theirs(app, r)
         if a == "sources_refresh":
             app.refresh_catalog()
             return ok
@@ -635,12 +803,12 @@ def action(app, r, web):
             app.remove_source(_s(r, "url"))
             return ok
         if a == "source_history":
-            return {"ok": True, "versions": app.source_history(_s(r, "key"))}
+            return dict(app.source_history(_s(r, "key")), ok=True)
         if a == "source_get":
             key, url = _s(r, "key"), _s(r, "url")
-            return task("install", "正在从软件源下载", lambda x: x.source_download(key, url))
+            return task("install", "Downloading from the source", lambda x: x.source_download(key, url))
         if a == "account_add":
-            return task("account", "正在登录", lambda x: x.add_account())
+            return task("settings", "Signing in", lambda x: x.add_account())
         if a == "account_use":
             app.use_account(_s(r, "email"))
             return ok
@@ -663,64 +831,39 @@ def action(app, r, web):
         if a == "anisette_import":
             return {"ok": True, "fields": anisette.read_config(_decoded(_s(r, "data")))}
         if a == "anisette_export":
-            return {"ok": True, "file": {"name": "anisette-config.json", "type": "application/json",
+            return {"ok": True, "file": {"name": "anisette-config.json",
                                          "data": base64.b64encode(anisette.config_file()).decode()}}
-        if a == "report":
-            # 页面先问带什么；带了 description 就是报告本身：文本、文件，或 GitHub 报告。
-            made = app.make_report(_s(r, "description"))
-            if r.get("as") == "text":
-                return {"ok": True, "text": made.text()}
-            if r.get("as") == "file":
-                return {"ok": True, "file": {"name": made.file_name, "type": "text/plain",
-                                             "data": base64.b64encode(made.text().encode()).decode()}}
-            if r.get("as") == "issue":
-                where = made.save()
-                link, paste = made.issue()
-                log("报告：已保存 %s，给 GitHub 报告%s" % (made.file_name, "，日志要粘贴" if paste else ""))
-                return {"ok": True, "url": link, "paste": paste, "where": where}
-            return {"ok": True, "details": made.details, "error": made.error, "lines": len(made.lines)}
+        if a == "delete_log":
+            log_mod.clear()
+            return ok
+        if a == "save_icon":
+            path = os.path.join(state.exports(), "siboot V icon.png")
+            with open(path, "wb") as f:
+                f.write(pkgutil.get_data(__package__, "assets/SibootLogo.png"))
+            return {"ok": True, "message": "Icon saved in Files: On My iPhone \u203a %s \u203a siboot" % ashell.app_name()}
         if a == "delete_download":
             catalog.delete_kept(_s(r, "file"))
             return ok
-        if a == "delete_log":
-            # Not logged after: the page shows the log empty, and a line
-            # about the delete would be the one line left in it. (The
-            # "page: delete_log" above is written before, so it goes too.)
-            log_mod.clear()
-            return ok
         if a in ("devmode_show", "devmode_on"):
             on = a == "devmode_on"
-            return task("settings", "开发者模式", lambda x: x.developer_mode(on))
+            return task("settings", "Developer Mode", lambda x: x.developer_mode(on))
         if a == "check":
             if r.get("now") is True:
-                # Check connection: direct first, answered when it's done.
-                return dict(ok=True, **app.check_connection())
+                # Turn on Loopback's Check again: answered when it's done.
+                why = app.check_loopback()
+                on = app.snapshot_device()["vpn"] is True
+                return {"ok": True, "on": on, "message": "" if on else why}
             app.check_network(r.get("backup") is True)
             return ok
         if a == "mobile_note":
             app.mobile.close_note()
             return ok
-        if a == "home_screen":
-            # The Shortcut way (Ann's pick over a profile): open Shortcuts
-            # so the user builds the one-action shortcut the page describes.
-            return {"ok": app.open_app("shortcuts://")}
-        if a == "save_icon":
-            # The Home Screen shortcut's icon, saved where Files shows it
-            # so it can be picked in Shortcuts' Add to Home Screen.
-            path = os.path.join(state.exports(), "siboot V 图标.png")
-            with open(path, "wb") as f:
-                f.write(pkgutil.get_data(__package__, "assets/SibootLogo.png"))
-            return {"ok": True, "message": "图标已保存到「文件」：%s › %s › siboot"
-                                           % (devicekind.mine(), ashell.app_name())}
-        if a == "ignore_update":
-            app.ignore_update()
-            return ok
         if a == "update":
-            return task("about", "正在检查更新", lambda x: x.update_siboot())
+            return task("about", "Checking for updates", lambda x: x.update_siboot())
         if a == "open_url":
             url = _s(r, "url")
             if not url.startswith(OPENABLE):
-                return {"ok": False, "message": "siboot V 不打开那个链接。"}
+                return {"ok": False, "message": "siboot doesn't open that link."}
             return {"ok": app.open_app(url)}
         if a == "copy":
             return {"ok": ashell.copy(_s(r, "text"))}
@@ -729,21 +872,22 @@ def action(app, r, web):
         if a == "save_wireguard":
             path = wireguard.write_config(state.exports())
             log("loopback: %s saved for WireGuard" % os.path.basename(path))
-            return {"ok": True, "message": "已保存到「文件」：%s › %s › siboot › %s"
-                                           % (devicekind.mine(), ashell.app_name(), os.path.basename(path))}
-        if a == "bridge_bar":
-            # The page's size changed: SwiftUI may have shown the navigator
-            # bar again over a-Shell's browser (bridge.py's fallback).
-            bridge = web.bridge
-            return {"ok": True, "hidden": bool(bridge and bridge.hide_nav())}
+            return {"ok": True, "message": "Saved in Files: On My iPhone › %s › siboot › %s"
+                                           % (ashell.app_name(), os.path.basename(path))}
         if a == "quit":
             log("quit from the page")
-            app.location.shut()
             threading.Thread(target=lambda: (time.sleep(0.3), web.quit()), daemon=True).start()
             return ok
-        return {"ok": False, "message": "siboot V 不认识“%s”。" % a}
+        return {"ok": False, "message": "siboot doesn't know “%s”." % a}
     except Exception as e:
         return {"ok": False, "message": app_mod.words(e)}
+
+
+def _decoded(data):
+    try:
+        return base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        raise app_mod.Failure("The file wasn't received whole.")
 
 
 def save_file(name, data):
@@ -751,11 +895,8 @@ def save_file(name, data):
     saved where the Files app shows it."""
     name = os.path.basename(name)
     if not name.endswith(SAVABLE) or name.startswith("."):
-        raise app_mod.Failure("这不是 siboot V 导出的文件。")
-    try:
-        content = base64.b64decode(data, validate=True)
-    except (binascii.Error, ValueError):
-        raise app_mod.Failure("文件没有完整收到。")
+        raise app_mod.Failure("Not a file siboot exports.")
+    content = _decoded(data)
     with open(os.path.join(state.exports(), name), "wb") as f:
         f.write(content)
-    return "已保存到「文件」：%s › %s › siboot › %s" % (devicekind.mine(), ashell.app_name(), name)
+    return "Saved in Files: On My iPhone › %s › siboot › %s" % (ashell.app_name(), name)
