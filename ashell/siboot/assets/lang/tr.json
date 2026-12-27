@@ -1478,5 +1478,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@” süresi doldu. Ayarlar'da İmzalama altında yeni bir sertifika ve profil içe aktar ya da orada Apple kimliğini seç.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@” bir IPv4 adresi değil. 192.168.1.42 gibi görünmeli.",
  "› Developer Mode": "› Geliştirici Modu",
- "✓ Paired": "✓ Eşlendi"
+ "✓ Paired": "✓ Eşlendi",
+ "Checking connection": "Bağlantı kontrol ediliyor",
+ "Direct connection ready": "Doğrudan bağlantı hazır",
+ "Direct connection needs Wi-Fi or Personal Hotspot": "Doğrudan bağlantı için Wi-Fi veya Kişisel Erişim Noktası gerekir",
+ "Direct connection needs a lockdown pairing file": "Doğrudan bağlantı için lockdown eşleştirme dosyası gerekir",
+ "Backup connection is off": "Yedek bağlantı kapalı",
+ "Direct connection couldn't connect": "Doğrudan bağlantı kurulamadı"
 }

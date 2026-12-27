@@ -426,11 +426,16 @@ class App:
                     {"key": key, "error": listed}
             apps, apps_at = self.listing()
             have = on_iphone(apps, entries, i["apps"])
+            kept_builds = {d["build"] for d in downloads}
+            customizable = [b for b in catalog.ALL if b != catalog.CUSTOM and b in kept_builds]
+            if i["custom"] and os.path.isfile(i["custom"]["path"]):
+                customizable.append(catalog.CUSTOM)
             return {
                 "version": VERSION, "app_name": ashell.app_name(), "boot": boot_id(), "device": dict(i["device"]),
                 "account": dict(i["account"]), "accounts": i["accounts"],
                 "choice": dict(choice, version=choice["version"].json() if choice["version"] else None),
-                "builds": builds, "custom": i["custom"], "customized": self.customizer.changed(), "run": i["run"],
+                "builds": builds, "custom": i["custom"], "customized": self.customizer.changed(),
+                "customizable": customizable, "run": i["run"],
                 "task": i["task"],
                 "question": i["question"], "pairing": i["pairing"], "versions": versions, "apps": i["apps"],
                 "unused": i["unused"],
@@ -780,6 +785,27 @@ class App:
                 self.note_route(session_mod.route())
 
         threading.Thread(target=look, daemon=True, name="route").start()
+
+    def check_connection(self):
+        """设置页「检查连接」手动检查：免回环真拨一次、本机回环真查一次，
+        两行状态更新后把结果给页面报一句。"""
+        with self.lock:
+            opens, backup = self.i["device"]["direct"], self.i["device"]["backup"]
+        if opens:
+            got = session_mod.direct_probe()
+            direct = "ready" if got else "network" if got is None else "failed"
+        else:
+            direct = "unsupported"
+        if backup:
+            self.note_route(session_mod.route())
+            with self.lock:
+                on, via = self.i["device"]["vpn"], self.i["device"]["via"]
+            loopback = "on" if on else "off"
+        else:
+            self.note_reach(False)
+            loopback, via = "unsupported", None
+        log("检查连接：免回环 %s，本机回环 %s" % (direct, loopback))
+        return {"direct": direct, "loopback": loopback, "via": via}
 
     def direct_ready(self):
         """Whether this iPhone is reached with no VPN as things are, kept for
@@ -1424,15 +1450,27 @@ class App:
         return "Signed in as %s." % pair[1].email
 
     def use_account(self, email):
-        """Settings › Apple ID: what installs and the tools sign in with."""
+        """Settings › Apple ID: what installs and the tools sign in with.
+        True when its team isn't saved yet, so the page reads it now
+        (`read_team`) and the row shows it without opening the portal."""
         with self.lock:
             if self.working():
                 raise Failure(BUSY)
-            if accounts.find(email) is None:
+            account = accounts.find(email)
+            if account is None:
                 raise Failure("That Apple ID is signed out.")
             accounts.use(email)
             self._show_accounts()
             self._apple_changed()
+            saved = saved_team(account.home)
+            return not (saved and saved[2] is not None)
+
+    def read_team(self):
+        """The Apple ID in use's team, read from Apple and saved, for its
+        row in Settings. Nothing to say when it's done: the row says it."""
+        self.mobile.require_internet("apple")
+        self.team(self.apple())
+        return ""
 
     def _save_account(self, account):
         """Saves a sign-in, unless it was cancelled meanwhile: its Apple ID

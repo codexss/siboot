@@ -1478,5 +1478,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@” đã hết hạn. Hãy nhập chứng chỉ và hồ sơ mới trong Cài đặt, ở mục Ký, hoặc chọn Apple ID của bạn ở đó.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@” không phải địa chỉ IPv4. Nó phải có dạng như 192.168.1.42.",
  "› Developer Mode": "› Chế độ nhà phát triển",
- "✓ Paired": "✓ Đã ghép nối"
+ "✓ Paired": "✓ Đã ghép nối",
+ "Checking connection": "Đang kiểm tra kết nối",
+ "Direct connection ready": "Kết nối trực tiếp sẵn sàng",
+ "Direct connection needs Wi-Fi or Personal Hotspot": "Kết nối trực tiếp cần Wi-Fi hoặc Điểm truy cập cá nhân",
+ "Direct connection needs a lockdown pairing file": "Kết nối trực tiếp cần tệp ghép nối lockdown",
+ "Backup connection is off": "Kết nối dự phòng đang tắt",
+ "Direct connection couldn't connect": "Kết nối trực tiếp không thành công"
 }

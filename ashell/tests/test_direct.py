@@ -506,6 +506,18 @@ class Way(unittest.TestCase):
         self.app.check_network()
         self.until(lambda s: s["device"]["reach"] == "network", "off Wi-Fi")
 
+    def test_check_connection_dials_both_ways_and_says(self):
+        self.app = app_mod.App()
+        self.patch(session, "direct_probe", lambda: True)
+        self.patch(session, "route", lambda: session.NO_VPN)
+        self.assertEqual(self.app.check_connection(),
+                         {"direct": "ready", "loopback": "off", "via": None})
+        self.assertEqual(self.app.snapshot()["device"]["reach"], "direct")
+        self.patch(session, "direct_probe", lambda: None)
+        self.assertEqual(self.app.check_connection()["direct"], "network")
+        self.patch(session, "direct_probe", lambda: False)
+        self.assertEqual(self.app.check_connection()["direct"], "failed")
+
     # ------------------------------------------------------------ an install
 
     def install(self):

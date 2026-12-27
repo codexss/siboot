@@ -223,6 +223,30 @@ def direct_ended(opened, tried=()):
     _failed_from = [] if opened else list(tried)
 
 
+def direct_probe(timeout=3):
+    """真的拨一次免回环直连（lockdownd 62078）：通 True、拨不通 False、
+    没有 Wi-Fi/热点地址可拨 None。结果记进 direct_failed 的账，
+    页面状态跟着这次实测走，不再只靠推算。"""
+    ways = direct_endpoints()
+    if not ways:
+        return None
+    for at in ways:
+        try:
+            if at.iface == "lo0":
+                sock = socket.create_connection((at.host, at.port), timeout=timeout)
+            else:
+                sock = lockdown.DirectDial(at.host).connect(at.port, timeout)
+        except OSError as e:
+            log("免回环检查：%s 直连拨不通（%s）" % (at.host, e))
+            continue
+        sock.close()
+        direct_ended(True)
+        log("免回环检查：直连就绪（%s）" % at.host)
+        return True
+    direct_ended(False, ways)
+    return False
+
+
 def direct_failed(now):
     """Whether none did the last time from any address this iPhone has now
     (`now`): another Wi-Fi, or the hotspot coming on, starts afresh. The

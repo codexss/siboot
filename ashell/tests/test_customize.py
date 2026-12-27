@@ -362,15 +362,18 @@ class Page(Case):
         is for it alone, also when it comes as a file."""
         self.siboot.choose_build(catalog.SIDESTORE, catalog.STABLE)
         self.assertEqual(self.act("customize", app="sidestore"), {"ok": True, "missing": True})
+        self.assertNotIn("sidestore", self.siboot.snapshot()["customizable"])
         path = catalog.kept_path(catalog.SIDESTORE, catalog.STABLE)
         store = app_files(info={"CFBundleIdentifier": "com.SideStore.SideStore"})
         make_ipa(path, store)
         catalog.keep_info(path, {"build": "sidestore", "size": os.path.getsize(path)})
+        self.assertIn("sidestore", self.siboot.snapshot()["customizable"])
         self.assertEqual(self.act("customize", app="sidestore")["contents"]["name"], "Ay")
         self.act("customize_set", app="sidestore", choices={"name": "Store"})
         self.assertEqual(self.siboot.snapshot()["customized"], {"sidestore": "name"})
         self.custom(store)
         self.assertEqual(self.siboot.snapshot()["customized"], {"sidestore": "name", "custom": "name"})
+        self.assertIn("custom", self.siboot.snapshot()["customizable"])
 
     def test_a_tweak_is_sent_like_an_ipa(self):
         self.custom(app_files())

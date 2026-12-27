@@ -1478,5 +1478,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@” expirou. Importe um novo certificado e perfil em Ajustes, em Assinatura, ou escolha seu Apple ID lá.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@” não é um endereço IPv4. Ele deve ser parecido com 192.168.1.42.",
  "› Developer Mode": "› Modo de Desenvolvedor",
- "✓ Paired": "✓ Pareado"
+ "✓ Paired": "✓ Pareado",
+ "Checking connection": "Verificando conexão",
+ "Direct connection ready": "Conexão direta pronta",
+ "Direct connection needs Wi-Fi or Personal Hotspot": "A conexão direta precisa de Wi-Fi ou Acesso Pessoal",
+ "Direct connection needs a lockdown pairing file": "A conexão direta precisa de um arquivo de emparelhamento lockdown",
+ "Backup connection is off": "A conexão de backup está desativada",
+ "Direct connection couldn't connect": "A conexão direta não conseguiu conectar"
 }

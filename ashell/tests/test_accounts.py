@@ -136,6 +136,30 @@ class Page(SignedIn):
         self.act("sign_out")
         self.assertEqual(self.shown(), ("", []))
 
+    def test_switching_to_one_without_a_saved_team_reads_it(self):
+        """Its row shows the team at once, not after the portal is opened;
+        one with a saved team switches without asking Apple."""
+        self.add()
+        os.remove(accounts.find("bob@example.com").path("team"))
+        self.siboot._show_accounts()
+        reads = []
+        self.patch(app_mod.App, "portal", lambda a, apple: mock.Mock(
+            teams=lambda: reads.append(apple[1].email) or [ANN if apple[1].email.startswith("ann") else BOB]))
+        self.act("account_use", email="ann@example.com")
+        self.assertEqual(reads, [], "ann's team is saved")
+        self.assertEqual(self.act("account_use", email="bob@example.com"), {"ok": True})
+        self.assertEqual(self.ended()["error"], "")
+        self.assertEqual(reads, ["bob@example.com"])
+        self.assertEqual(self.shown(), ("bob@example.com",
+                                        [("ann@example.com", ANN.id), ("bob@example.com", BOB.id)]))
+        # Tapping the one in use again re-reads a team forgotten since.
+        os.remove(accounts.find("bob@example.com").path("team"))
+        self.siboot._show_accounts()
+        self.act("account_use", email="bob@example.com")
+        self.assertEqual(self.ended()["error"], "")
+        self.assertEqual(reads, ["bob@example.com", "bob@example.com"])
+        self.assertEqual(self.siboot.snapshot()["account"]["team"], BOB.id)
+
     def test_a_wrong_password_changes_nothing(self):
         self.assertIn("rejected", self.add(password="wrong")["error"])
         self.assertEqual(self.shown(), ("ann@example.com", [("ann@example.com", ANN.id)]))

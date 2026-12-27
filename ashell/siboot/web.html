@@ -162,7 +162,17 @@ a { color: var(--accent); text-decoration: none; }
 
 .field { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 16px;
          border-radius: var(--r-control); background: var(--control); border: 1px solid var(--hairline); text-align: left; }
-.field.picker { padding-left: 10px; }
+".field.picker { padding-left: 10px; }
+.packrow { display: flex; gap: 8px; align-items: stretch; }
+.packrow > .field { flex: 1; min-width: 0; width: auto; }
+.customize-btn { flex: none; width: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 gap: 2px; padding: 2px 0; background: none; border: 0; color: var(--accent); cursor: pointer; }
+.customize-btn .disc { position: relative; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center;
+                       justify-content: center; background: rgb(var(--tint) / .12); border: 1px solid rgb(var(--tint) / .25); }
+.customize-btn.changed .disc::after { content: ''; position: absolute; top: 1px; right: 1px; width: 9px; height: 9px;
+                                      border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
+.customize-btn .lbl { font-size: 11px; font-weight: 600; line-height: 1.1; }
+.customize-btn:active { transform: scale(.95); }
 .field:disabled { opacity: .5; }
 .input { font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
 .input::placeholder { color: var(--muted); }
@@ -230,6 +240,11 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
        text-align: left; background: none; border: 0; border-bottom: 1px solid var(--hairline); }
 .row:last-child { border-bottom: 0; }
 .row.choice.on { background: rgb(var(--tint) / .09); }
+/* Settings › Apple IDs: the one in use filled whole with the main color
+   (Ann's pick), white words on it; it follows the picked main color. */
+.row.choice.account.on { background: var(--blue); color: rgb(var(--onFill-c)); }
+.row.choice.account.on .meta { color: rgb(var(--onFill-c) / .85); }
+.row.choice.account.on .accent { color: inherit; }
 .rows.theme-row { flex-direction: row; }
 .theme-row .row { flex: 1; width: auto; justify-content: center; gap: 4px; padding: 10px 4px;
                   border-bottom: 0; border-right: 1px solid var(--hairline); text-align: center; }
@@ -271,8 +286,6 @@ button.switch:disabled { opacity: .4; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
 .linkrow { display: flex; gap: 8px; }
 .linkrow .input { flex: 1; min-width: 0; }
-.keptpick { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--hairline); padding-top: 6px; }
-.keptpick > .row { border-bottom: 0; padding-left: 2px; padding-right: 2px; }
 .labeled { display: flex; flex-direction: column; gap: 6px; }
 .labeled > span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 textarea.input { display: block; resize: none; font-family: inherit; line-height: 1.35; }
@@ -1120,22 +1133,35 @@ function shadesOf(main, secondary) {
   return s;
 }
 
-/** siboot's own pictures, white on a black with a blue pattern: [the black, the blue, the shade it takes]. Every
- *  tool icon is in the list, Location and Side by Side too, so they all
- *  follow the theme. The brand icons of the apps siboot installs
- *  (SideStore, LiveContainer, Madeira, AltStore, SideInstaller) are not:
- *  they keep their own colours, as upstream has it. */
-const TILES = {SibootLogo: [BLACK, [0, 43, 255], 'fill']};
-for (const name of ['Apps', 'Certs', 'Downloads', 'Entitlements', 'JIT', 'Location', 'Pairing', 'SideBySide', 'Sources']) {
-  TILES[name + 'Logo'] = [[5, 11, 24], [9, 50, 143], 'shade'];
-}
+/** siboot's own pictures, white on a dark ground with a coloured pattern: [the ground, the pattern, the shade it
+ *  takes]. Ann's pictures are already pink -- deep pink ground, bean-paste
+ *  pattern -- so their ground and pattern are the pinks actually in the
+ *  files, not upstream's blues: with blue figures the share of pattern in
+ *  a pink pixel comes out negative and nothing is ever recoloured.
+ *  Location and Side by Side came over as upstream's blue originals, so
+ *  they keep blue figures of their own. Every tool icon is in the list,
+ *  so they all follow the theme. The brand icons of the apps siboot
+ *  installs (SideStore, LiveContainer, Madeira, AltStore, SideInstaller)
+ *  are not: they keep their own colours, as upstream has it. */
+const TILES = {
+  SibootLogo: [BLACK, [255, 114, 139], 'fill'],
+  AppsLogo: [[24, 8, 12], [143, 33, 58], 'shade'],
+  CertsLogo: [[24, 8, 12], [143, 33, 58], 'shade'],
+  DownloadsLogo: [[24, 8, 12], [143, 33, 58], 'shade'],
+  EntitlementsLogo: [[24, 8, 12], [143, 33, 58], 'shade'],
+  PairingLogo: [[24, 8, 12], [143, 33, 58], 'shade'],
+  JITLogo: [BLACK, [143, 29, 47], 'shade'],
+  SourcesLogo: [[35, 10, 16], [170, 54, 82], 'shade'],
+  LocationLogo: [[5, 11, 24], [9, 51, 147], 'shade'],
+  SideBySideLogo: [[5, 11, 24], [9, 51, 147], 'shade'],
+};
 let tiles = {};          // those in the main color, as data: links
 let tileArt = null;      // the pictures they're made from, once one is needed
 /** Where a picture is, from its name (a link stays one). */
 const logo = name => name.includes('/') ? name : tiles[name] || 'assets/' + name + '.png';
 
-/** `img` with its blue swapped for `to`. Every pixel is a mix of the black, the blue and white, so only its share of
- *  blue moves: black and white stay, and soft edges stay soft, as in SideInstaller's tiles. */
+/** `img` with its pattern colour swapped for `to`. Every pixel is a mix of the ground, the pattern and white, so
+ *  only its share of pattern moves: ground and white stay, and soft edges stay soft, as in SideInstaller's tiles. */
 function recolored(img, black, blue, to) {
   const cv = document.createElement('canvas');
   cv.width = img.naturalWidth; cv.height = img.naturalHeight;
@@ -1263,7 +1289,7 @@ const ui = {
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
   search: {}, history: null, unsaved: null, page: '', groups: null, draft: {}, client: null, asking: false, slid: false,
-  custom: null, open: {}, tweak: null, pair: null,
+  custom: null, open: {}, tweak: null, pair: null, checking: false,
   // Tools › Location: what's typed in its search, what that found, and which way its map shows
   place: {text: '', asking: false, found: null, match: null, way: 0},
   // Tools › Side by Side: its app picker, the address typed, what it knows of the network
@@ -1280,6 +1306,22 @@ const reachText = d => ({direct: 'Ready', backup: d.direct ? 'Backup connection 
                          failed: 'Couldn’t connect'})[d.reach] || 'Not checked';
 
 const busy = () => !!(S && (S.run.running || (S.task && S.task.running)));
+/** 设置页「检查连接」：按钮转圈禁用，真查免回环和本机回环两条路，查完报一句结果。 */
+async function checkConnection() {
+  if (ui.checking) return;
+  ui.checking = true; render();
+  const j = await act('check', {manual: true});
+  ui.checking = false;
+  if (j && j.ok) {
+    const direct = {ready: 'Direct connection ready', network: 'Direct connection needs Wi-Fi or Personal Hotspot',
+                    failed: "Direct connection couldn't connect",
+                    unsupported: 'Direct connection needs a lockdown pairing file'}[j.direct];
+    const loop = j.loopback === 'on' ? 'Backup connection on' : j.loopback === 'off' ? 'Backup connection is off' : null;
+    toast([direct, loop].filter(Boolean).map(t => tr(t)).join(LANG === 'zh-Hans' || LANG === 'ja' ? '，' : ', ') + (LANG === 'zh-Hans' || LANG === 'ja' ? '。' : '.'),
+          j.direct !== 'ready' && j.loopback !== 'on');
+  }
+  render(); pollSoon();
+}
 /** The app siboot runs in, as the iPhone names it (Files, Settings): a-Shell or a-Shell mini. */
 const APP = () => (S && S.app_name) || 'a-Shell';
 /** A stop the user asked for (Cancel, a popup closed): no error to show. */
@@ -1704,7 +1746,7 @@ function render() {
     fill('top', 'top' + busy(), topBar);
     fill('header', J([S.device, S.self_pair]), installHeader);
     fill('update', J([S.update, S.update && taskFor('about'), S.update && busy()]), updateBanner);
-    fill('app', J([S.choice, S.builds, S.custom, S.customized, S.run.running, taskFor('install'), ui.picker, ui.upload, busy(), ui.keptOpen, S.downloads]), appCard);
+    fill('app', J([S.choice, S.builds, S.custom, S.customized, S.customizable, S.run.running, taskFor('install'), ui.picker, ui.upload, busy(), ui.keptOpen, S.downloads]), appCard);
     fill('req', J([S.device, S.self_pair, S.run.running, busy(), ui.importing]), requirement);
     fill('surface', J([S.run, S.choice, S.custom, busy(), !!ui.upload, S.builds, ui.runPopup, signedWith()]), surface);
     fill('advanced', J([ui.advanced, S.choice, S.customized, S.versions, S.builds, S.run.running]), advanced);
@@ -1745,7 +1787,7 @@ function render() {
   } else if (r === 'tools/side') {
     fill('top', 'back', () => topBar('Tools', 'tools'));
     fill('header', 'side', () => brand('SideBySideLogo', 'Side by Side', null, 'Set up someone else’s iPhone'));
-    fill('body', J([S.side, S.custom, S.customized, S.account.email, taskFor('side'), taskFor('install'), busy(), ui.upload,
+    fill('body', J([S.side, S.custom, S.customized, S.customizable, S.account.email, taskFor('side'), taskFor('install'), busy(), ui.upload,
                     ui.side.picker, ui.side.net]), sideBody);
   } else if (r.startsWith('tools/sources/')) {
     const key = r.slice('tools/sources/'.length);
@@ -1845,10 +1887,10 @@ function updateBanner() {
 }
 
 /** The app picked, which opens the others there are; `open` in `at` says whether they show. */
-function appPicker(builds, now, at, open, pick, off) {
-  return [h('button', {class: 'field picker', type: 'button', disabled: off, 'aria-expanded': at[open] ? 'true' : 'false',
+function appPicker(builds, now, at, open, pick, off, trail) {
+  return [h('div', {class: 'packrow'}, h('button', {class: 'field picker', type: 'button', disabled: off, 'aria-expanded': at[open] ? 'true' : 'false',
                        onclick: () => { at[open] = !at[open]; render(); }},
-      h('img', {class: 'appicon', src: appArt(now.key), alt: ''}), h('span', {class: 'grow ellipsis'}, now.name + (['sidestore', 'livecontainer', 'livecontainer-only'].includes(now.key) ? '(v)' : '')), icon('updown', 'muted')),
+      h('img', {class: 'appicon', src: appArt(now.key), alt: ''}), h('span', {class: 'grow ellipsis'}, now.name + (['sidestore', 'livecontainer', 'livecontainer-only'].includes(now.key) ? '(v)' : '')), icon('updown', 'muted')), trail),
     at[open] && !off && h('div', {class: 'menu', role: 'menu'}, builds.map(x => h('button', {type: 'button', role: 'menuitem',
       'data-k': x.key, onclick: () => { at[open] = false; pick(x.key); }},
       h('img', {class: 'appicon', src: appArt(x.key), alt: ''}), h('span', null, x.name + (['sidestore', 'livecontainer', 'livecontainer-only'].includes(x.key) ? '(v)' : '')), x.key === now.key && icon('check', 'tick'))))];
@@ -1866,23 +1908,22 @@ const channelPicker = (b, now, pick, off) => b.channels.length > 1 && segment('C
 function appCard() {
   const running = S.run.running;
   const b = buildOf(S.choice.build);
+  const trail = b.key !== 'custom' && (S.customizable || []).includes(b.key) ? customizeBtn(b.key, b.short) : null;
   const kids = [sectionTitle('install', 'Install'),
-                appPicker(S.builds, b, ui, 'picker', key => choose(key, S.choice.channel), running)];
+                appPicker(S.builds, b, ui, 'picker', key => choose(key, S.choice.channel), running, trail)];
   if (b.key === 'custom') kids.push(importControl());
-  else kids.push(customizeRow(b.key, b.short));
   if (taskFor('install')) kids.push(taskBox('install'));
   return card(kids);
 }
 
 /** Leads to what's changed in the app before it's signed, and says what is. */
-const customizeRow = (key, name) => h('div', {class: 'rows', 'data-k': 'customize'},
-  pageRow('Customize ' + name, null, () => {
+const customizeBtn = (key, name) => h('button', {class: 'customize-btn' + (S.customized[key] ? ' changed' : ''), type: 'button',
+    'data-k': 'customize', 'aria-label': 'Customize ' + name, onclick: () => {
     // Side by Side's own IPA is the Install tab's, where it's customized.
     ui.side.customizes = ui.route === 'tools/side';
     if (S.choice.build !== key) choose(key, S.choice.channel);
     go('install/customize');
-  }, {key: 'customize', icon: 'sliders',
-    note: S.customized[key] ? 'Changed: ' + S.customized[key] : 'Its name, icon, tweaks and more'}));
+  }}, h('span', {class: 'disc'}, icon('sliders')), h('span', {class: 'lbl'}, 'Customize'));
 
 function importControl() {
   const c = S.custom, up = ui.upload;
@@ -1896,33 +1937,36 @@ function importControl() {
     c && h('div', {class: 'field', 'data-k': 'picked'}, icon('file', 'accent'), h('div', {class: 'grow text'},
       h('div', {class: 'strong ellipsis'}, raw(c.name + (c.version ? ' ' + c.version : ''))),
       h('div', {class: 'meta ellipsis'}, [c.bundle_id, fmtSize(c.size)].filter(Boolean).join(' · ')),
-      c.recognized && h('div', {class: 'meta'}, 'Set up as ' + buildOf(c.recognized).name))),
-    c && customizeRow('custom', c.name),
+      c.recognized && h('div', {class: 'meta'}, 'Set up as ' + buildOf(c.recognized).name)),
+      c && (S.customizable || []).includes('custom') && customizeBtn('custom', c.name)),
     h('label', {class: 'field pick', 'data-k': 'choose'}, file, icon(c ? 'refresh' : 'file', 'muted'),
       h('span', {class: 'grow'}, up ? 'Sending ' + up.name : c ? 'Choose another IPA' : 'Choose an IPA'),
       up && h('span', {class: 'meta'}, up.pct + '%')),
     up && bar(up.pct),
+    ...keptPicker(),
     h('div', {class: 'or'}, 'or'),
     h('div', {class: 'linkrow'},
       textInput('link', {type: 'url', placeholder: 'Paste a download link', value: ui.link, inputmode: 'url', enterkeyhint: 'go',
                          oninput: e => { ui.link = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') getLink(); }}),
       secondary('Get', getLink, {disabled: busy()})),
-    keptPicker(),
   ];
 }
 /** A download already here, picked again instead of fetching it anew. */
 function keptPicker() {
   const files = S.downloads || [];
-  if (!files.length) return null;
-  return h('div', {class: 'keptpick'},
-    h('button', {class: 'row', type: 'button', 'aria-expanded': ui.keptOpen ? 'true' : 'false',
+  if (!files.length) return [];
+  return [
+    h('button', {class: 'field pick', type: 'button', 'data-k': 'kept',
+                 'aria-expanded': ui.keptOpen ? 'true' : 'false',
                  onclick: () => { ui.keptOpen = !ui.keptOpen; render(); }},
-      h('span', {class: 'grow strong'}, 'Choose from downloads'),
-      icon('chevron', 'chev muted' + (ui.keptOpen ? ' open' : ''))),
+      icon('install', 'muted'), h('span', {class: 'grow'}, 'Choose from downloads'),
+      icon('chevron', 'chev muted')),
     ui.keptOpen && h('div', {class: 'rows'}, files.map(f => h('div', {class: 'row', 'data-k': f.file},
       h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, raw(f.name + (f.version ? ' ' + f.version : ''))),
         h('div', {class: 'meta'}, [downloadLabel(f), fmtSize(f.size)].filter(Boolean).join(' · '))),
-      secondary('Choose', () => act('custom_kept', {file: f.file}), {small: true, disabled: busy()})))));
+      secondary('Choose', async () => { const j = await act('custom_kept', {file: f.file});
+        if (j && j.ok) { ui.keptOpen = false; render(); } }, {small: true, disabled: busy()})))),
+  ];
 }
 
 function upload(file) {
@@ -2050,7 +2094,7 @@ function advanced() {
     ui.advanced = !open;
     if (ui.advanced) loadVersions();
     render();
-  }}, sectionTitle('sliders', 'Version choice'), h('span', {class: 'meta said'}, channelName(S.choice.channel)),
+  }}, sectionTitle('sliders', 'Version choice'),
       icon('chevron', 'chev muted' + (open ? ' open' : '')));
   if (!open) return card(head);
   const key = b.key + '|' + S.choice.channel;
@@ -3848,7 +3892,7 @@ function settingsBody() {
       h('div', {class: 'rows'},
         kv('Paired', d.paired ? raw(d.name || d.imported) || 'Yes' : 'No'),
         (d.paired || S.self_pair) && kv('Connection', reachText(d)),
-        d.backup && kv(d.direct ? 'Backup connection' : 'Loopback',
+        d.backup && kv('Backup connection',
                        d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? 'On · ' + d.via : 'On') : 'Off'),
         S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
         (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'On (beta)' : 'Offered when you start something'),
@@ -3868,7 +3912,7 @@ function settingsBody() {
         d.devmode !== true && secondary('Show Developer Mode in Settings', () => act('devmode_show'), {disabled: busy() || !d.paired}),
         d.devmode === false && secondary('Turn on Developer Mode', () => localPopup({title: 'Turn on Developer Mode?', ok: 'Turn on',
           message: 'Only works without a passcode. The iPhone restarts.', onok: () => act('devmode_on')}), {disabled: busy()}),
-        secondary('Check connection', () => act('check', {backup: true}), {disabled: busy()}),
+        secondary(ui.checking ? 'Checking connection' : 'Check connection', checkConnection, {disabled: busy() || ui.checking, dots: ui.checking}),
         d.backup && secondary(d.direct ? 'Backup connection' : 'Set up Loopback', loopbackLocal),
         d.paired && secondary('Forget pairing', () => localPopup({title: 'Forget the pairing?', ok: 'Forget', danger: true,
           message: S.self_pair ? 'siboot pairs again next time.' : 'siboot needs a pairing file imported again.',
@@ -3920,17 +3964,17 @@ function settingsBody() {
 function accountCard() {
   const a = S.account, several = S.accounts.length > 1;
   const signs = x => !x.team ? 'Its team is asked for when it’s used.' :
-    (x.free == null ? '' : x.free ? 'Free · ' : 'Paid · ') + x.team_name + ' (' + x.team + ')';
+    (x.free == null ? '' : x.free ? 'Free · ' : 'Paid · ') + x.team;
   return card(sectionTitle('person', several ? 'Apple IDs' : 'Apple ID'),
     several ? [meta('Installs and the tools use the one with the check mark. Refreshing an app uses the one that signed it.'),
       h('div', {class: 'rows'}, S.accounts.map(x => {
         const on = x.email === a.email;
-        return h('button', {class: 'row choice' + (on ? ' on' : ''), type: 'button', 'data-k': x.email, 'aria-pressed': String(on), disabled: busy(),
-                            onclick: () => { if (!on) act('account_use', {email: x.email}); }},
+        return h('button', {class: 'row choice account' + (on ? ' on' : ''), type: 'button', 'data-k': x.email, 'aria-pressed': String(on), disabled: busy(),
+                            onclick: () => { if (!on || !x.team) act('account_use', {email: x.email}); }},
           h('div', {class: 'grow text'}, h('div', {class: 'strong break'}, x.email), h('div', {class: 'meta break'}, signs(x))),
           on && icon('check', 'accent'));
       }))]
-    : a.email ? h('div', {class: 'rows'}, kv('Apple ID', a.email), kv('Team', a.team ? raw(a.team_name + ' (' + a.team + ')') : ''),
+    : a.email ? h('div', {class: 'rows'}, kv('Apple ID', a.email), kv('Team', a.team ? raw(a.team) : ''),
                   kv('Type', a.free == null ? '' : a.free ? 'Free' : 'Paid'))
               : meta('Not signed in.'),
     h('div', {class: 'btns'},

@@ -810,7 +810,8 @@ def action(app, r, web):
         if a == "account_add":
             return task("settings", "Signing in", lambda x: x.add_account())
         if a == "account_use":
-            app.use_account(_s(r, "email"))
+            if app.use_account(_s(r, "email")):
+                return task("settings", "Reading your developer teams", lambda x: x.read_team())
             return ok
         if a == "sign_out":
             app.sign_out(_s(r, "email"))
@@ -853,6 +854,8 @@ def action(app, r, web):
                 why = app.check_loopback()
                 on = app.snapshot_device()["vpn"] is True
                 return {"ok": True, "on": on, "message": "" if on else why}
+            if r.get("manual") is True:
+                return dict(ok=True, **app.check_connection())
             app.check_network(r.get("backup") is True)
             return ok
         if a == "mobile_note":
