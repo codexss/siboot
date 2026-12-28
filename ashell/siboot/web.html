@@ -13,7 +13,7 @@
   siboot's app, served by siboot itself on this iPhone's loopback (web.py)
   while it runs in a-Shell, and shown full screen in a view of siboot's own
   (bridge.py), or in a-Shell's browser where that can't be:
-  SideInstaller's Install, My apps, Tools and Settings tabs and its About sheet, in
+  SideInstaller's Install, My apps, Tools and Settings tabs and its About page, in
   SideInstaller's design (Theme.swift in FrizzleM/SideInstaller). It polls
   api/state, sends taps to api/action, uploads an IPA to api/upload and reads
   api/log. What it shows from siboot is set as text, never parsed as markup.
@@ -42,8 +42,8 @@
   --positive: #178a54; --warning: #b96f0a; --negative: #cf2e35;
   --text: #33222a; --secondary: rgb(80 52 62 / .68);
   --tint: 194 86 122; --glow: 232 162 180; --shadow: 120 50 75; --scrim: 70 35 48;
-  --bar: rgb(255 250 251 / .86); --sheet-head: rgb(247 238 241 / .9);
-  --thumb: #ffffff; --seg: rgb(160 110 125 / .16); --positive-rgb: 23 138 84; --negative-rgb: 207 46 53;
+  --bar: rgb(255 250 251 / .86);
+  --thumb: #ffffff; --seg: rgb(160 110 125 / .16); --positive-rgb: 23 138 84; --warning-rgb: 185 111 10; --negative-rgb: 207 46 53;
   --r-control: 12px; --r-card: 20px; --r-popup: 24px;
   --tabbar: 50px;
   --ease: cubic-bezier(.2, .85, .25, 1);
@@ -54,25 +54,25 @@
 html[data-theme="warm"] {
   --fill-c: 196 106 132; --accent-c: 232 162 180; --wash-c: 196 106 132;
   --card-c: 50 36 42; --raised-c: 61 44 52; --ice-c: 249 185 205; --muted-c: 176 138 150;
-  --page: #241a1e; --control: rgb(232 162 180 / .08);
-  --hairline: rgb(249 185 205 / .14); --hairline2: rgb(249 185 205 / .26);
+  --page: #241a1e; --control: rgb(var(--accent-c) / .08);
+  --hairline: rgb(var(--ice-c) / .14); --hairline2: rgb(var(--ice-c) / .26);
   --positive: #3ecf8e; --warning: #f0a840; --negative: #ff6b6b;
   --text: #fbf3f6; --secondary: rgb(245 226 233 / .64);
   --tint: 232 162 180; --glow: 196 106 132; --shadow: 0 0 0; --scrim: 0 0 0;
-  --bar: rgb(36 26 30 / .88); --sheet-head: rgb(36 26 30 / .92);
-  --thumb: #4a3540; --seg: rgb(249 185 205 / .12); --positive-rgb: 62 207 142; --negative-rgb: 255 107 107;
+  --bar: rgb(36 26 30 / .88);
+  --thumb: #4a3540; --seg: rgb(249 185 205 / .12); --positive-rgb: 62 207 142; --warning-rgb: 240 168 64; --negative-rgb: 255 107 107;
   color-scheme: dark;
 }
 html[data-theme="cocoa"] {
   --fill-c: 209 138 95; --accent-c: 237 162 126; --wash-c: 209 138 95;
   --card-c: 58 42 36; --raised-c: 70 52 44; --ice-c: 245 200 170; --muted-c: 189 154 134;
-  --page: #2a1e1a; --control: rgb(237 162 126 / .08);
-  --hairline: rgb(245 200 170 / .14); --hairline2: rgb(245 200 170 / .26);
+  --page: #2a1e1a; --control: rgb(var(--accent-c) / .08);
+  --hairline: rgb(var(--ice-c) / .14); --hairline2: rgb(var(--ice-c) / .26);
   --positive: #3ecf8e; --warning: #f0a840; --negative: #ff6b6b;
   --text: #fdf4ee; --secondary: rgb(248 232 220 / .64);
   --tint: 237 162 126; --glow: 209 138 95; --shadow: 0 0 0; --scrim: 0 0 0;
-  --bar: rgb(42 30 26 / .88); --sheet-head: rgb(42 30 26 / .92);
-  --thumb: #543e33; --seg: rgb(245 200 170 / .12); --positive-rgb: 62 207 142; --negative-rgb: 255 107 107;
+  --bar: rgb(42 30 26 / .88);
+  --thumb: #543e33; --seg: rgb(245 200 170 / .12); --positive-rgb: 62 207 142; --warning-rgb: 240 168 64; --negative-rgb: 255 107 107;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -83,7 +83,6 @@ body {
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
   transition: background-color .3s var(--ease), color .3s var(--ease);
 }
-body.locked { overflow: hidden; }
 /* Full screen, the page scrolls up under the status bar: it blurs there (iOS 26 and later do it themselves). */
 body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); z-index: 10;
                pointer-events: none; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
@@ -169,6 +168,20 @@ a { color: var(--accent); text-decoration: none; }
 .entry-value { flex: 0 1 auto; min-width: 0; max-width: 45%; color: var(--secondary);
                font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entry-head .chev { flex: none; color: var(--muted); }
+/* A folded entry is one row, not a whole card's worth of padding: the row
+   keeps its 44 tap height, the card around it and the gap to the next
+   shrink. Unfolded, the card is as it was. */
+.card:has(> .entry-head[aria-expanded="false"]),
+.card:has(> .log-head[aria-expanded="false"]) { padding: 8px 16px; margin-block: -4px; }
+/* Settings › iPhone, unfolded: status, switches, device IP and buttons,
+   each its own group with the same spacing between them. */
+.iphone-more { display: flex; flex-direction: column; gap: 16px; }
+.iphone-more .group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.iphone-more .meta { line-height: 1.45; padding: 0 2px; }
+.iphone-more .row .k { flex: none; }
+.iphone-more .row .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iphone-btns { flex-direction: column; flex-wrap: nowrap; }
+.iphone-btns .btn { flex: none; width: 100%; }
 .chev { transition: transform .35s var(--ease); }
 [aria-expanded="true"] > .chev { transform: rotate(90deg); }
 
@@ -478,6 +491,25 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 input, textarea { scroll-margin: 88px 0 20px; }
 @media (max-height: 600px) { body.typing #tabbar { display: none; } }
 
+/* Settings unfolded and scrolled away from its fold buttons: one floating
+   button folds every card again. It sits above the tab bar (and the home
+   indicator), inside the page's own column on a wide screen. */
+#collapse-all { position: fixed; z-index: 19; width: 52px; height: 52px; padding: 0;
+                right: max(20px, env(safe-area-inset-right), calc((100vw - 600px) / 2 + 20px));
+                bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 18px);
+                border: 1px solid rgb(var(--tint) / .35); border-radius: 50%;
+                background: var(--blue); color: rgb(var(--onFill-c));
+                display: grid; place-items: center;
+                box-shadow: 0 12px 28px rgb(var(--shadow) / .28);
+                opacity: 0; visibility: hidden; pointer-events: none;
+                transform: translateY(12px) scale(.92);
+                transition: opacity .25s, transform .35s var(--ease), visibility 0s linear .35s; }
+#collapse-all.show { opacity: 1; visibility: visible; pointer-events: auto; transform: none;
+                     transition: opacity .25s, transform .35s var(--ease); }
+#collapse-all:active { transform: scale(.94); }
+#collapse-all .icon { width: 25px; height: 25px; stroke-width: 2.2; }
+body.typing #collapse-all { opacity: 0; visibility: hidden; pointer-events: none; }
+
 /* Popups: the backdrop fades; a popup rises in, sinks out, and one that
    replaces another crosses over it in the same place. */
 #overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
@@ -527,13 +559,13 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
        transition: border-color .2s, transform .25s var(--ease), background-color .2s; }
 .box.on { border-color: var(--accent); transform: translateY(-2px); background: rgb(var(--tint) / .09); }
 
-/* The developer portal sheet (upstream's structure, Ann's colours): the team
+/* The developer portal page (upstream's structure, Ann's colours): the team
    card first — the Apple ID on one line, the App ID room under it — then the
    five lists. Its write operations live in the same cards and rows. */
 /* A list page's refresh button is the portal page's own (portal-actions),
-   stuck to the foot of the sheet so a long list keeps it in reach; the
+   stuck above the tab bar so a long list keeps it in reach; the
    shadow only lifts it off the rows scrolling under it. */
-.portal-foot { position: sticky; bottom: 4px; }
+.portal-foot { position: sticky; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 12px); }
 .portal-foot .btn { box-shadow: 0 8px 24px rgb(var(--shadow) / .18); }
 /* While reading, the refresh button says which list: a long one wraps
    inside the button instead of pushing it past the page. */
@@ -542,7 +574,7 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
 .portal-summary { gap: 14px; }
 .portal-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .portal-summary .mark { width: 44px; height: 44px; border-radius: 14px; flex: none; display: grid; place-items: center;
-                        background: rgb(var(--tint) / .12); color: var(--accent); }
+                        background: rgb(var(--tint) / .08); color: var(--accent); }
 .portal-summary .mark .icon { width: 24px; height: 24px; }
 .portal-summary .text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .portal-summary .email { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -550,16 +582,16 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
 /* The App ID quota, a square badge at the end of the email row: the number
    over its name, never squeezed by a long email (that truncates instead). */
 .portal-quota { flex: none; width: 64px; height: 64px; border-radius: 18px; padding: 4px;
-                background: rgb(var(--tint) / .12); color: var(--accent);
+                background: rgb(var(--tint) / .08); color: var(--accent);
                 display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
 .portal-quota .n { font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .portal-quota .label { font-size: 11px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .portal-actions { display: flex; gap: 8px; }
 .portal-actions .btn { flex: 1 1 0; width: auto; min-height: 40px; }
 .portal-count { flex: none; min-width: 26px; height: 24px; padding: 0 8px; border-radius: 999px;
-                background: rgb(var(--tint) / .12); color: var(--accent); font-size: 13px; font-weight: 600;
+                background: rgb(var(--tint) / .08); color: var(--accent); font-size: 13px; font-weight: 600;
                 font-variant-numeric: tabular-nums; display: grid; place-items: center; }
-.portal-count.warn { background: rgb(240 168 64 / .16); color: var(--warning); }
+.portal-count.warn { background: rgb(var(--warning-rgb) / .16); color: var(--warning); }
 .portal-empty { display: flex; align-items: center; gap: 8px; padding: 4px 2px; color: var(--secondary); font-size: 14px; }
 .portal-empty .icon { width: 18px; height: 18px; flex: none; color: var(--muted); }
 .portal-empty.warn { color: var(--warning); }
@@ -574,27 +606,6 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
   animation: reconnect-dot 1.2s ease-in-out infinite; }
 .reconnect-dots span:nth-child(2) { animation-delay: .18s; }
 .reconnect-dots span:nth-child(3) { animation-delay: .36s; }
-
-/* About slides up over the dimmed app, and back down. */
-#sheet { position: fixed; inset: 0; z-index: 30; visibility: hidden; background: rgb(0 0 0 / 0);
-         transition: background-color .4s var(--ease), visibility 0s linear .45s; }
-#sheet.show { visibility: visible; background: rgb(var(--scrim) / .4); transition: background-color .4s var(--ease); }
-.sheet { position: absolute; left: 0; right: 0; bottom: 0; top: calc(env(safe-area-inset-top) + 10px); overflow-y: auto;
-         background: var(--page) radial-gradient(130% 480px at 50% 0, rgb(var(--glow) / .45), rgb(var(--glow) / 0)) no-repeat; border-radius: 14px 14px 0 0; border-top: 1px solid var(--hairline);
-         overscroll-behavior: contain; transform: translateY(100%); transition: transform .45s var(--ease); }
-#sheet.show .sheet { transform: none; }
-#sheet.now, #sheet.now .sheet { transition: none; }
-.sheet-bar { position: sticky; top: 0; z-index: 1; display: grid; align-items: center; gap: 12px;
-             grid-template-columns: minmax(24px, 1fr) auto minmax(max-content, 1fr); padding: 14px 20px; background: var(--sheet-head); border-bottom: 1px solid var(--hairline);
-             -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-.sheet-bar h2 { margin: 0; font-size: 17px; font-weight: 600; }
-.sheet-bar .linkish { justify-self: end; font-size: 17px; font-weight: 600; }
-.sheet-bar button { margin: -10px 0; padding: 10px 0; }
-.sheet-bar .back { justify-self: start; max-width: 100%; }
-.sheet-body.push { animation: push-in .45s var(--ease) both; }
-.sheet-body.pop { animation: pop-in .45s var(--ease) both; }
-.sheet-body { max-width: 600px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;
-              padding: 20px 20px calc(env(safe-area-inset-bottom) + 28px); }
 
 pre.log { margin: 0; max-height: 50vh; overflow: auto; font: 11px/1.45 var(--mono); white-space: pre-wrap;
           word-break: break-word; padding: 12px; border-radius: var(--r-control); background: rgb(var(--tint) / .06);
@@ -652,11 +663,10 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 @media (prefers-reduced-motion: reduce) {
   #view.enter > .slot, #view.enter .tool-tile, .center { animation-name: fade !important; animation-delay: 0s !important; }
   .popup { animation-name: fade; }
-  .sheet { transition: none; }
-  .sheet-body { animation-name: fade !important; }
   .spinner { animation-duration: 2.4s; }
   .reconnect-dots span, .load-dots span { animation: none; opacity: .55; }
   .bar.indet > div { animation: none; width: 100%; opacity: .4; }
+  #collapse-all { transition: none; }
 }
 @keyframes fade { from { opacity: 0; } }
 </style>
@@ -664,7 +674,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 <body>
 <main id="view"></main>
 <nav id="tabbar"></nav>
-<div id="sheet"></div>
+<button id="collapse-all" type="button" aria-label="Collapse all" aria-hidden="true" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 13.5l6-6 6 6M6 19l6-6 6 6"/></svg></button>
 <div id="overlay" role="dialog" aria-modal="true"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="pipwrap" aria-hidden="true"><canvas id="pipcv" width="640" height="352"></canvas><video id="pipvid" muted playsinline webkit-playsinline autopictureinpicture></video></div>
@@ -1034,7 +1044,7 @@ function leave(n) {
 }
 
 /** Where the blocks are, each from the top of its parent, before a patch. */
-const FLIP = '.slot, .slot > *, .card > *, .rows > *, .sheet-body > *';
+const FLIP = '.slot, .slot > *, .card > *, .rows > *';
 function measure(root) {
   if (reduced) return null;
   const at = new Map();
@@ -1279,12 +1289,12 @@ function paint() {
   if (secondary) {
     css.setProperty('--shadow', dark ? '0 0 0' : rgbOf(secondary).join(' '));
     css.setProperty('--scrim', dark ? '0 0 0' : mixRgb(rgbOf(secondary), BLACK, 55).join(' '));
-    set('--bar', shades.page, dark ? .88 : .86); set('--sheet-head', shades.page, dark ? .92 : .9);
+    set('--bar', shades.page, dark ? .88 : .86);
     set('--seg', shades.ice, dark ? .12 : .16); set('--thumb', dark ? shades.raised : WHITE);
     document.querySelector('meta[name="theme-color"]').content =
       '#' + shades.page.map(v => v.toString(16).padStart(2, '0')).join('');
   } else {
-    for (const k of ['--shadow', '--scrim', '--bar', '--sheet-head', '--seg', '--thumb']) css.removeProperty(k);
+    for (const k of ['--shadow', '--scrim', '--bar', '--seg', '--thumb']) css.removeProperty(k);
     document.querySelector('meta[name="theme-color"]').content = THEME_META[themeNow][1];
   }
   // The pictures are tinted with the main colour in effect: the theme's
@@ -1377,7 +1387,7 @@ let S = null;          // siboot's state, as api/state last sent it
 let lost = 0;          // polls in a row siboot didn't answer
 let quit = false;      // quit from this page
 const ui = {
-  route: 'install', about: false, portal: null, picker: false, advanced: false, homeHelp: false, iconSaving: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false, iphoneOpen: false, lookOpen: false, aboutOpen: false,
+  route: 'install', about: false, aboutFrom: 'install', portal: null, picker: false, advanced: false, homeHelp: false, iconSaving: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false, iphoneOpen: false, lookOpen: false, aboutOpen: false,
   link: '', sourceUrl: '', anisetteUrl: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
@@ -1740,8 +1750,9 @@ function toast(text, bad) {
 
 // ------------------------------------------------------------------ routes
 
-/** Settings is the fourth tab, with its own pages under it (#settings/…); About is a sheet over the tab it was
- *  opened from (#about, and its release notes #about/notes): a swipe from the edge goes back in either. */
+/** Settings is the fourth tab, with its own pages under it (#settings/…); About is a full-screen page of its
+ *  own (#about, and its release notes #about/notes), back to the tab it was opened from: a swipe from the
+ *  edge goes back in either. */
 const SETTINGS_PAGE = /^settings\/(anisette|report|portal(\/(app_ids(\/\w+)?|profiles|groups|devices))?)$/;
 
 function readHash() {
@@ -1749,20 +1760,18 @@ function readHash() {
   if (r === 'certs') r = 'tools/certs';
   if (r === 'about' || r === 'about/notes') {
     ui.about = true;
+    ui.portal = null;
     ui.page = r === 'about' ? '' : 'notes';
+    ui.route = r;
+    ui.picker = false;
     return;
   }
   ui.about = false;
   ui.page = '';
-  // The developer portal is a sheet over Settings (as upstream has it), its
-  // lists pages of the sheet: #settings/portal/… over the Settings tab.
-  if (SETTINGS_PAGE.test(r) && r.startsWith('settings/portal')) {
-    ui.portal = r.slice('settings/portal'.length).replace(/^\//, '');
-    ui.route = 'settings';
-    ui.picker = false;
-    return;
-  }
-  ui.portal = null;
+  // The developer portal is a full-screen page under Settings, like its
+  // other pages: #settings/portal and its lists under the Settings tab.
+  ui.portal = SETTINGS_PAGE.test(r) && r.startsWith('settings/portal')
+    ? r.slice('settings/portal'.length).replace(/^\//, '') : null;
   const ok = ['install', 'install/customize', 'myapps', 'tools', 'settings'].includes(r) || SETTINGS_PAGE.test(r)
              || TOOLS.some(t => r === 'tools/' + t.id) || r.startsWith('tools/sources/');
   ui.route = ok ? r : 'install';
@@ -1814,7 +1823,7 @@ function render() {
       built = 'waiting';
       view.replaceChildren(h('div', {class: 'center'}, spinner(), meta('Connecting to siboot')));
     }
-    drawSheet();
+    drawCollapseAll();
     return;
   }
   const r = ui.route;
@@ -1827,9 +1836,10 @@ function render() {
       const done = taskFor('portal');
       if (done && !done.running) { S.task = null; act('dismiss'); }
     }
+    const withinPortal = !!built && built.startsWith('settings/portal') && r.startsWith('settings/portal');
     built = r;
-    ui.search = {};
-    if (r !== 'settings') ui.acctList = false;
+    if (!withinPortal) ui.search = {};
+    if (r !== 'settings' && !ui.about) ui.acctList = false;
     if (r === 'install') skeleton(['top', 'header', 'update', 'app', 'req', 'surface', 'advanced', 'footer'], dir);
     else if (r === 'tools') skeleton(['top', 'title', 'grid'], dir);
     else if (r === 'settings') skeleton(['top', 'header', 'body', 'footer'], dir);
@@ -1882,6 +1892,14 @@ function render() {
          () => [h('h1', {class: 'page-title'}, 'Settings'), updateBanner()]);
     fill('body', J(page.of), page.body);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, 'By FrizzleM · siboot V maintained by vaeann'));
+  } else if (r === 'about' || r === 'about/notes') {
+    const notes = r === 'about/notes';
+    if (notes) loadNotes();
+    fill('top', 'about' + notes + ui.aboutFrom,
+         () => notes ? topBar('About', 'about', true) : topBar(tabName(ui.aboutFrom), ui.aboutFrom, true));
+    fill('header', 'header' + r, () => h('h1', {class: 'page-title'}, notes ? 'Release notes' : 'About'));
+    fill('body', J(notes ? [ui.notes, S.version] : [S.version, taskFor('about'), busy()]),
+         notes ? notesBody : aboutBody);
   } else if (r.startsWith('settings/')) {
     const page = settingsPage();
     fill('top', 'back' + page.back, () => topBar(page.back, settingsUp(r)));
@@ -1918,7 +1936,7 @@ function render() {
     flip(at);
   }
   if (r === 'tools/location') mapSync();
-  drawSheet();
+  drawCollapseAll();
 }
 
 const dataOf = id => ({apps: 'apps', certs: 'certs', pairing: 'targets', jit: 'jit_apps', entitlements: 'app_ids',
@@ -1953,13 +1971,16 @@ function quitPopup() {
                      {danger: true, disabled: busy()})]})});
 }
 
-function topBar(backLabel, backRoute) {
+function topBar(backLabel, backRoute, noAbout) {
   return h('div', {class: 'topbar'},
     backLabel ? h('button', {class: 'back', type: 'button', onclick: () => go(backRoute)}, icon('back'), backLabel)
       : h('button', {class: 'round', type: 'button', 'aria-label': 'Quit', disabled: busy() || quit,
                      onclick: quitPopup}, icon('power')),
-    h('button', {class: 'round', type: 'button', 'aria-label': 'About', onclick: openAbout}, icon('about')));
+    !noAbout && h('button', {class: 'round', type: 'button', 'aria-label': 'About', onclick: openAbout}, icon('about')));
 }
+
+/** The name of the tab a route sits under, for About's way back to it. */
+const tabName = route => ({install: 'Install', myapps: 'My apps', tools: 'Tools', settings: 'Settings'})[route.split('/')[0]] || 'Install';
 
 // ---------------------------------------------------------------- tab bar
 
@@ -1972,7 +1993,7 @@ function drawTabbar() {
     bar.replaceChildren(...TABS.map(([id, label, ic]) => h('button', {type: 'button', 'data-tab': id, onclick: () => go(id)},
       icon(ic), h('span', null, label))));
   }
-  const tab = ui.route.split('/')[0];
+  const tab = (ui.about ? ui.aboutFrom : ui.route).split('/')[0];
   for (const b of bar.children) {
     const on = b.getAttribute('data-tab') === tab;
     b.classList.toggle('on', on);
@@ -2065,12 +2086,13 @@ function importControl() {
   const file = h('input', {type: 'file', onchange: e => { upload(e.target.files[0]); e.target.value = ''; }});
   return [
     c && h('div', {class: 'field', 'data-k': 'picked'}, icon('file', 'accent'), h('div', {class: 'grow text'},
-      h('div', {class: 'strong ellipsis'}, raw(c.name + (c.version ? ' ' + c.version : ''))),
+      h('div', {class: 'packname'}, h('span', {class: 'strong ellipsis'}, raw(c.name + (c.version ? ' ' + c.version : ''))),
+        h('span', {class: 'badge'}, 'Package')),
       h('div', {class: 'meta ellipsis'}, [c.bundle_id, fmtSize(c.size)].filter(Boolean).join(' · ')),
       c.recognized && h('div', {class: 'meta'}, 'Set up as ' + buildOf(c.recognized).name)),
       c && !ui.upload && !busy() && (S.customizable || []).includes('custom') && customizeBtn('custom', c.name)),
     h('label', {class: 'field pick', 'data-k': 'choose'}, file, icon(c ? 'refresh' : 'file', 'muted'),
-      h('span', {class: 'grow'}, up ? 'Sending ' + up.name : c ? 'Choose another IPA' : 'Choose an IPA'),
+      h('span', {class: 'grow'}, up ? 'Sending ' + up.name : c ? 'Choose an IPA file' : 'Choose an IPA'),
       up && h('span', {class: 'meta'}, up.pct + '%')),
     up && bar(up.pct),
     ...keptPicker(),
@@ -3643,13 +3665,11 @@ function aboutBody() {
     icon('out', 'accent')));
   return [
     brand('SibootLogo', raw('siboot V'), null, 'SideInstaller, from a terminal'),
-    card(h('p', null, 'siboot V installs SideInstaller, SideStore, LiveContainer, Madeira, AltStore or any IPA on this iPhone, ' +
-                      'with no computer, and has SideInstaller’s tools.'),
+    card(h('p', null, 'siboot V needs no computer: on iPhone it installs SideInstaller, SideStore, LiveContainer, ' +
+                      'Madeira, AltStore or any IPA, and has all of SideInstaller’s tools.'),
       meta('siboot V is the unofficial Simplified Chinese edition of siboot, maintained by vaeann; the V is for vaeann. ' +
-           'The original is FrizzleM’s siboot.'),
-      meta('How it differs: the interface is in Simplified Chinese and fills the screen with no a-Shell toolbar, ' +
-           'it starts with the command sibootv, and installs and updates come from vaeann’s repository. ' +
-           'SideStore and LiveContainer are vaeann’s tuned editions.'),
+           'The original is FrizzleM’s siboot. SideStore and LiveContainer are vaeann’s tuned editions, ' +
+           'and it starts with the command sibootv.'),
       meta('It runs in ' + APP() + '. An install or a tool goes on while you use other apps, but closing ' + APP() +
            ' stops it. While you pair, a Picture in Picture keeps it running.')),
     card(sectionTitle('about', raw('siboot V ' + S.version)), taskBox('about'),
@@ -3699,29 +3719,13 @@ function notesBody() {
 
 // ----------------------------------------------------------------- Settings
 
-/** Settings' own pages are routes under its tab, drawn full screen like it;
- *  the developer portal is a sheet over it (#settings/portal and its lists),
- *  a step deeper in the history each, which Done takes back all at once. */
+/** Settings' own pages are routes under its tab, drawn full screen like it,
+ *  the developer portal and its lists among them (#settings/portal/…). */
 function openSettings(page = '') {
-  if (page === 'portal' || page.startsWith('portal/')) {
-    const deep = (ui.portal !== null && history.state && history.state.sheet) || 0;
-    history.pushState({sheet: deep + 1}, '', '#settings/' + page);
-    readHash(); render();
-    return;
-  }
   go('settings' + (page && '/' + page));
 }
 const settingsUp = route => route.split('/').slice(0, -1).join('/') || 'settings';
-function upInSettings() {
-  if (ui.portal !== null && history.state && history.state.sheet > 1) return history.back();
-  go(settingsUp(ui.route));
-}
-function closePortal() {
-  const deep = history.state && history.state.sheet;
-  ui.portal = null;
-  render();
-  if (deep) history.go(-deep); else location.replace('#settings');
-}
+const upInSettings = () => go(settingsUp(ui.route));
 
 /** One of Settings' pages: its title, the short name of the one it goes back to, what it's drawn from and how. */
 function settingsPage() {
@@ -3730,6 +3734,7 @@ function settingsPage() {
     return {title: 'Report a problem', back: 'Settings', body: reportBody,
             of: [ui.report, S.crashes, taskFor('report'), busy(), ui.asking]};
   }
+  if (page === 'portal') return portalPage();
   if (page === 'anisette') {
     return {title: 'Client config', back: 'Settings', body: clientBody,
             of: [S.settings.anisette_client, ui.client, ui.asking, ui.importing, S.account.email, busy()]};
@@ -3741,101 +3746,58 @@ function settingsPage() {
     wg && wg.error]};
 }
 
-/** The portal sheet's page: its title, the short name of the one it goes back to, what it's drawn from and how. */
+/** Settings unfolded: its floating fold button, once the page has scrolled
+ *  away from the entries' own fold buttons. At the top they are in reach,
+ *  so it stays out of the way there; folded, there is nothing for it to do. */
+const settingsUnfolded = () => ui.iphoneOpen || ui.lookOpen || ui.aniOpen || ui.cmdOpen ||
+                               ui.dlOpen || ui.log != null || ui.aboutOpen;
+function drawCollapseAll() {
+  const el = document.getElementById('collapse-all');
+  if (!el) return;
+  const show = !!S && ui.route === 'settings' && ui.portal === null && !ui.about &&
+               settingsUnfolded() && window.scrollY > 160;
+  if (!show && document.activeElement === el) el.blur();
+  el.classList.toggle('show', show);
+  el.setAttribute('aria-hidden', String(!show));
+  el.setAttribute('aria-label', tr('Collapse all'));
+  el.tabIndex = show ? 0 : -1;
+}
+function collapseAllSettings() {
+  ui.iphoneOpen = ui.lookOpen = ui.aniOpen = ui.cmdOpen = ui.dlOpen = ui.aboutOpen = false;
+  ui.log = null;
+  ui.homeHelp = false;
+  render();
+  window.scrollTo({top: 0, behavior: reduced ? 'auto' : 'smooth'});
+}
+document.getElementById('collapse-all').addEventListener('click', e => {
+  e.currentTarget.blur();
+  collapseAllSettings();
+});
+window.addEventListener('scroll', drawCollapseAll, {passive: true});
+
+/** The portal's page: its title, the short name of the one it goes back to, what it's drawn from and how. */
 function portalPage() {
   const [part, id] = (ui.portal || '').split('/');
   const of = [S.account, S.portal, S.app_ids, S.certs, S.device.udid, S.device.name, taskFor('portal'), busy(), ui.search, ui.groups];
-  if (!part) return {title: 'Developer portal', back: '', of, body: portalBody};
+  if (!part) return {title: 'Developer portal', back: 'Settings', of, body: portalBody};
   if (id) return {title: (appId(id) || {name: 'App ID'}).name, back: 'App IDs', of, body: () => appIdBody(id)};
   return {title: PORTAL[part].title, back: 'Developer portal', of, body: () => portalList(part)};
 }
 
 // -------------------------------------------------------------------- Sheets
 
-/** About, a sheet over the tab it was opened from, a step deeper in the history; `sheet` counts the steps,
- *  which Done takes back. Its release notes are the sheet's second page. */
+// -------------------------------------------------------------------- About
+
+/** About and its release notes, full-screen pages like any other; where
+ *  About was opened from is remembered, so its back button returns there
+ *  (the tab stays lit under it). */
 function openAbout() {
-  const deep = (ui.about && history.state && history.state.sheet) || 0;
-  history.pushState({sheet: deep + 1}, '', '#about');
-  readHash(); render();
+  if (!ui.about) ui.aboutFrom = ui.route;
+  go('about');
 }
 function openNotes() {
-  const deep = (ui.about && history.state && history.state.sheet) || 0;
-  history.pushState({sheet: deep + 1}, '', '#about/notes');
-  readHash(); render();
-}
-function closeAbout() {
-  const deep = history.state && history.state.sheet;
-  ui.about = false;
-  render();
-  if (deep) history.go(-deep); else location.replace('#' + ui.route);
-}
-function upInAbout() {
-  if (history.state && history.state.sheet > 1) return history.back();
-  history.replaceState(history.state, '', '#about');
-  readHash(); render();
-}
-
-let sheetOpen = false;
-const sheetAt = {};    // how far each sheet page was scrolled when another came
-function drawSheet() {
-  const el = document.getElementById('sheet');
-  const show = (ui.about || ui.portal !== null) && !!S;
-  document.body.classList.toggle('locked', show);
-  if (show !== sheetOpen) el.classList.toggle('now', !!ui.slid);
-  if (!show) {
-    if (sheetOpen) {
-      sheetOpen = false;
-      el.classList.remove('show');
-      clearTimeout(el._t);
-      el._t = setTimeout(() => { if (!sheetOpen) { el.replaceChildren(); el._body = null; el._page = undefined; } }, 500);
-    }
-    return;
-  }
-  if (!sheetOpen) {
-    sheetOpen = true;
-    clearTimeout(el._t);
-    if (!el._body) {
-      el._bar = h('div', {class: 'sheet-bar'});
-      el._body = h('div', {class: 'sheet-body'});
-      el.replaceChildren(h('div', {class: 'sheet', role: 'dialog', 'aria-label': 'About'}, el._bar, el._body));
-      el.onclick = e => { if (e.target === el) (ui.portal !== null ? closePortal : closeAbout)(); };
-    }
-    el.getBoundingClientRect();
-    el.classList.add('show');
-  }
-  if (ui.page === 'notes') loadNotes();
-  const at = ui.portal !== null ? 'portal/' + ui.portal : ui.page;
-  const page = ui.portal !== null ? portalPage()
-    : ui.page === 'notes'
-    ? {title: 'Release notes', back: 'About', of: [ui.notes, S.version], body: notesBody}
-    : {title: 'About', back: '', of: [S.version, taskFor('about'), busy()], body: aboutBody};
-  const box = el.firstChild, was = el._page;
-  box.setAttribute('aria-label', tr(page.title));
-  if (was !== at) {
-    const deeper = was !== undefined && at.startsWith(was + '/') || at === 'notes';
-    const dir = was === undefined || ui.slid ? '' : deeper ? 'push' : 'pop';
-    if (was !== undefined) sheetAt[was] = box.scrollTop;
-    const body = h('div', {class: 'sheet-body ' + dir});
-    el._body.replaceWith(body);
-    el._body = body;
-    el._page = at;
-  }
-  patch(el._bar, JSON.stringify([page.title, page.back]), () => [
-    page.back ? h('button', {class: 'back', type: 'button', 'aria-label': page.back,
-                              onclick: ui.portal !== null ? upInSettings : upInAbout}, icon('back'),
-      h('span', {class: 'ellipsis'}, page.back)) : h('span'),
-    h('h2', {class: 'ellipsis'}, page.title),
-    h('button', {class: 'linkish', type: 'button', onclick: ui.portal !== null ? closePortal : closeAbout}, 'Done')]);
-  const back = el._bar.querySelector('.back span');
-  for (const less of [tr('Back'), '']) if (back && back.scrollWidth > back.clientWidth) back.textContent = less;    // as iOS does
-  const sig = JSON.stringify(page.of);
-  if (el._body._sig !== sig) {
-    const at = el._body._sig === undefined ? null : measure(el._body);
-    patch(el._body, sig, page.body);
-    flip(at);
-  }
-  if (was !== at && was !== undefined) box.scrollTop = sheetAt[at] || 0;
+  if (!ui.about) ui.aboutFrom = ui.route;
+  go('about/notes');
 }
 
 /** A row that opens a page, with what's there at its end. */
@@ -3843,10 +3805,6 @@ const pageRow = (label, value, onclick, o = {}) => h('button', {class: 'row choi
   o.icon && icon(o.icon, 'accent'),
   h('div', {class: 'grow text'}, h('div', {class: o.strong ? 'strong break' : 'break'}, label), o.note && h('div', {class: 'meta break'}, o.note)),
   value != null && value !== '' && h('span', {class: 'meta'}, value), icon('chevron', 'muted'));
-const switchRow = (label, key) => h('label', {class: 'row', 'data-k': key}, h('span', {class: 'grow'}, label),
-  h('input', {type: 'checkbox', class: 'switch', role: 'switch', checked: !!(S.settings || {})[key],
-              onchange: e => saveSetting({[key]: e.target.checked})}));
-
 const LOOPBACK_IP = '10.7.0.1';
 function deviceIp() {
   localPopup({icon: 'link', title: 'Device IP', ok: 'Save',
@@ -3923,13 +3881,14 @@ function lookCard() {
   const head = entryHead('palette', 'Appearance and language', value, ui.lookOpen,
     () => { ui.lookOpen = !ui.lookOpen; render(); });
   if (!ui.lookOpen) return card(head);
-  return card(head, themeRow(),
-    colorRows('main_color', 'Main color · Buttons and links'),
-    colorRows('secondary_color', 'Secondary color · Page and card backgrounds'),
-    colorMode() && h('div', {class: 'btns'}, secondary('Restore theme', restoreTheme)),
+  return card(head,
     h('div', {class: 'rows'}, h('label', {class: 'row'}, h('span', {class: 'grow'}, 'App language'),
       h('select', {class: 'pick', 'aria-label': 'App language', value: S.settings.language, onchange: e => pickLanguage(e.target.value)},
-        h('option', {value: ''}, 'Auto'), LANGUAGES.map(([code, name]) => h('option', {value: code, selected: code === S.settings.language}, raw(name)))))));
+        h('option', {value: ''}, 'Auto'), LANGUAGES.map(([code, name]) => h('option', {value: code, selected: code === S.settings.language}, raw(name)))))),
+    themeRow(),
+    colorRows('main_color', 'Main color · Buttons and links'),
+    colorRows('secondary_color', 'Secondary color · Page and card backgrounds'),
+    colorMode() && h('div', {class: 'btns'}, secondary('Restore theme', restoreTheme)));
 }
 
 /** Every command, as `sibootv --help` has them; a tap copies the line. */
@@ -4063,40 +4022,40 @@ function settingsBody() {
     if (!url) return;
     act('anisette', {url}).then(j => { if (j.ok) { ui.anisetteUrl = ''; render(); } });
   };
-  const iphoneMore = ui.iphoneOpen ? [
-      h('div', {class: 'rows'},
-        kv('Paired', d.paired ? raw(d.name || d.imported) || 'Yes' : 'No'),
-        d.backup && kv('Backup connection',
-                       d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? d.via + ' connected' : 'Turned on') : 'Turned off'),
-        S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
-        (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'On (beta)' : 'Offered when you start something'),
-        kv('Developer Mode', d.devmode == null ? 'Not checked' : d.devmode ? 'On' : 'Off')),
-      (d.paired || S.self_pair) && meta(d.direct
-        ? 'siboot connects to this iPhone by itself, over Wi-Fi or Personal Hotspot.' +
-          (d.backup ? ' The backup connection is only for when that doesn’t work.' : '')
-        : 'siboot connects to this iPhone over Wi-Fi, with Loopback on. With a lockdown pairing file made on a computer, it needs no VPN.'),
-      d.backup && h('div', {class: 'rows'}, pageRow('Device IP', S.settings.device_ip || LOOPBACK_IP, deviceIp),
-        switchRow('Pause to switch VPNs', 'pause_for_vpn')),
-      d.backup && meta('For where Apple is only reached through another VPN: iOS runs one VPN at a time. An install over ' +
-        (d.direct ? 'the backup connection' : 'Loopback') + ' then waits while you switch to your VPN for the Apple sign-in, the ' +
-        'download and the signing, and again while you switch back to Loopback to install.'),
-      h('div', {class: 'btns'},
+  const iphoneMore = ui.iphoneOpen ? h('div', {class: 'iphone-more'},
+      h('div', {class: 'group'}, h('div', {class: 'subhead'}, 'Status'),
+        h('div', {class: 'rows'},
+          kv('Paired', d.paired ? raw(d.name || d.imported) || 'Yes' : 'Not paired'),
+          kv('Connection', reachText(d)),
+          d.backup && kv('Backup connection',
+                         d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? d.via + ' connected' : 'Turned on') : 'Turned off'),
+          S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
+          (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'Turned on (beta)' : 'Offered when needed'),
+          kv('Developer Mode', d.devmode == null ? 'Not checked' : d.devmode ? 'Turned on' : 'Turned off')),
+        (d.paired || S.self_pair) && meta(d.direct
+          ? (d.backup ? 'Direct over Wi-Fi or Personal Hotspot; the backup connection is only for when that fails.'
+                      : 'Direct over Wi-Fi or Personal Hotspot — no Loopback needed.')
+          : 'Over Wi-Fi with Loopback on. A lockdown pairing file from a computer needs no VPN.')),
+      h('div', {class: 'group'}, h('div', {class: 'subhead'}, 'Switches'),
+        h('div', {class: 'rows'}, keepaliveRow(), hotspotRows(),
+          d.backup && switchNoteRow('Pause to switch VPNs',
+            'For Apple sign-in through another VPN; switch back to install.', 'pause_for_vpn'))),
+      d.backup && h('div', {class: 'rows'},
+        pageRow('Device IP', S.settings.device_ip || LOOPBACK_IP, deviceIp)),
+      taskBox('settings'),
+      h('div', {class: 'btns iphone-btns'},
+        secondary(ui.checking ? 'Checking connection' : 'Check connection', checkConnection, {disabled: busy() || ui.checking, dots: ui.checking}),
         d.devmode !== true && secondary('Show Developer Mode in Settings', () => act('devmode_show'), {disabled: busy() || !d.paired}),
         d.devmode === false && secondary('Turn on Developer Mode', () => localPopup({title: 'Turn on Developer Mode?', ok: 'Turn on',
           message: 'Only works without a passcode. The iPhone restarts.', onok: () => act('devmode_on')}), {disabled: busy()}),
         d.backup && secondary(d.direct ? 'Backup connection' : 'Set up Loopback', loopbackLocal),
         d.paired && secondary('Forget pairing', () => localPopup({title: 'Forget the pairing?', ok: 'Forget', danger: true,
           message: S.self_pair ? 'siboot pairs again next time.' : 'siboot needs a pairing file imported again.',
-          onok: () => act('forget_pairing')}), {danger: true, disabled: busy()}))] : [];
+          onok: () => act('forget_pairing')}), {danger: true, disabled: busy()}))) : [];
   return [
     accountCard(),
-    card(entryHead('phone', 'iPhone', null, ui.iphoneOpen,
+    card(entryHead('phone', 'iPhone', reachText(d), ui.iphoneOpen,
         () => { ui.iphoneOpen = !ui.iphoneOpen; render(); }),
-      h('div', {class: 'rows'}, kv('Connection', reachText(d))),
-      h('div', {class: 'rows'}, keepaliveRow(), hotspotRows()),
-      taskBox('settings'),
-      h('div', {class: 'btns'},
-        secondary(ui.checking ? 'Checking connection' : 'Check connection', checkConnection, {disabled: busy() || ui.checking, dots: ui.checking})),
       iphoneMore),
     card(entryHead('seal', 'Developer portal', 'Team details', false,
         () => openSettings('portal'))),
@@ -4995,15 +4954,15 @@ function runGuideAction(what) {
 // ------------------------------------------------------------------ typing
 
 const typable = el => !!el && el.matches('textarea, input:not([type=checkbox]):not([type=file]):not([type=color])');
-let behind = 0;        // where the page was, under Settings or a popup, as typing started there
+let behind = 0;        // where the page was, under a popup, as typing started there
 
 /** siboot's own view (bridge.py) ends where the keyboard starts, so the page gets lower as it comes: the field typed in
- *  is brought back in sight. For one in Settings or a popup, iOS has moved the page under them by then: that goes back.
+ *  is brought back in sight. For one in a popup, iOS has moved the page under it by then: that goes back.
  *  They get lower a moment after the page, and until then only where the field is in its own box is right. */
 function keepInSight() {
   const el = document.activeElement;
   if (!typable(el)) return;
-  const box = el.closest('.sheet, .popup');
+  const box = el.closest('.popup');
   if (!box) return el.scrollIntoView({block: 'nearest'});
   window.scrollTo(0, behind);
   const field = el.getBoundingClientRect(), top = box.getBoundingClientRect().top;
@@ -5015,7 +4974,7 @@ document.addEventListener('focusin', () => { behind = window.scrollY; typing(); 
 document.addEventListener('focusout', () => setTimeout(typing));
 window.addEventListener('resize', () => requestAnimationFrame(keepInSight));
 const lower = new ResizeObserver(keepInSight);
-for (const id of ['sheet', 'overlay']) lower.observe(document.getElementById(id));
+lower.observe(document.getElementById('overlay'));
 
 // -------------------------------------------------------------------- start
 

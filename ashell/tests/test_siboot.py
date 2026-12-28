@@ -681,6 +681,42 @@ class Page(unittest.TestCase):
                 self.assertTrue(f.read(4) == b"\x89PNG", name)
             self.assertIn(name, page, "%s is unused" % name)
 
+    def test_settings_has_a_floating_collapse_all_button(self):
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn('id="collapse-all"', page)
+        self.assertIn("ui.route === 'settings' && ui.portal === null && !ui.about", page)
+        self.assertIn("settingsUnfolded() && window.scrollY > 160", page)
+        self.assertIn("ui.iphoneOpen = ui.lookOpen = ui.aniOpen = ui.cmdOpen = ui.dlOpen = ui.aboutOpen = false", page)
+        self.assertIn("ui.log = null", page)
+        self.assertIn("window.scrollTo({top: 0", page)
+        self.assertIn("bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 18px)", page)
+
+    def test_about_and_the_portal_are_full_screen_pages(self):
+        # Ann: About and the developer portal are full-screen pages like
+        # any other, not sheets over the tab: ordinary routes with the
+        # top bar, the page title and the tab bar, no sheet layer left.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertNotIn('id="sheet"', page)
+        self.assertNotIn("drawSheet", page)
+        self.assertNotIn(".sheet-bar", page)
+        self.assertIn("ui.route = r;", page)                       # #about is its own route
+        self.assertIn("if (page === 'portal') return portalPage();", page)
+        self.assertIn("{title: 'Developer portal', back: 'Settings'", page)
+        self.assertIn("topBar(tabName(ui.aboutFrom), ui.aboutFrom, true)", page)
+        self.assertIn("bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 12px)", page)
+
+    def test_every_picked_package_card_says_package(self):
+        # The built-in package row and the custom picked card (source
+        # downloads and updates, a chosen IPA, kept downloads, a pasted
+        # link all land there) both badge the name as a package.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertEqual(page.count("h('span', {class: 'badge'}, 'Package')"), 2)
+        self.assertIn("'data-k': 'package'", page)
+        self.assertIn("'data-k': 'picked'", page)
+
     def test_the_key_the_host_and_the_origin(self):
         status, headers, page = self.request("GET", "/%s/" % self.key)
         self.assertEqual(status, 200)
