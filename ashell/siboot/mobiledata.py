@@ -40,15 +40,15 @@ from .pairing import netinfo
 # Why Airplane Mode has to go off before the next step: the popup's sentence,
 # and the log's words.
 NEEDS = {
-    "install": ("Next, siboot signs in to Apple, downloads the app and has Apple sign it, which needs the internet.",
+    "install": ("Next, siboot V signs in to Apple, downloads the app and has Apple sign it, which needs the internet.",
                 "sign-in, download and signing"),
-    "refresh": ("Next, siboot signs in to Apple and has Apple sign the apps again, which needs the internet.",
+    "refresh": ("Next, siboot V signs in to Apple and has Apple sign the apps again, which needs the internet.",
                 "sign-in and signing"),
-    "apple": ("Next, siboot signs in to Apple, which needs the internet.", "sign-in"),
-    "download": ("Next, siboot downloads the app, which needs the internet.", "the download"),
-    "disk image": ("Next, siboot downloads the developer disk image and has Apple sign it for this iPhone, which "
+    "apple": ("Next, siboot V signs in to Apple, which needs the internet.", "sign-in"),
+    "download": ("Next, siboot V downloads the app, which needs the internet.", "the download"),
+    "disk image": ("Next, siboot V downloads the developer disk image and has Apple sign it for this iPhone, which "
                    "needs the internet.", "the disk image"),
-    "route": ("Next, siboot asks a server on the internet for the route.", "the route"),
+    "route": ("Next, siboot V asks a server on the internet for the route.", "the route"),
 }
 
 
@@ -206,10 +206,10 @@ class Mode:
             return wait_vpn(via)
 
         self.app.hold(dict(stage="airplane_on", title="Turn on Airplane Mode",
-                           message="The connection siboot kept has closed, so it needs a new one." if again else "",
+                           message="The connection siboot V kept has closed, so it needs a new one." if again else "",
                            steps=["Open Control Center: swipe down from the top-right corner of the screen.",
                                   "Tap Airplane Mode to turn it on. Leave Wi-Fi off and %s." % keep_on(via),
-                                  "Come back to %s. siboot carries on by itself." % app_name()]),
+                                  "Come back to %s. siboot V carries on by itself." % app_name()]),
                       poll, a.cancelled)
         self.dialing = not netinfo.links().wifi
         if self.dialing:
@@ -248,10 +248,10 @@ class Mode:
             return WAIT_MOBILE
 
         self.app.hold(dict(stage="airplane_off", title="Turn off Airplane Mode",
-                           message="siboot is connected, and keeps its connection once mobile data is back.",
+                           message="siboot V is connected, and keeps its connection once mobile data is back.",
                            notes=[sentence],
                            steps=["Open Control Center again.", "Tap Airplane Mode to turn it off.",
-                                  "Come back to %s. siboot carries on once mobile data is back." % app_name()]),
+                                  "Come back to %s. siboot V carries on once mobile data is back." % app_name()]),
                       poll, a.cancelled)
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -289,10 +289,10 @@ class Mode:
             "mobile", "Try Mobile Data Mode?",
             "This iPhone is on mobile data, not Wi-Fi, and iOS doesn't accept new connections through the loopback "
             "then.",
-            notes=["Mobile Data Mode works around that with Airplane Mode: you turn it on while siboot connects, and "
-                   "off again when siboot needs the internet. siboot tells you when."],
+            notes=["Mobile Data Mode works around that with Airplane Mode: you turn it on while siboot V connects, and "
+                   "off again when siboot V needs the internet. siboot V tells you when."],
             button="Try Mobile Data Mode", stage="offer",
-            tip="Wi-Fi or Personal Hotspot is simpler: with either on, siboot connects by itself. Turn one on and "
+            tip="Wi-Fi or Personal Hotspot is simpler: with either on, siboot V connects by itself. Turn one on and "
                 "try again." if hotspot else
                 "Wi-Fi is the stable way, and the safer one. To use it, turn on Wi-Fi and try again.",
             other="Use Wi-Fi or Hotspot Instead" if hotspot else "Use Wi-Fi Instead")

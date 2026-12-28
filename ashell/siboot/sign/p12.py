@@ -30,9 +30,9 @@ ENCRYPTED_DATA = "1.2.840.113549.1.7.6"
 KEY_BAG = "1.2.840.113549.1.12.10.1.1"
 SHROUDED_KEY_BAG = "1.2.840.113549.1.12.10.1.2"
 CERT_BAG = "1.2.840.113549.1.12.10.1.3"
-OLD_ENCRYPTION = ("This .p12 uses an encryption siboot can't open. Export the certificate again from siboot or "
+OLD_ENCRYPTION = ("This .p12 uses an encryption siboot V can't open. Export the certificate again from siboot V or "
                   "SideInstaller (Tools › Certificates › Export), and import that file.")
-NOT_P12 = "not a .p12 file siboot can read"
+NOT_P12 = "not a .p12 file siboot V can read"
 
 
 class P12Error(Exception):

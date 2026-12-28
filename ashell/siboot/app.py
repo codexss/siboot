@@ -40,12 +40,12 @@ IMPORT_GUIDE = {"title": "Import a pairing file", "action": ["Open Tools › Pai
     "Choose Manage Pairing File, then Export. (No iLoader? idevice_pair's “Lockdown” file and jitterbugpair's work "
     "too.)",
     "Put the file in Files on this iPhone (AirDrop, iCloud Drive).",
-    "In siboot, open Tools › Pairing and tap Import pairing file."]}
+    "In siboot V, open Tools › Pairing and tap Import pairing file."]}
 # From iOS 27 on a refused file isn't replaced behind the user's back: one
 # with a lockdown record needs no VPN, and pairing this iPhone with itself does.
 NEW_FILE_GUIDE = {"title": "Import a new pairing file", "action": ["Open Tools › Pairing", "#tools/pairing"], "steps": [
     "Make a new pairing file on the computer, and import it in Tools › Pairing.",
-    "No computer around? Tap Pair again there: this iPhone pairs with itself, and siboot connects through Loopback."]}
+    "No computer around? Tap Pair again there: this iPhone pairs with itself, and siboot V connects through Loopback."]}
 # iOS refused a fourth app (install.TooManyApps).
 TOO_MANY_APPS = {"title": "Three sideloaded apps already", "action": ["Show sideloaded apps", "#tools/apps"], "steps": [
     "Expired apps count too. Delete one you no longer need from the Home Screen.",
@@ -60,8 +60,8 @@ SIDESTORE_NEEDS_GROUP = ("SideStore can't be signed with your certificate: its p
                          "SideStore won't start without one.")
 # An IPA picked in Files or got from a link, until it's known to be an app (App.set_custom).
 CUSTOM_PART = "Custom.part"
-BUSY = "siboot is busy. Try again when it’s done."
-PAIRING_NEEDS_WIFI = ("Pairing needs Wi-Fi: siboot shows itself to Settings over Wi-Fi. Join Wi-Fi and pair once; "
+BUSY = "siboot V is busy. Try again when it’s done."
+PAIRING_NEEDS_WIFI = ("Pairing needs Wi-Fi: siboot V shows itself to Settings over Wi-Fi. Join Wi-Fi and pair once; "
                       "after that, Mobile Data Mode (beta) works on mobile data.")
 # Under the Turn on Loopback popup while nothing answers.
 WAITING_LOOPBACK = "Waiting for Loopback…"
@@ -215,7 +215,7 @@ def words(e):
     if isinstance(e, known):
         return str(e) or type(e).__name__
     log("crashed:\n%s" % "".join(traceback.format_exception(type(e), e, e.__traceback__)))
-    return "siboot failed: %s: %s" % (type(e).__name__, e)
+    return "siboot V failed: %s: %s" % (type(e).__name__, e)
 
 
 BOOT = os.urandom(6).hex()
@@ -686,7 +686,7 @@ class App:
 
     def spawn_task(self, tool, title, job, quiet=False, alone=False):
         """Runs `job(app)` as the one tool task; its message or error ends it.
-        False when siboot is busy. `quiet`: the page's own load as a tool's
+        False when siboot V is busy. `quiet`: the page's own load as a tool's
         page opens. Nobody asked for it, so it asks for nothing (a password,
         Mobile Data Mode), and when it fails only the log says so: the page
         keeps its button to load the list (SideInstaller 2.7.0). `alone`: a
@@ -893,7 +893,7 @@ class App:
         def poll():
             if session_mod.vpn_up(tries=1, quiet=True):
                 log("device: Loopback answers, after %.0f s (%s)" % (time.monotonic() - started,
-                                                                     session_mod.loopback_kind() or "an app siboot can't tell"))
+                                                                     session_mod.loopback_kind() or "an app siboot V can't tell"))
                 return True
             why = session_mod.not_up_why()
             return WAITING_LOOPBACK if why == session_mod.NO_VPN else why
@@ -1161,8 +1161,8 @@ class App:
                                    "bridge, and it isn't there.",
                            steps=["Open Settings › Personal Hotspot.",
                                   "Turn “Allow Others to Join” off, then on again.",
-                                  "Come back to %s. siboot carries on by itself; no hurry." % ashell.app_name()],
-                           notes=["Tap Cancel if you'd rather not: siboot uses the backup connection instead."]),
+                                  "Come back to %s. siboot V carries on by itself; no hurry." % ashell.app_name()],
+                           notes=["Tap Cancel if you'd rather not: siboot V uses the backup connection instead."]),
                       poll, self.mobile.action().cancelled, every=1.0)
         except Cancelled:
             if self.stopped():
@@ -1247,7 +1247,7 @@ class App:
                 first = first or e
                 if at + 1 < len(ways):
                     log("device: the %s route didn't open (%s); trying %s" % (way, e, ways[at + 1]))
-        raise first or session_mod.OpenError("this pairing file holds no record siboot can use")
+        raise first or session_mod.OpenError("this pairing file holds no record siboot V can use")
 
     def drop_session(self):
         with self.session_lock:
@@ -1274,7 +1274,7 @@ class App:
         if links.known and not links.wifi:
             log("pairing: not on Wi-Fi (%s)" % links.summary())
             raise Failure(PAIRING_NEEDS_WIFI, {"title": "Pairing needs Wi-Fi", "action": None, "steps": [
-                "Join Wi-Fi and keep Loopback on.", "Try again. siboot pairs this iPhone once; after that, "
+                "Join Wi-Fi and keep Loopback on.", "Try again. siboot V pairs this iPhone once; after that, "
                 "Mobile Data Mode (beta) works on mobile data."]})
 
     def pair_now(self):
@@ -1288,10 +1288,10 @@ class App:
         go = self.ask("pairing", "Pair this iPhone", button="Start pairing", steps=[
             "Tap Start pairing, then open Settings › Privacy & Security › Developer Mode.",
             "Tap Pair with siboot at the bottom.",
-            "Enter your passcode, then siboot's code.",
+            "Enter your passcode, then siboot V's code.",
             "Come back to %s." % ashell.app_name()], notes=[
             "No Developer Mode in Settings? It appears once pairing starts.",
-            "A Picture in Picture keeps siboot running while you're in Settings, and shows the code."]) is True
+            "A Picture in Picture keeps siboot V running while you're in Settings, and shows the code."]) is True
         if not go:
             raise Cancelled("Pairing cancelled.")
         # The tap on Start pairing, a-Shell still in front: ask iOS for Local
@@ -1915,7 +1915,7 @@ class App:
                     # Its own connection takes no VPN, or the install waits for the user's: that one stays on.
                     "connect the VPN that reaches GitHub, and tap Install again."
                     if self.snapshot_device()["direct"] or self.pauses_for_vpn()
-                    else "turn Loopback off, connect the VPN that reaches GitHub, and tap Install. siboot gets %s "
+                    else "turn Loopback off, connect the VPN that reaches GitHub, and tap Install. siboot V gets %s "
                          "first, then asks for Loopback." % catalog.SHORT[build])))
         dest = catalog.kept_path(build, c["channel"], c["version"].version if c["version"] else None)
         name = catalog.SHORT[build]
@@ -1940,9 +1940,9 @@ class App:
         self.set_step("signin", WAITING)
         back = "Come back to %s and tap Continue." % ashell.app_name()
         if not self.snapshot_device()["direct"]:
-            back += " siboot asks for Loopback again when it's time to install."
+            back += " siboot V asks for Loopback again when it's time to install."
         if self.ask("guide", "Switch to your VPN",
-                    "siboot has what it needs from this iPhone for now. Next it signs in to Apple, downloads the app "
+                    "siboot V has what it needs from this iPhone for now. Next it signs in to Apple, downloads the app "
                     "and has Apple sign it.",
                     steps=["Turn on the VPN you reach Apple with. iOS turns Loopback off by itself.", back],
                     button="Continue") is not True:
@@ -2080,10 +2080,10 @@ class App:
             devmode, ios = self.i["device"]["devmode"], self.i["device"]["ios"]
         if devmode is False:
             raise Failure(DEVMODE_OFF, {"title": "Turn on Developer Mode", "action": [
-                "Show Developer Mode in Settings", "devmode_show"], "steps": [
+                "Show the Developer Mode entry", "devmode_show"], "steps": [
                 "Turn on Settings › Privacy & Security › Developer Mode.",
                 "The iPhone restarts. Unlock it and tap Turn On.",
-                "Type siboot in %s and install again." % ashell.app_name()]})
+                "Type sibootv in %s and install again." % ashell.app_name()]})
         why = catalog.ios_problem(made_for[0], ios, made_for[1])
         if why:
             raise Failure(why)
@@ -2282,8 +2282,8 @@ class App:
         the Apple IDs' need Apple."""
         entries = [e for e in install.installed() if only is None or e.bundle_id == only]
         if not entries:
-            raise Failure("siboot didn't install this app, so it has no IPA to sign it again from." if only else
-                          "siboot hasn't installed an app yet: there's nothing to refresh.")
+            raise Failure("siboot V didn't install this app, so it has no IPA to sign it again from." if only else
+                          "siboot V hasn't installed an app yet: there's nothing to refresh.")
         session = self.device_for_tool()
         try:
             on_device = [_text(a, "CFBundleIdentifier") for a in services.installed_apps(session)]
@@ -2439,7 +2439,7 @@ class App:
             raise Failure("That certificate isn't on this Apple ID. It may be revoked, or SideStore may use another "
                           "Apple ID.")
         if not portal_mod.signs_with(key, apple[1].home) and not self.confirm(
-                "Use SideStore's certificate?", "siboot will sign with “%s” (…%s). Nothing is revoked."
+                "Use SideStore's certificate?", "siboot V will sign with “%s” (…%s). Nothing is revoked."
                 % (cert.name, cert.serial[-6:]), "Use it"):
             raise Failure("Nothing changed.")
         return self._sign_with(cert, key, apple[1].home)
@@ -2481,7 +2481,7 @@ class App:
         """Signs with `key`, Apple's `cert`, from now on, for the Apple ID in
         `home`. Nothing is revoked."""
         if portal_mod.signs_with(key, home):
-            return "siboot already uses “%s”." % cert.name
+            return "siboot V already uses “%s”." % cert.name
         self.check_cancel()
         portal_mod.use_key(key, home)
         log("certs: signing with %s (%s) from now on" % (cert.name, cert.serial))
@@ -2489,7 +2489,7 @@ class App:
             self.load_certs()
         except Exception:
             pass
-        return "siboot now signs with “%s”." % cert.name
+        return "siboot V now signs with “%s”." % cert.name
 
     def sidestore_key(self, data, tried, apple, team, refused):
         """The key in SideStore's .p12 when neither the password SideStore
@@ -2541,7 +2541,7 @@ class App:
         team = self.team(apple)
         cert = self.portal(apple).own_certificate(team.id)
         if cert is None:
-            raise Failure("siboot has no certificate on this Apple ID yet: install an app first, which makes it.")
+            raise Failure("siboot V has no certificate on this Apple ID yet: install an app first, which makes it.")
         data = p12.pkcs12(cert.der, cert.key, password, "siboot")
         return {"name": "siboot %s.p12" % team.id, "data": base64.b64encode(data).decode(),
                 "type": "application/x-pkcs12"}
@@ -2640,8 +2640,8 @@ class App:
         threading.Thread(target=flow.ask_local_network, daemon=True, name="local-network").start()
         self.check_network()
         return "Imported %s. %s" % (record.imported, (
-            "siboot connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot." if k.lockdown else
-            "siboot connects with it from now on, through Loopback: it has no lockdown record, which is what needs "
+            "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot." if k.lockdown else
+            "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs "
             "no VPN."))
 
     def pair_again(self):
@@ -2689,7 +2689,7 @@ class App:
         ID and team are shown meanwhile, and read again as their page opens.
         With the lock."""
         self.i["certs"] = self.i["app_ids"] = self.i["portal"] = None
-        self.developer.show_cached()
+        self.developer.show_cached(stale=True)
 
     def load_jit_apps(self):
         """Tools › JIT: the apps that can be debugged (get-task-allow), with
@@ -2742,7 +2742,7 @@ class App:
                     a.quit()
                 except Exception as e:
                     log("jit: couldn't quit %s: %s" % (a.name, e))
-                    raise Failure("siboot couldn't quit %s. Close it in the App Switcher." % a.name)
+                    raise Failure("siboot V couldn't quit %s. Close it in the App Switcher." % a.name)
 
     def jit_device(self):
         return self.developer_device("JIT")
@@ -2762,7 +2762,7 @@ class App:
             # Part of it may be missing: a download that was cancelled.
             if size > 0 or not kept:
                 mb = " (%d MB)" % max(size // 1000000, 1) if size > 0 else ""
-                if not self.confirm("Download the Developer Disk Image?", "%s needs it on this iPhone. siboot "
+                if not self.confirm("Download the Developer Disk Image?", "%s needs it on this iPhone. siboot V "
                                     "downloads it once%s." % (what, mb), "Download"):
                     raise Cancelled("%s cancelled." % what)
             # Downloaded or not, Apple signs it for this iPhone.
@@ -2940,7 +2940,7 @@ class App:
             again = another and any(a.signed_in() for a in accounts.saved())
             for a in accounts.saved() if another else ():
                 gsa.forget_session(a.home)
-        return "Saved. siboot signs in again with it, so it asks for your password next time." if again else "Saved."
+        return "Saved. siboot V signs in again with it, so it asks for your password next time." if again else "Saved."
 
     def anisette_server_info(self):
         """What the anisette server says it is, for the client config: the one
@@ -3009,7 +3009,7 @@ class App:
         def look():
             found = update.newer()
             if found:
-                log("update: siboot %s is published" % found)
+                log("update: siboot V %s is published" % found)
                 with self.lock:
                     self.i["update"] = found
 
@@ -3025,7 +3025,7 @@ class App:
         reloads by itself)."""
         version = update.run(self.status)
         if version is None:
-            return "siboot %s is the newest." % VERSION
+            return "siboot V %s is the newest." % VERSION
 
         def restart():
             time.sleep(1.5)     # time for the page to see the task's end
@@ -3034,7 +3034,7 @@ class App:
                 self.on_updated()
 
         threading.Thread(target=restart, daemon=True).start()
-        return "Updated to %s. siboot starts again; this page reloads by itself." % version
+        return "Updated to %s. siboot V starts again; this page reloads by itself." % version
 
     def restart_siboot(self):
         """The quit popup's Restart: siboot starts again as it is, the way
@@ -3042,7 +3042,7 @@ class App:
         if self.working():
             raise Failure(BUSY)
         if not self.on_restart:
-            raise Failure("siboot can't restart from here.")
+            raise Failure("siboot V can't restart from here.")
         log("restart from the page")
         threading.Thread(target=lambda: (time.sleep(0.3), self.on_restart()), daemon=True).start()
 

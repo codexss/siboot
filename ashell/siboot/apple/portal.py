@@ -52,7 +52,7 @@ class Lost(PortalError):
         return self.words("")
 
     def words(self, doing):
-        return ("siboot lost the connection to Apple%s. Nothing is wrong with %syour Apple ID: check the internet "
+        return ("siboot V lost the connection to Apple%s. Nothing is wrong with %syour Apple ID: check the internet "
                 "connection, then try again. On mobile data, Wi-Fi is more reliable. (%s)"
                 % (doing, "the app or " if doing else "", self.message))
 
@@ -137,7 +137,7 @@ def clean_name(name):
     """Apple accepts letters, digits and spaces in App ID names."""
     cleaned = "".join(c if (c.isascii() and c.isalnum()) or c == " " else " " for c in name)
     trimmed = " ".join(cleaned.split())
-    return trimmed[:60] if trimmed else "siboot App"
+    return trimmed[:60] if trimmed else "siboot V App"
 
 
 def spki_matches(spki, pkcs1_public):

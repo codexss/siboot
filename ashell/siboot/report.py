@@ -43,7 +43,7 @@ def details(app):
     except (OSError, AttributeError):
         model = ""
     return [(k, v) for k, v in (
-        ("siboot", VERSION),
+        ("siboot V", VERSION),
         ("Runs in", "%s, Python %s" % (ashell.app_name(), platform.python_version())),
         ("iOS", d.get("ios") or ashell.ios_text() or "unknown"),
         ("Device", model or d.get("model") or "unknown"),
@@ -151,7 +151,7 @@ class Report:
 
     def text(self):
         """All of it, as the saved file has it."""
-        out = "siboot problem report\nCreated %s\n\n## What happened\n\n%s\n\n## Details\n\n" % (
+        out = "siboot V problem report\nCreated %s\n\n## What happened\n\n%s\n\n## Details\n\n" % (
             self.created.isoformat(timespec="seconds"), self.written)
         out += "".join("%s: %s\n" % d for d in self.details)
         if self.error:
@@ -233,7 +233,7 @@ class Report:
         n = len(self.crashes)
         copied = "the full log (%d lines)%s" % (len(self.lines), " and %d crash log%s" % (n, "" if n == 1 else "s") if n else "")
         return out + ("The report file, `%s`, has all of it too: Files › On My iPhone › %s › siboot › Reports.\n\n"
-                      "📋 **siboot copied %s. Paste below this line:**\n\n" % (self.file_name, ashell.app_name(), copied))
+                      "📋 **siboot V copied %s. Paste below this line:**\n\n" % (self.file_name, ashell.app_name(), copied))
 
     def _paste(self, written, error, room):
         """What goes below the body, `room` long at most: the error and the

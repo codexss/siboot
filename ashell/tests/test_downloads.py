@@ -146,7 +146,7 @@ class Local(unittest.TestCase):
     def ended(self, seconds=10):
         deadline = time.monotonic() + seconds
         while self.siboot.busy():
-            self.assertLess(time.monotonic(), deadline, "siboot is still busy")
+            self.assertLess(time.monotonic(), deadline, "siboot V is still busy")
             time.sleep(0.01)
         return self.siboot.snapshot()["task"]
 
@@ -453,7 +453,7 @@ class DiskImage(Local):
         self.assertTrue(jit.ddi_kept(session), "the manifest is, since its size was looked up")
         siboot.jit_device()
         self.assertEqual(made, [self.size, self.size])
-        self.assertEqual(asked, ["JIT needs it on this iPhone. siboot downloads it once (3 MB)."] * 2)
+        self.assertEqual(asked, ["JIT needs it on this iPhone. siboot V downloads it once (3 MB)."] * 2)
         jit._ddi_files(sources.client(), lambda text, pct=None: None, 0)
         siboot.jit_device()
         self.assertEqual((made[-1], len(asked)), (0, 2), "all of it kept: nothing to ask")

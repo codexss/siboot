@@ -248,7 +248,7 @@ def sidestore_anisette(prefs):
         # The identity it gets was made with siboot's client config, and it has the same fields.
         for k, v in mine.items():
             prefs["customAnisette" + (k.removeprefix("custom") if k.startswith("custom") else k[0].upper() + k[1:])] = v
-        changes.append("siboot's client config")
+        changes.append("siboot V's client config")
     return changes
 
 
@@ -335,7 +335,7 @@ def hand_over(session, build, bundle_id, record, signed, sign_in=None):
             handed.pairing = True
             if handed.certificate:
                 handed.notes.append("Open SideInstaller and sign in with the same Apple ID: it signs with "
-                                    "siboot's certificate, and it's paired already.")
+                                    "siboot V's certificate, and it's paired already.")
         finally:
             afc.close()
     elif build in (catalog.SIDESTORE, catalog.LIVECONTAINER):
@@ -399,7 +399,7 @@ def hand_over(session, build, bundle_id, record, signed, sign_in=None):
         try:
             write_checked(afc, vended("Documents/ALTPairingFile.plist", whole), rp)
             handed.pairing = True
-            handed.notes.append("In AltStore, set up Remote AltServer: it uses the pairing file siboot left.")
+            handed.notes.append("In AltStore, set up Remote AltServer: it uses the pairing file siboot V left.")
         finally:
             afc.close()
     elif build == catalog.MADEIRA:

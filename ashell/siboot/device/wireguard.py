@@ -328,7 +328,7 @@ class Reflector:
         msg = b"\x01\0\0\0" + index + e_i + static + stamp
         msg += _mac(self.mac1_out, msg) + bytes(16)
         self.pending = (index, ck, h, ephemeral, endpoint, now)
-        log("wireguard: a packet under keys siboot doesn't have; shaking hands again")
+        log("wireguard: a packet under keys siboot V doesn't have; shaking hands again")
         self.send(msg, endpoint)
 
     def on_response(self, m, endpoint):

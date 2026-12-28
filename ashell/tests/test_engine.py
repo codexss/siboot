@@ -66,7 +66,7 @@ class Portal(unittest.TestCase):
 
     def test_names_are_cleaned(self):
         self.assertEqual(portal.clean_name("LiveContainer+SideStore"), "LiveContainer SideStore")
-        self.assertEqual(portal.clean_name("!!!"), "siboot App")
+        self.assertEqual(portal.clean_name("!!!"), "siboot V App")
 
 
 class Small(unittest.TestCase):

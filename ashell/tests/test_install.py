@@ -133,7 +133,7 @@ class InstallLine(unittest.TestCase):
         threading.Thread(target=lambda: [lines.append(l.rstrip("\n")) for l in p.stdout], daemon=True).start()
         try:
             for _ in range(200):
-                if any("siboot runs in this window." in l for l in lines):
+                if any("siboot V runs in this window." in l for l in lines):
                     break
                 time.sleep(0.1)
             else:
@@ -302,7 +302,7 @@ class InstallLine(unittest.TestCase):
             self.assertTrue(all(len(re.sub(r"\x1b\[[0-9;]*m", "", l)) <= 34 for l in lines), lines)
             p.stdin.write("\n")
             p.stdin.flush()
-            wait_for("siboot runs in this window.")
+            wait_for("siboot V runs in this window.")
             url = next(l for l in lines if l.startswith("http://127.0.0.1:"))
             page = urllib.request.urlopen(url, timeout=10).read()
             self.assertIn(b"<title>siboot V</title>", page)
@@ -310,11 +310,11 @@ class InstallLine(unittest.TestCase):
             self.assertEqual(state["version"], build.version())
             # A second `sibootv` (another window) finds it.
             r = subprocess.run([sys.executable, command], capture_output=True, text=True, env=env, timeout=30)
-            self.assertIn("siboot is running already.", r.stdout)
+            self.assertIn("siboot V is running already.", r.stdout)
             self.assertIn(url, r.stdout)
             p.stdin.write("\n\nlog\n")
             p.stdin.flush()
-            wait_for("siboot " + build.version() + " starting on port")
+            wait_for("siboot V " + build.version() + " starting on port")
             p.stdin.write("quit\n")
             p.stdin.flush()
             self.assertEqual(p.wait(20), 0)

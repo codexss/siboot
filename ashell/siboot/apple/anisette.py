@@ -145,7 +145,7 @@ def read_config(data):
         if v:
             fields[k] = v
     if not fields:
-        raise ValueError("That isn't an anisette client config. SideStore and siboot export one as a .json file.")
+        raise ValueError("That isn't an anisette client config. SideStore and siboot V export one as a .json file.")
     return fields
 
 

@@ -135,7 +135,7 @@ def certificate_link(query):
 
 
 CERTIFICATE_PAGE = """<!doctype html><html lang="%s"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>siboot</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>siboot V</title>
 <style>body{font:17px -apple-system,system-ui,sans-serif;margin:0;padding:48px 24px;text-align:center;
 color:#111;background:#f2f2f7}@media(prefers-color-scheme:dark){body{color:#eee;background:#000}}
 h1{font-size:22px}a{color:#2669ed}</style></head><body><h1>%s</h1>
@@ -149,9 +149,9 @@ def certificate_page(accept, key):
     words = language.table(lang)
     say = lambda text: html.escape(words.get(text, text), quote=False)
     return CERTIFICATE_PAGE % (
-        lang, say("siboot has SideStore's certificate"),
-        say("Go back to %@: siboot asks there before it signs with it.").replace("%@", ashell.app_name()), key,
-        say("Open siboot here"))
+        lang, say("siboot V has SideStore's certificate"),
+        say("Go back to %@: siboot V asks there before it signs with it.").replace("%@", ashell.app_name()), key,
+        say("Open siboot V here"))
 
 
 def page(accept=""):
@@ -270,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
             got = certificate_link(query)
             if got is None:
                 app.note("certs", "Use SideStore's certificate",
-                         "SideStore's answer carried no certificate siboot can read.")
+                         "SideStore's answer carried no certificate siboot V can read.")
             elif not app.spawn_task("certs", "Checking SideStore's certificate",
                                     lambda a: a.use_certificate(got[0], got[1])):
                 app.note("certs", "Use SideStore's certificate", app_mod.BUSY)
@@ -747,9 +747,15 @@ def action(app, r, web):
             return task("jit", "JIT for %s" % name, lambda x: x.enable_jit(bid, name, script))
         if a == "portal":
             # A list's own page sends its part and only that list is read
-            # again; the portal's page sends none and all of them are.
+            # again; the portal's page sends none and all of them are. The
+            # page opening by itself (`auto`) doesn't read them again when
+            # they were read whole moments ago: the cache is already shown,
+            # and no task is even started. By hand always reads.
             part = _s(r, "part") if _s(r, "part") in devportal.PARTS else None
-            return task("portal", "Reading the developer portal", lambda x: x.developer.load(part))
+            auto = r.get("auto") is True
+            if auto and part is None and app.developer.opening_fresh():
+                return ok
+            return task("portal", "Reading the developer portal", lambda x: x.developer.load(part, auto=auto))
         if a in devportal.CHANGES:
             title, fields = devportal.CHANGES[a]
             sent = [_strings(r, k) if k == "groups" else _s(r, k) for k in fields]
@@ -883,7 +889,7 @@ def action(app, r, web):
         if a == "open_url":
             url = _s(r, "url")
             if not url.startswith(OPENABLE):
-                return {"ok": False, "message": "siboot doesn't open that link."}
+                return {"ok": False, "message": "siboot V doesn't open that link."}
             return {"ok": app.open_app(url)}
         if a == "copy":
             return {"ok": ashell.copy(_s(r, "text"))}
@@ -901,7 +907,7 @@ def action(app, r, web):
         if a == "restart":
             app.restart_siboot()
             return ok
-        return {"ok": False, "message": "siboot doesn't know “%s”." % a}
+        return {"ok": False, "message": "siboot V doesn't know “%s”." % a}
     except Exception as e:
         return {"ok": False, "message": app_mod.words(e)}
 
@@ -932,7 +938,7 @@ def save_file(name, data):
     saved where the Files app shows it."""
     name = os.path.basename(name)
     if not name.endswith(SAVABLE) or name.startswith("."):
-        raise app_mod.Failure("Not a file siboot exports.")
+        raise app_mod.Failure("Not a file siboot V exports.")
     content = _decoded(data)
     with open(os.path.join(state.exports(), name), "wb") as f:
         f.write(content)

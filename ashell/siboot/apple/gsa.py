@@ -54,7 +54,7 @@ class WrongPassword(LoginError):
     def __str__(self):
         if self.args[0].startswith("-20970"):
             return ("Apple turned the sign-in down before checking your password (%s). Check the email address for a "
-                    "typo. If it's right, a new password or more attempts won't help: check for a siboot update"
+                    "typo. If it's right, a new password or more attempts won't help: check for a siboot V update"
                     % self.args[0])
         return ("Apple rejected the email or password (%s). If they are right, Apple may be limiting sign-ins: "
                 "wait a while" % self.args[0])
@@ -77,15 +77,15 @@ class Mismatch(IdentityRefused):
         return ("Apple refused the sign-in before checking your password (error -29004, “possible environment "
                 "mismatch”). It isn't about your Apple ID or your password: Apple didn't accept the device details "
                 "the anisette server sent. Try again later, pick another server in Settings › Anisette server, or "
-                "check for a siboot update.")
+                "check for a siboot V update.")
 
 
 class ServiceRefused(LoginError):
     """Apple's front end answered HTTP 503: it refuses the client claimed."""
 
     def __str__(self):
-        return ("Apple's sign-in server refused every client siboot can claim to be (%s). Try again later or "
-                "update siboot" % self.args[0])
+        return ("Apple's sign-in server refused every client siboot V can claim to be (%s). Try again later or "
+                "update siboot V" % self.args[0])
 
 
 class NoCode(LoginError):
@@ -110,7 +110,7 @@ class Unreachable(LoginError):
     why (DNS, connection, TLS), which tells a DNS filter from a firewall."""
 
     def __str__(self):
-        return ("siboot can't reach Apple's sign-in server (gsa.apple.com), though this iPhone has an internet "
+        return ("siboot V can't reach Apple's sign-in server (gsa.apple.com), though this iPhone has an internet "
                 "connection. Something is blocking it: a firewall, a DNS filter or ad blocker, Screen Time content "
                 "restrictions, or another VPN app. Turn it off or try another network, then try again. (%s)"
                 % self.args[0])
@@ -120,7 +120,7 @@ class Offline(LoginError):
     """Neither Apple nor an anisette server could be reached."""
 
     def __str__(self):
-        return ("siboot can't reach Apple: this iPhone seems to have no internet connection. Connect to Wi-Fi, or "
+        return ("siboot V can't reach Apple: this iPhone seems to have no internet connection. Connect to Wi-Fi, or "
                 "turn on Cellular Data (for %s too, in Settings › Cellular), then try again. (%s)"
                 % (app_name(), self.args[0]))
 
@@ -1005,7 +1005,7 @@ def login(email, password, ask, status, store_client, home=""):
                 continue
             machine = "a Mac" if anisette.mac_version(info["client_info"]) else "a PC"
             if mismatched.count(machine) >= 2:
-                log("gsa: %s skipped: Apple refused every identity siboot offered as %s" % (host, machine))
+                log("gsa: %s skipped: Apple refused every identity siboot V offered as %s" % (host, machine))
                 continue
             log("gsa: trying %s as %s (%s)" % (host, claim, info["client_info"]))
             try:
@@ -1059,14 +1059,14 @@ def login(email, password, ask, status, store_client, home=""):
                 log("gsa: %s as %s: %s" % (host, claim, e))
                 failed(e)
     if shown is None:
-        raise Other("no anisette server siboot can sign in through")
+        raise Other("no anisette server siboot V can sign in through")
     if isinstance(shown, AnisetteFailed):
         raise AnisetteFailed(
-            "“%s” didn't work (%s). Pick Auto in Settings › Anisette server, and siboot tries the others too."
+            "“%s” didn't work (%s). Pick Auto in Settings › Anisette server, and siboot V tries the others too."
             % (host_of(anisette.chosen()), shown) if anisette.chosen() else
             "No anisette server worked, and sign-in needs one (%s). Try again later." % shown)
     if _says(shown) == 1 and anisette.client_config():
-        raise Other("%s. It may be the client config: it isn't siboot's own. Reset it in Settings › Client config, "
+        raise Other("%s. It may be the client config: it isn't siboot V's own. Reset it in Settings › Client config, "
                     "then try again." % str(shown).rstrip("."))
     raise shown
 

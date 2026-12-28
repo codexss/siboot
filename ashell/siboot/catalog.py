@@ -208,7 +208,7 @@ def all_kept():
 def delete_kept(name):
     """Deletes a kept download by its file name."""
     if "/" in name or not name.endswith(".ipa"):
-        raise CatalogError("Not a download siboot keeps.")
+        raise CatalogError("Not a download siboot V keeps.")
     p = os.path.join(downloads_dir(), name)
     try:
         os.remove(p)
@@ -526,7 +526,7 @@ def download(build, channel, release, dest, progress):
     try:
         os.makedirs(downloads_dir(), exist_ok=True)
     except OSError as e:
-        raise CatalogError("Couldn't make siboot's downloads folder: %s" % e)
+        raise CatalogError("Couldn't make siboot V's downloads folder: %s" % e)
     part = dest[:-len(".ipa")] + ".part"
     size, sha256 = fetch(release.url, part, progress)
     if release.sha256 and release.sha256.lower() != sha256:

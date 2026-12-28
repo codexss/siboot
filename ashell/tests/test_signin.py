@@ -604,7 +604,7 @@ class ClientConfig(Case):
         handoff.sidestore_anisette(prefs)
         self.assertEqual(prefs["customAnisetteClientInfo"], kept["customAnisetteClientInfo"])
         anisette.configure({"clientInfo": MINE, "customDeviceID": DEVICE, "customLocale": "it_IT"})
-        self.assertIn("siboot's client config", handoff.sidestore_anisette(prefs))
+        self.assertIn("siboot V's client config", handoff.sidestore_anisette(prefs))
         self.assertEqual({k: v for k, v in prefs.items() if k.startswith("customAnisette")}, {
             "customAnisetteClientInfo": MINE, "customAnisetteUserAgent": anisette.CURRENT_MAC_USER_AGENT,
             "customAnisetteDeviceID": DEVICE, "customAnisetteLocale": "it_IT"})
@@ -674,7 +674,7 @@ class LostConnection(unittest.TestCase):
         with self.assertRaises(portal.Lost) as caught:
             install.shared(self.context("listDevices"))
         f = app_mod.sign_failure(caught.exception)
-        self.assertTrue(str(f).startswith("siboot lost the connection to Apple while signing the app. Nothing is "
+        self.assertTrue(str(f).startswith("siboot V lost the connection to Apple while signing the app. Nothing is "
                                           "wrong with the app or your Apple ID"), str(f))
         self.assertIn("developerservices2.apple.com: it did not answer in time", str(f))
         self.assertIsNone(f.guide)

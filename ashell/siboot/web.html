@@ -153,6 +153,8 @@ a { color: var(--accent); text-decoration: none; }
 
 .card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 20px;
         display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* The update card unfolds from no height when it arrives mid-page. */
+.card.update-card { overflow: hidden; }
 .card > p:not([class]) { font-size: 16px; }
 .section-title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
 .section-title .icon { color: var(--accent); }
@@ -180,8 +182,6 @@ a { color: var(--accent); text-decoration: none; }
 .iphone-more .meta { line-height: 1.45; padding: 0 2px; }
 .iphone-more .row .k { flex: none; }
 .iphone-more .row .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.iphone-btns { flex-direction: column; flex-wrap: nowrap; }
-.iphone-btns .btn { flex: none; width: 100%; }
 .chev { transition: transform .35s var(--ease); }
 [aria-expanded="true"] > .chev { transform: rotate(90deg); }
 
@@ -261,6 +261,7 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .log-actions { display: flex; gap: 6px; flex: none; }
 .log-actions .btn.small { width: 36px; min-height: 36px; padding: 0; }
 .log-actions .btn.small .icon { width: 18px; height: 18px; }
+.log-actions .btn.spinning .icon { animation: spin .8s linear infinite; }
 .btn.small.pill { width: auto; min-height: 30px; padding: 0 13px; border-radius: 999px; border-color: transparent;
                   background: rgb(var(--tint) / .12); color: var(--accent); font-weight: 600; }
 .btn.small.pill .icon { width: 15px; height: 15px; }
@@ -663,7 +664,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 @media (prefers-reduced-motion: reduce) {
   #view.enter > .slot, #view.enter .tool-tile, .center { animation-name: fade !important; animation-delay: 0s !important; }
   .popup { animation-name: fade; }
-  .spinner { animation-duration: 2.4s; }
+  .spinner, .log-actions .btn.spinning .icon { animation-duration: 2.4s; }
   .reconnect-dots span, .load-dots span { animation: none; opacity: .55; }
   .bar.indet > div { animation: none; width: 100%; opacity: .4; }
   #collapse-all { transition: none; }
@@ -1013,8 +1014,36 @@ function columnar(el) {
   return cs.display === 'block' || (cs.display.includes('flex') && cs.flexDirection === 'column');
 }
 
+/** The update card, arriving after the page is already up, unfolds where it
+ *  stands: its height grows from nothing as it fades in, and what is below
+ *  slides down with it. Nothing flies in from anywhere. */
+function expandUpdate(n) {
+  if (reduced) { n.animate([{opacity: 0}, {opacity: 1}], {duration: 350, easing: EASE}); return; }
+  const p = n.parentElement;
+  if (!p) return;
+  const s = getComputedStyle(n);
+  const gap = parseFloat(getComputedStyle(p).rowGap) || 0;
+  n._expanding = true;
+  const a = n.animate([
+    {height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px',
+     borderTopWidth: '0px', borderBottomWidth: '0px'},
+    {height: n.offsetHeight + 'px', opacity: 1, paddingTop: s.paddingTop, paddingBottom: s.paddingBottom,
+     borderTopWidth: s.borderTopWidth, borderBottomWidth: s.borderBottomWidth},
+  ], {duration: 350, easing: EASE});
+  // The gap its arrival adds grows with it, so what's below slides down
+  // instead of jumping one gap before the card has any height.
+  if (gap) {
+    const solo = p.children.length === 1;
+    (solo ? p : n).animate(solo ? [{marginBottom: -gap + 'px'}, {marginBottom: '0px'}]
+                                : [{marginTop: -gap + 'px'}, {marginTop: '0px'}],
+                           {duration: 350, easing: EASE});
+  }
+  a.onfinish = a.oncancel = () => { n._expanding = false; };
+}
+
 /** A new element fades in: rising in a column, popping in a step's mark. */
 function enter(n) {
+  if (n.nodeType === 1 && n.classList.contains('update-card')) { expandUpdate(n); return; }
   if (reduced || n.nodeType !== 1 || !n.parentElement) return;
   const p = n.parentElement;
   let frames;
@@ -1057,9 +1086,15 @@ function measure(root) {
 /** After a patch, what moved glides from where it was. */
 function flip(at) {
   if (!at) return;
+  // While the update card unfolds, it and everything below it are already
+  // moving with its growing height; gliding them too would fly the card in
+  // from above (its empty slot measured as nowhere) and double the slide.
+  const banner = document.querySelector('.update-card');
+  const unfolding = banner && banner._expanding ? banner.getBoundingClientRect().top : null;
   const moved = [];
   for (const [el] of at) {
     if (!el.isConnected || el._leaving) continue;
+    if (unfolding !== null && (el.contains(banner) || el.getBoundingClientRect().top > unfolding + 1)) continue;
     if (el._flip) { el._flip.cancel(); el._flip = null; }
     moved.push(el);
   }
@@ -1390,7 +1425,7 @@ const ui = {
   route: 'install', about: false, aboutFrom: 'install', portal: null, picker: false, advanced: false, homeHelp: false, iconSaving: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false, iphoneOpen: false, lookOpen: false, aboutOpen: false,
   link: '', sourceUrl: '', anisetteUrl: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
-  log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
+  log: null, logLoading: false, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
   search: {}, history: null, unsaved: null, page: '', groups: null, draft: {}, client: null, asking: false, slid: false,
   custom: null, open: {}, tweak: null, pair: null, checking: false, acctList: false,
   // Tools › Location: what's typed in its search, what that found, and which way its map shows
@@ -1403,7 +1438,7 @@ const ui = {
 // that needs no VPN (`device.direct`), over Wi-Fi or Personal Hotspot, and over the backup connection only when that
 // didn't work; with any other, over Wi-Fi with Loopback on.
 const TRY_OTHER = 'Try the other network first: Personal Hotspot if you’re on Wi-Fi, or Wi-Fi if you’re on Personal Hotspot.';
-const WHY_LOOPBACK = 'iOS only lets siboot connect to this iPhone through a loopback VPN. You set it up once.';
+const WHY_LOOPBACK = 'iOS only lets siboot V connect to this iPhone through a loopback VPN. You set it up once.';
 // Ann's nine states, route first and what to do after the dot: the pairing
 // file's lockdown record (`d.direct`) decides the no-VPN states, the rest are
 // Loopback's. Before the first look it's grey and guesses nothing.
@@ -1501,7 +1536,7 @@ async function act(action, args, quiet) {
     if (j && j.ok === false && j.message && !quiet) { toast(j.message, true); }
     return j || {};
   } catch (e) {
-    if (!quiet) toast('siboot isn’t answering.', true);
+    if (!quiet) toast('siboot V isn’t answering.', true);
     return {ok: false};
   } finally {
     acting--;
@@ -1557,8 +1592,8 @@ async function openLink(url) {
 /** Copies through siboot (a-Shell's pbcopy), else the browser's clipboard. */
 async function copyText(text) {
   const j = await act('copy', {text}, true);
-  if (j.ok) return toast('Copied.');
-  try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch (e) { toast('Couldn’t copy.', true); }
+  if (j.ok) return toast('Copied');
+  try { await navigator.clipboard.writeText(text); toast('Copied'); } catch (e) { toast('Couldn’t copy.', true); }
 }
 
 // ------------------------------------------------------- Picture in Picture
@@ -1590,7 +1625,7 @@ function pipFace() {
     }
     if (S && !S.pairing) {
       return S.device.paired ? [L('✓ Paired', 76, PIP_GOOD), L('Go back to ' + APP() + '.', 26, PIP_SOFT, 500)]
-                             : [L('Not paired', 56, PIP_BAD), L('See siboot for why.', 26, PIP_SOFT, 500)];
+                             : [L('Not paired', 56, PIP_BAD), L('See siboot V for why.', 26, PIP_SOFT, 500)];
     }
     return [L('Settings › Privacy & Security', 28, '#f3f6fb', 600), L('› Developer Mode', 28, '#f3f6fb', 600),
             L('Tap Pair with siboot', 34)];
@@ -1599,7 +1634,7 @@ function pipFace() {
     if (S && S.task && S.task.tool === 'certs') return [L('SideStore answered', 44), L('Go back to ' + APP() + '.', 26, PIP_SOFT, 500)];
     return [L('Waiting for SideStore', 44), L('Export its certificate there.', 26, PIP_SOFT, 500)];
   }
-  return [L('siboot', 44)];
+  return [L('siboot V', 44)];
 }
 
 /** Splits `text` into lines no wider than `width` in the context's font (at most `max`): at its spaces, or between any two
@@ -1628,7 +1663,7 @@ function pipDraw() {
   c.fillStyle = glow; c.fillRect(0, 0, W, H);
   if (pipLogo.complete && pipLogo.naturalWidth) c.drawImage(pipLogo, 24, 20, 44, 44);
   c.fillStyle = '#f3f6fb'; c.textAlign = 'left'; c.textBaseline = 'middle';
-  c.font = `700 28px ${PIP_FONT}`; c.fillText('siboot', 78, 43);
+  c.font = `700 28px ${PIP_FONT}`; c.fillText('siboot V', 78, 43);
   c.textAlign = 'center';
   const rows = [];
   for (const [text, px, colour, weight] of lines) {
@@ -1821,7 +1856,7 @@ function render() {
   if (!S) {
     if (built !== 'waiting') {
       built = 'waiting';
-      view.replaceChildren(h('div', {class: 'center'}, spinner(), meta('Connecting to siboot')));
+      view.replaceChildren(h('div', {class: 'center'}, spinner(), meta('Connecting to siboot V')));
     }
     drawCollapseAll();
     return;
@@ -1846,7 +1881,9 @@ function render() {
     else skeleton(['top', 'header', 'body'], dir);
   }
   // The portal's lists are cached: shown as they are, read again behind
-  // the page each time it opens (and the tools pages that share two).
+  // the page as it opens — unless they were read whole in the last 90
+  // seconds, when the cache is simply shown (and the tools pages that
+  // share two of them).
   if (ui.wasPortal && ui.portal === null) delete ui.loaded['settings/portal'];
   if (entering) for (const k of ['tools/certs', 'tools/entitlements']) if (k !== r) delete ui.loaded[k];
   if (entering || ui.reach !== S.device.reach) autoload(r);
@@ -2014,12 +2051,14 @@ function installHeader() {
 /** A newer siboot is published, as SideInstaller's banner says it. Closed for this start. */
 function updateBanner() {
   if (!S.update) return null;
-  return card(h('div', {class: 'req'}, icon('install', 'accent'), h('div', {class: 'text'}, h('div', {class: 'strong'}, 'Update available'),
-      meta(S.update === S.version ? 'A newer build of siboot ' + S.update + ' is out.' : 'siboot ' + S.update + ' is out. You have ' + S.version + '.')),
+  const el = card(h('div', {class: 'req'}, icon('install', 'accent'), h('div', {class: 'text'}, h('div', {class: 'strong'}, 'Update available'),
+      meta(S.update === S.version ? 'A newer build of siboot V ' + S.update + ' is out.' : 'siboot V ' + S.update + ' is out. You have ' + S.version + '.')),
       h('button', {class: 'x', type: 'button', 'aria-label': 'Close', onclick: () => { S.update = null; render(); act('update_dismiss'); }}, icon('close'))),
     taskBox('about'),
     h('div', {class: 'btns right'}, secondary('What’s new', openNotes, {small: true}),
       primary('Update', () => act('update'), {small: true, disabled: busy()})));
+  el.classList.add('update-card');
+  return el;
 }
 
 /** The app picked, which opens the others there are; `open` in `at` says whether they show. */
@@ -2123,7 +2162,7 @@ function keptPicker() {
 
 function upload(file) {
   if (!file) return;
-  if (busy()) return toast('siboot is busy.', true);
+  if (busy()) return toast('siboot V is busy.', true);
   ui.upload = {name: file.name, pct: 0};
   render();
   sendFile('api/upload', file, ui.upload).then(j => {
@@ -2162,14 +2201,14 @@ function requirement() {
   const again = secondary('Check again', () => act('check', {backup: true}, true), {small: true, icon: 'refresh'});
   if (!S.self_pair && !d.paired) {
     return note('warn', 'negative', 'Import a pairing file',
-      'iOS ' + S.this_ios + ' can’t pair with itself, so siboot connects with a pairing file made on a computer. ' + PAIRING_FILE +
+      'iOS ' + S.this_ios + ' can’t pair with itself, so siboot V connects with a pairing file made on a computer. ' + PAIRING_FILE +
       (S.to_27 ? ' Or update to iOS 27 in Settings › General › Software Update: this iPhone then pairs with itself, with no computer.' : ''),
       importPairingButton({small: true}));
   }
   if (d.reach === 'network') {
     return note('wifi', 'warning', 'Join Wi-Fi', d.direct
-      ? 'siboot connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.'
-      : 'siboot connects to this iPhone over Wi-Fi. Join a network, then try again.', again);
+      ? 'siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.'
+      : 'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', again);
   }
   if (d.reach === 'loopback') {
     return note('link', 'warning', 'Turn on Loopback', WHY_LOOPBACK,
@@ -2291,7 +2330,7 @@ function loadCustom() {
   // `n`: how often what's shown changed; `sent`: the change sent last, the only one whose answer is shown.
   const read = ui.custom = {of, key, data: null, error: '', n: 0, sent: Promise.resolve()};
   act('customize', {app: key}, true).then(j => {
-    if (j.ok) read.data = j; else read.error = j.message || 'siboot isn’t answering.';
+    if (j.ok) read.data = j; else read.error = j.message || 'siboot V isn’t answering.';
     read.n++;
     render();
   });
@@ -2337,7 +2376,7 @@ function customizeBody() {
     return card(meta('Choose an IPA first.'), h('div', {class: 'btns'}, secondary('Go to Install', () => go('install'), {icon: 'install'})));
   }
   if (d.missing) {
-    return [taskBox('customize'), card(meta('siboot downloads ' + b.name + ' first, to see what’s in it. The install then uses that copy.'),
+    return [taskBox('customize'), card(meta('siboot V downloads ' + b.name + ' first, to see what’s in it. The install then uses that copy.'),
       h('div', {class: 'btns'}, primary('Download ' + b.name, () => act('customize_get', {app: c.key}), {icon: 'install', disabled: busy()})))];
   }
   const own = d.contents, now = d.choices, name = now.name || own.name;
@@ -2553,16 +2592,16 @@ function myAppsBody() {
                                               : 'Apps on a free Apple ID last 7 days. Refresh starts them again.');
   if (!S.device.paired) {
     return [taskBox('apps'), S.installed.length
-      ? card(meta('Pair this iPhone again to see the apps siboot installed.'),
+      ? card(meta('Pair this iPhone again to see the apps siboot V installed.'),
           h('div', {class: 'btns'}, secondary('Pairing', () => go('tools/pairing'), {icon: 'link'})))
-      : card(meta('Apps siboot installs show up here, with how long they have left.'),
+      : card(meta('Apps siboot V installs show up here, with how long they have left.'),
           h('div', {class: 'btns'}, secondary('Go to Install', () => go('install'), {icon: 'install'})))];
   }
   if (!mine) {
     return [taskBox('apps'), card(lasts, h('div', {class: 'btns'}, primary('Load apps', () => act('apps'), {disabled: busy()})))];
   }
   if (!mine.length) {
-    return [taskBox('apps'), card(meta('None of the apps siboot installed is on this iPhone.'),
+    return [taskBox('apps'), card(meta('None of the apps siboot V installed is on this iPhone.'),
       h('div', {class: 'btns'}, secondary('Go to Install', () => go('install'), {icon: 'install'}),
         secondary('Reload', () => act('apps'), {disabled: busy()})))];
   }
@@ -2620,7 +2659,7 @@ function appsBody() {
   const row = a => {
     const e = expiry(a.expires);
     return pageRow([raw(a.name), a.version && h('span', {class: 'meta'}, ' ' + a.version)], null, () => appPopup(a.bundle_id),
-      {key: a.bundle_id, strong: true, note: [h('span', {class: e.tone}, e.text), a.by_siboot ? ' · siboot' : '']});
+      {key: a.bundle_id, strong: true, note: [h('span', {class: e.tone}, e.text), a.by_siboot ? ' · siboot V' : '']});
   };
   const unused = p => {
     const e = expiry(p.expires, true);
@@ -2681,7 +2720,7 @@ function certsBody() {
       h('div', {class: 'portal-actions'}, refreshButton(t, reading, () => act('certs'))),
       certs && (certs.length ? h('div', {class: 'rows'}, certs.map(row)) : meta('No certificates.'))),
     card(sectionTitle('file', 'From another device'),
-      meta('Exported this Apple ID’s certificate on another iPhone or iPad? Import the .p12 file and siboot signs with it here ' +
+      meta('Exported this Apple ID’s certificate on another iPhone or iPad? Import the .p12 file and siboot V signs with it here ' +
            'too, so on a free Apple ID neither device has to revoke the other’s.'),
       h('div', {class: 'btns'}, fileButton('Import certificate', importCertificate))),
     card(sectionTitle('seal', 'SideStore’s certificate'),
@@ -2731,7 +2770,7 @@ function fileButton(label, picked, o = {}) {
     const files = [...e.target.files];
     e.target.value = '';
     if (!files.length) return;
-    if (busy()) toast('siboot is busy.', true); else picked(o.multiple ? files : files[0]);
+    if (busy()) toast('siboot V is busy.', true); else picked(o.multiple ? files : files[0]);
   }});
   return h('label', {class: 'btn pick ' + (o.primary ? 'primary' : 'secondary') + (o.small ? ' small' : ''), 'data-k': label},
            file, icon('file'), h('span', null, label));
@@ -2794,7 +2833,7 @@ function pairingBody() {
           const j = await act('export_pairing');
           if (j.ok && j.file) offerFile(j.file);
         }, {icon: 'share'})),
-      own ? !d.direct && meta('With a pairing file made on a computer (iLoader’s, or idevice_pair’s “Lockdown”), siboot connects ' +
+      own ? !d.direct && meta('With a pairing file made on a computer (iLoader’s, or idevice_pair’s “Lockdown”), siboot V connects ' +
                               'with no VPN, over Wi-Fi or Personal Hotspot.')
           : meta(PAIRING_FILE)),
     card(sectionTitle('share', 'Apps'),
@@ -2852,10 +2891,10 @@ function jitBody() {
   return [
     taskBox('jit'),
     S.jit_on.map(a => card(sectionTitle('bolt', raw(a.name)),
-      meta('JIT is on. siboot stays attached while ' + a.name + ' runs: keep ' + APP() + ' in the background, since closing it ends JIT.'),
+      meta('JIT is on. siboot V stays attached while ' + a.name + ' runs: keep ' + APP() + ' in the background, since closing it ends JIT.'),
       a.prepared > 0 && h('div', {class: 'meta positive'}, fmtSize(a.prepared) + ' of JIT memory prepared'),
       h('div', {class: 'btns'}, secondary('Quit ' + a.name, () => act('jit_quit', {bundle_id: a.bundle_id}), {danger: true})))),
-    card(meta('For emulators and other apps that need JIT. In a shortcut: siboot openjit and the app’s bundle id.'),
+    card(meta('For emulators and other apps that need JIT. In a shortcut: sibootv openjit and the app’s bundle id.'),
       h('div', {class: 'btns'}, secondary(list ? 'Reload' : 'Load apps', () => act('jit_apps'), {disabled: busy()})),
       list && list.length > 0 && !S.jit_txm && meta('This iPhone has no TXM: every app is attached and let go at once, which is all JIT takes here.'),
       searchField('jit', list),
@@ -2863,7 +2902,7 @@ function jitBody() {
           h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, raw(a.name)),
             S.jit_txm ? jitScriptPick(a) : h('div', {class: 'meta'}, 'Attached, then let go')),
           secondary('Enable JIT', () => act('jit', {bundle_id: a.bundle_id, name: a.name}), {small: true, icon: 'bolt', disabled: busy()})))
-        : meta('No app here can use JIT. Apps siboot installs can.'))),
+        : meta('No app here can use JIT. Apps siboot V installs can.'))),
     lcJitCard(),
   ];
 }
@@ -2874,7 +2913,7 @@ function jitBody() {
 function lcJitCard() {
   const list = S.lc_apps;
   return card(sectionTitle('bolt', 'In LiveContainer'),
-    meta('Apps inside LiveContainer, opened with JIT at once. In a shortcut: siboot openjit lc and the identifier shown here.'),
+    meta('Apps inside LiveContainer, opened with JIT at once. In a shortcut: sibootv openjit lc and the identifier shown here.'),
     h('div', {class: 'btns'}, secondary(list ? 'Reload' : 'Load LiveContainer’s apps', () => act('lc_apps'), {disabled: busy()})),
     searchField('lc', list),
     list && (list.length ? foundRows('lc', list, a => h('div', {class: 'row', 'data-k': 'lc:' + a.bundle_id},
@@ -3408,7 +3447,7 @@ function mapCard() {
         secondary('Save', savePlace, {small: true}))),
     setting ? primary('Setting', null, {disabled: true}) : primary('Set location', () => setPlace(map.at(), ''), {icon: 'arrow', disabled: busy()}),
     l.at && secondary('Reset to real location', () => locate('reset'), {disabled: setting}),
-    l.at && meta('Keep ' + APP() + ' in the background while you need it: closing it, or quitting siboot, gives this iPhone its own ' +
+    l.at && meta('Keep ' + APP() + ' in the background while you need it: closing it, or quitting siboot V, gives this iPhone its own ' +
                  'location back.'));
 }
 function placeName(title, at, now, done) {
@@ -3567,7 +3606,7 @@ function sideChoices() {
   const x = S.side, b = buildOf(x.app), custom = b.key === 'custom', mine = S.account.email, own = x.own_account && !!mine;
   const known = custom ? S.custom && S.custom.recognized : b.key;
   const needs = custom && !S.custom ? '' : !known ? 'Signed with the Apple ID as it is, without a pairing file.'
-    : [custom && 'siboot recognizes this as ' + buildOf(known).name + ' and sets it up just like its own download.',
+    : [custom && 'siboot V recognizes this as ' + buildOf(known).name + ' and sets it up just like its own download.',
        known !== 'altstore' && 'Needs Loopback on their iPhone' + (known === 'sideinstaller' ? ' with iOS 27.' : '.')].filter(Boolean).join(' ');
   const clear = () => { ui.side.ip = null; side('clear').then(j => j.ok && toast(j.message)); };
   const signer = (key, title, note, on) => h('button', {class: 'row choice' + (on ? ' on' : ''), type: 'button', 'data-k': key, role: 'radio',
@@ -3575,7 +3614,7 @@ function sideChoices() {
     h('div', {class: 'grow text'}, h('div', {class: 'strong'}, title), h('div', {class: 'meta break'}, note)), on && icon('check', 'accent'));
   return [
     (x.paired || x.signed_in) && card(meta(x.paired ? 'This iPhone is still paired with theirs. Clearing forgets it.'
-        : 'siboot is still signed in as ' + x.signed_in + ', for another try. Clearing forgets it.'),
+        : 'siboot V is still signed in as ' + x.signed_in + ', for another try. Clearing forgets it.'),
       h('div', {class: 'btns'}, secondary('Clear their details', clear, {small: true, icon: 'trash', disabled: busy()}))),
     card(sectionTitle('install', 'What should go on their iPhone?'),
       appPicker(S.builds.filter(a => x.apps.includes(a.key)), b, ui.side, 'picker', app => pickSide({app}), busy()),
@@ -3588,20 +3627,20 @@ function sideChoices() {
                                        onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }}),
                  meta('On their iPhone: Settings › Wi-Fi › ⓘ next to the network, then “IP Address”.' +
                       (ui.side.net.here ? ' This iPhone is ' + ui.side.net.here + ', so theirs will look similar.' : '')),
-                 meta('siboot goes straight to their iPhone. Needed below iOS 27.')]
-              : meta('Their iPhone pairs from its own Settings, which needs iOS 27. On some networks it doesn’t see siboot without its address.')),
+                 meta('siboot V goes straight to their iPhone. Needed below iOS 27.')]
+              : meta('Their iPhone pairs from its own Settings, which needs iOS 27. On some networks it doesn’t see siboot V without its address.')),
     card(sectionTitle('person', 'Which Apple ID signs it?'),
       meta('The app is signed with it, and needs it again every 7 days to keep opening. Use the iPhone owner’s.'),
       h('div', {class: 'rows', role: 'radiogroup', 'aria-label': 'Apple ID'},
         signer('theirs', 'Their Apple ID', 'Recommended: they keep their apps signed with it.', !own),
         mine && signer('mine', 'My Apple ID', mine, own)),
       meta(own ? 'Only if you’ll keep their apps signed yourself: they won’t have this Apple ID’s password.'
-               : 'siboot asks for it once the app is about to be signed. It’s used for this install only, and never saved.')),
+               : 'siboot V asks for it once the app is about to be signed. It’s used for this install only, and never saved.')),
     card(sectionTitle('list', 'Get their iPhone ready'), steps([
         'Connect their iPhone to the same Wi-Fi network as this one.',
         'Turn on Developer Mode under Settings › Privacy & Security › Developer Mode, and confirm it after the restart.',
         'Unlock their iPhone and keep it next to this one.']),
-      notes(['No Developer Mode in their Settings? Start anyway: it can appear once siboot looks for their iPhone.']),
+      notes(['No Developer Mode in their Settings? Start anyway: it can appear once siboot V looks for their iPhone.']),
       ui.side.net.wifi === false && h('p', {class: 'error'}, 'Wi-Fi is off. Both iPhones have to be on the same Wi-Fi network for this to work.'),
       primary('Start the install', startSide, {icon: 'install', disabled: (custom && !S.custom) || busy() || !!ui.upload})),
   ];
@@ -3632,12 +3671,12 @@ function sideAsks(r) {
   return card(h('div', {class: 'strong'}, code ? 'Type this into the prompt on their iPhone' : r.left ? 'That code didn’t match'
       : 'Pair their iPhone in Settings'),
     code ? h('div', {class: 'bigcode', 'data-k': 'code', 'aria-label': 'Code ' + code.split('').join(' ')}, code.slice(0, 3) + ' ' + code.slice(3))
-      : [meta(r.left ? 'Tap “Pair with siboot (Side by Side)” on their iPhone again: siboot shows a new code.'
+      : [meta(r.left ? 'Tap “Pair with siboot (Side by Side)” on their iPhone again: siboot V shows a new code.'
                      : 'Their iPhone won’t ask by itself. Pairing starts from its Settings.'),
          !r.left && steps(['On their iPhone, open Settings › Privacy & Security › Developer Mode.', 'Tap “Pair with siboot (Side by Side)”.',
                            'Enter their iPhone’s passcode if it asks for it.', 'Type the code that appears here into the prompt on their iPhone.'])],
     r.unseen && !code && h('p', {class: 'error'}, 'Nothing yet. If “Pair with siboot” isn’t there, tap Cancel, answer Yes, and type their ' +
-                                                  'iPhone’s IP address: siboot then goes straight to it.'));
+                                                  'iPhone’s IP address: siboot V then goes straight to it.'));
 }
 
 function sideDone(r) {
@@ -3686,8 +3725,8 @@ function aboutBody() {
       credit('OpenStreetMap', 'The map, its streets and speed limits (ODbL)', OSM),
       credit('Valhalla', 'Routes, on FOSSGIS’s server', 'https://github.com/valhalla/valhalla'),
       credit('Photon', 'Place search, on komoot’s server', 'https://photon.komoot.io'),
-      credit('SideStore, LiveContainer, AltStore, Madeira', 'The apps siboot installs', null),
-      credit('a-Shell', 'The terminal siboot runs in', 'https://github.com/holzschu/a-shell'))),
+      credit('SideStore, LiveContainer, AltStore, Madeira', 'The apps siboot V installs', null),
+      credit('a-Shell', 'The terminal siboot V runs in', 'https://github.com/holzschu/a-shell'))),
   ];
 }
 
@@ -3923,7 +3962,7 @@ const COMMANDS = [
 ];
 function commandsCard() {
   const open = ui.cmdOpen;
-  const head = entryHead('terminal', 'Commands', null, open,
+  const head = entryHead('terminal', 'sibootv commands', 'Use commands to run sibootv', open,
     () => { ui.cmdOpen = !open; render(); });
   if (!open) return card(head);
   return card(head,
@@ -3974,7 +4013,7 @@ function hotspotRows() {
 function downloadsCard() {
   const all = S.downloads;
   const toggle = () => { ui.dlOpen = !ui.dlOpen; render(); };
-  return card(entryHead('file', 'Downloads', all.length ? raw(String(all.length)) : 'No downloads yet.',
+  return card(entryHead('file', 'Downloaded IPAs', all.length ? raw(String(all.length)) : 'No downloads yet.',
       ui.dlOpen, toggle),
     ui.dlOpen && !all.length && meta('No downloads yet.'),
     ui.dlOpen && !!all.length && h('div', {class: 'rows'}, all.map(f => h('div', {class: 'row', 'data-k': f.file},
@@ -4033,8 +4072,8 @@ function settingsBody() {
           (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'Turned on (beta)' : 'Offered when needed'),
           kv('Developer Mode', d.devmode == null ? 'Not checked' : d.devmode ? 'Turned on' : 'Turned off')),
         (d.paired || S.self_pair) && meta(d.direct
-          ? (d.backup ? 'Direct over Wi-Fi or Personal Hotspot; the backup connection is only for when that fails.'
-                      : 'Direct over Wi-Fi or Personal Hotspot — no Loopback needed.')
+          ? (d.backup ? 'Direct without Loopback over Wi-Fi or cellular hotspot; until it is set up, Loopback software is still used.'
+                      : 'Direct without Loopback over Wi-Fi or cellular hotspot — no Loopback software needed.')
           : 'Over Wi-Fi with Loopback on. A lockdown pairing file from a computer needs no VPN.')),
       h('div', {class: 'group'}, h('div', {class: 'subhead'}, 'Switches'),
         h('div', {class: 'rows'}, keepaliveRow(), hotspotRows(),
@@ -4043,14 +4082,14 @@ function settingsBody() {
       d.backup && h('div', {class: 'rows'},
         pageRow('Device IP', S.settings.device_ip || LOOPBACK_IP, deviceIp)),
       taskBox('settings'),
-      h('div', {class: 'btns iphone-btns'},
-        secondary(ui.checking ? 'Checking connection' : 'Check connection', checkConnection, {disabled: busy() || ui.checking, dots: ui.checking}),
-        d.devmode !== true && secondary('Show Developer Mode in Settings', () => act('devmode_show'), {disabled: busy() || !d.paired}),
+      h('div', {class: 'btns'},
+        d.devmode !== true && secondary('Show the Developer Mode entry', () => act('devmode_show'), {disabled: busy() || !d.paired}),
         d.devmode === false && secondary('Turn on Developer Mode', () => localPopup({title: 'Turn on Developer Mode?', ok: 'Turn on',
           message: 'Only works without a passcode. The iPhone restarts.', onok: () => act('devmode_on')}), {disabled: busy()}),
+        secondary(ui.checking ? 'Checking connection' : 'Check connection', checkConnection, {disabled: busy() || ui.checking, dots: ui.checking}),
         d.backup && secondary(d.direct ? 'Backup connection' : 'Set up Loopback', loopbackLocal),
         d.paired && secondary('Forget pairing', () => localPopup({title: 'Forget the pairing?', ok: 'Forget', danger: true,
-          message: S.self_pair ? 'siboot pairs again next time.' : 'siboot needs a pairing file imported again.',
+          message: S.self_pair ? 'siboot V pairs again next time.' : 'siboot V needs a pairing file imported again.',
           onok: () => act('forget_pairing')}), {danger: true, disabled: busy()}))) : [];
   return [
     accountCard(),
@@ -4071,7 +4110,7 @@ function settingsBody() {
           inputmode: 'url', oninput: e => { ui.anisetteUrl = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') useAnisette(); }}),
           secondary('Use', useAnisette)),
         h('div', {class: 'rows'}, pageRow('Client config', Object.keys(clientSaved()).length ? 'Custom' : 'Default',
-          () => openSettings('anisette'), {note: 'What siboot tells Apple it is'}))]),
+          () => openSettings('anisette'), {note: 'What siboot V tells Apple it is'}))]),
     commandsCard(),
     downloadsCard(),
     card(h('div', {class: 'log-head', 'aria-expanded': ui.log != null ? 'true' : 'false'},
@@ -4080,7 +4119,8 @@ function settingsBody() {
           icon('list'),
           h('span', {class: 'entry-title'}, 'Log')),
         ui.log != null && h('div', {class: 'log-actions'},
-          secondary('', loadLog, {small: true, icon: 'refresh', aria: 'Refresh the log'}),
+          secondary('', () => loadLog(true), {small: true, icon: 'refresh', aria: 'Refresh the log',
+            disabled: ui.logLoading, cls: ui.logLoading ? 'spinning' : ''}),
           secondary('', () => copyText(ui.log), {small: true, icon: 'shared', aria: 'Copy'}),
           secondary('', () => localPopup({title: 'Delete the log?', ok: 'Delete', danger: true,
             message: 'The log file is deleted. A new one starts with the next thing siboot V does.',
@@ -4172,7 +4212,7 @@ function signingCard() {
       needs && secondary('Cancel', () => { ui.pair = null; render(); })),
     meta(needs ? 'Got ' + ui.pair.files.map(f => f.name).join(', ') + '. Its ' + (needs === 'profile' ? 'provisioning profile' : 'certificate') +
                  ' is needed too.'
-               : 'A .p12 and its .mobileprovision, together or one at a time, or the .zip they came in. siboot then signs without your ' +
+               : 'A .p12 and its .mobileprovision, together or one at a time, or the .zip they came in. siboot V then signs without your ' +
                  'Apple ID, and apps last until the certificate or its profile runs out.'));
 }
 function importSigning(picked) {
@@ -4195,7 +4235,7 @@ function importSigning(picked) {
 }
 function removeSigning(c) {
   localPopup({title: 'Remove this certificate?', ok: 'Remove', danger: true, onok: () => act('signing_remove', {id: c.id}),
-    message: '“' + c.name + '” and its provisioning profile are deleted from siboot. Apps already signed with it keep working until it ' +
+    message: '“' + c.name + '” and its provisioning profile are deleted from siboot V. Apps already signed with it keep working until it ' +
              'runs out.'});
 }
 // ------------------------------------------------ Settings › Client config
@@ -4205,7 +4245,7 @@ function removeSigning(c) {
 /** Its cards: the fields of each, with what stands for an empty one where siboot has no fixed value of its own. */
 const CLIENT = [
   ['person', 'Client', [['clientInfo', 'Client info'], ['userAgent', 'User agent']]],
-  ['phone', 'Device', [['customDeviceID', 'Device ID', 'Made by siboot'], ['customLocalUserID', 'Local user ID', 'Made by siboot'],
+  ['phone', 'Device', [['customDeviceID', 'Device ID', 'Made by siboot V'], ['customLocalUserID', 'Local user ID', 'Made by siboot V'],
     ['customSerialNumber', 'Serial number', 'Not sent'], ['customRoutingInfo', 'Routing info', 'The server’s']]],
   ['sliders', 'Locale and Xcode', [['customLocale', 'Locale', 'en_US'], ['customTimeZone', 'Time zone', 'Not sent'],
     ['customXcodeVersion', 'Xcode version']]],
@@ -4260,7 +4300,7 @@ function reportBody() {
       S.crashes && S.crashes.length > 0 && h('div', {class: 'rows'}, S.crashes.map(crash)),
       h('div', {class: 'btns'}, secondary(S.crashes ? 'Look again' : 'Look for crash logs on this iPhone', () => act('crashes'),
         {icon: 'search', disabled: busy() || !S.device.paired})),
-      meta('Those of ' + APP() + ' and of the apps siboot installs, from the last 30 days.')),
+      meta('Those of ' + APP() + ' and of the apps siboot V installs, from the last 30 days.')),
     h('div', {class: 'btns', 'data-k': 'send'},
       primary('Open a GitHub issue', issue, {icon: 'out', disabled: !ready}),
       secondary('Share the report', async () => { const j = await ask('file'); if (j) offerFile(j.file); }, {icon: 'share', disabled: !ready}),
@@ -4288,7 +4328,7 @@ function clientBody() {
         h('span', {class: 'meta warning'}, 'Apple refuses “<macOS;…>”. Write “<Mac OS X;…>”.'));
   };
   return [
-    card(meta('What siboot tells Apple about the device it signs in from. An empty field is siboot’s own value; with others ' +
+    card(meta('What siboot V tells Apple about the device it signs in from. An empty field is siboot V’s own value; with others ' +
               'Apple may refuse the sign-in.'),
       h('div', {class: 'btns'},
         secondary(ui.asking ? 'Asking…' : 'Use the server’s', askServer, {icon: 'install', disabled: !idle}),
@@ -4301,7 +4341,7 @@ function clientBody() {
       primary('Save', () => saveClient(clientNow()), {disabled: !changed || !idle}),
       changed && secondary('Discard', () => { ui.client = null; render(); }),
       !changed && Object.keys(clientSaved()).length > 0 && secondary('Reset', () => localPopup({title: 'Reset the client config?',
-        ok: 'Reset', danger: true, message: 'siboot reports its own values again.', onok: () => saveClient({})}),
+        ok: 'Reset', danger: true, message: 'siboot V reports its own values again.', onok: () => saveClient({})}),
         {danger: true, disabled: !idle})),
   ];
 }
@@ -4411,9 +4451,9 @@ const PORTAL = {
   },
   profiles: {
     title: 'Profiles', none: 'No provisioning profiles.', by: 'name or App ID', other: 'identifier',
-    about: () => 'What lets an app run on your team’s devices. siboot gets the one an app needs as it installs or refreshes it.',
+    about: () => 'What lets an app run on your team’s devices. siboot V gets the one an app needs as it installs or refreshes it.',
     more: list => list.length > 1 && secondary('Delete all', () => localPopup({title: 'Delete all ' + list.length + ' profiles?', ok: 'Delete all',
-      danger: true, message: 'Those made by hand too. Installed apps keep opening until they expire, and Apple makes siboot a new ' +
+      danger: true, message: 'Those made by hand too. Installed apps keep opening until they expire, and Apple makes siboot V a new ' +
       'profile at the next install or refresh.', onok: () => act('delete_profiles')}), {danger: true, disabled: busy()}),
     row: p => { const e = expiry(p.expires, true);
       const open = () => entryPopup('file', raw(p.name), [kv('App ID', p.identifier),
@@ -4445,7 +4485,7 @@ const PORTAL = {
       {key: g.id, note: g.identifier, strong: true}),
   },
   devices: {
-    title: 'Devices', none: 'No devices yet. siboot registers this iPhone at its first install.', by: 'name or UDID', other: 'udid',
+    title: 'Devices', none: 'No devices yet. siboot V registers this iPhone at its first install.', by: 'name or UDID', other: 'udid',
     about: () => 'Apps signed for your team run on these.',
     add: ['Register a device', () => {
       const d = S.device, here = d.udid && !(portalHas('devices') || []).some(x => sameUdid(x.udid, d.udid));
@@ -4551,14 +4591,20 @@ async function askFile(action, args) {
   if (j.ok && j.file) offerFile(j.file);
 }
 
-async function loadLog() {
+async function loadLog(refresh) {
+  if (ui.logLoading) return;
+  ui.logLoading = true; render();
+  let done = false;
   try {
     const r = await fetch('api/log', {cache: 'no-store'});
+    if (!r.ok) throw new Error(r.status);
     ui.log = await r.text();
+    done = true;
   } catch (e) {
     toast('Couldn’t read the log.', true);
   }
-  render();
+  ui.logLoading = false; render();
+  if (done && refresh) toast('Log refreshed');
 }
 
 // ------------------------------------------------------------------ popups
@@ -4764,14 +4810,14 @@ function pairingPopup() {
     body: code ? [h('div', {class: 'bigcode', 'aria-label': 'Code ' + code.split('').join(' ')}, code.slice(0, 3) + ' ' + code.slice(3)),
                   h('p', {class: 'msg'}, 'It’s in the Picture in Picture too.')]
                : [steps(left ? ['In Settings, tap Pair with siboot again.',
-                                'Type the new 6-digit code siboot shows you. It isn’t your iPhone’s passcode, and the old code no longer works.']
+                                'Type the new 6-digit code siboot V shows you. It isn’t your iPhone’s passcode, and the old code no longer works.']
                              : ['Open Settings › Privacy & Security › Developer Mode.', 'Tap Pair with siboot at the bottom.',
                                 'Enter your passcode, then the code shown here.']),
                   h('div', {class: 'dotline'}, spinner(), status || 'Waiting'),
                   // iOS stops a-Shell once its Picture in Picture is closed: Settings then has nothing to show.
                   stopped ? h('p', {class: 'error'}, 'iOS stopped ' + APP() + ' for ' + away + ' while you were away, so ' +
-                                'Settings couldn’t find siboot. Keep the Picture in Picture open, then open Developer Mode again.')
-                          : show && h('p', {class: 'msg'}, 'The Picture in Picture keeps siboot running while you’re in Settings.'),
+                                'Settings couldn’t find siboot V. Keep the Picture in Picture open, then open Developer Mode again.')
+                          : show && h('p', {class: 'msg'}, 'The Picture in Picture keeps siboot V running while you’re in Settings.'),
                   notes(['No Pair with siboot? Go back from Developer Mode and open it again.',
                          'Wi-Fi on, and ' + APP() + ' on in Settings › Privacy & Security › Local Network.',
                          'Still nothing: restart the iPhone, then pair again.'])],
@@ -4817,15 +4863,15 @@ function connectionPopup(q) {
   const cancel = closing('Cancel', () => answer(q.id, null));
   if (q.stage === 'network') {
     return popup({icon: 'wifi', tone: 'warning', title: 'Join Wi-Fi', body: [
-      steps(['siboot connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.',
+      steps(['siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.',
              'No Wi-Fi around? In the Settings app, open Personal Hotspot and turn on “Allow Others to Join”. Nobody has to join it.',
-             'Come back to ' + APP() + '. siboot carries on by itself.']),
+             'Come back to ' + APP() + '. siboot V carries on by itself.']),
       waitLine(q.waiting)], actions: cancel});
   }
   const open = q.backup && ui.backupFor === q.id;
   const other = S.self_pair
-    ? 'If neither connects, pair this iPhone with itself in Tools › Pairing: siboot then connects through Loopback, a VPN.'
-    : 'If neither connects, import a pairing file exported from iLoader: siboot can use Loopback, a VPN, with that one.';
+    ? 'If neither connects, pair this iPhone with itself in Tools › Pairing: siboot V then connects through Loopback, a VPN.'
+    : 'If neither connects, import a pairing file exported from iLoader: siboot V can use Loopback, a VPN, with that one.';
   return popup({icon: 'warn', tone: 'negative', title: 'Couldn’t connect to this iPhone',
     body: [h('p', {class: 'lead'}, TRY_OTHER), !q.backup && h('p', {class: 'msg'}, other), open && loopbackBody(null, true),
            waitLine(q.waiting)],
@@ -4840,20 +4886,20 @@ function loopbackBody(waiting, after) {
   const save = async () => { const j = await act('save_wireguard'); if (j.ok) toast(j.message); };
   return [
     after ? h('p', {class: 'strong'}, 'Still not connecting? Use the backup connection:')
-          : h('p', {class: 'lead'}, direct ? 'You only need this when siboot can’t connect to this iPhone by itself.' : WHY_LOOPBACK),
+          : h('p', {class: 'lead'}, direct ? 'You only need this when siboot V can’t connect to this iPhone by itself.' : WHY_LOOPBACK),
     h('p', {class: 'msg'}, (direct ? 'It goes through Loopback, a VPN you turn on in the free WireGuard app.'
                                    : 'Loopback is a VPN you turn on in the free WireGuard app.') +
-                           ' It stays on this iPhone and carries only siboot’s connection, not your internet traffic.'),
+                           ' It stays on this iPhone and carries only siboot V’s connection, not your internet traffic.'),
     steps(['Get WireGuard from the App Store.',
            'Tap Save ' + L.conf + '. In WireGuard, tap +, then Create from file or archive, and pick it in On My iPhone › ' +
            APP() + ' › siboot.',
            'Turn on Loopback in WireGuard, then come back here.']),
     h('div', {class: 'btns'}, secondary('App Store', () => openLink(L.wireguard_store), {icon: 'out', small: true}),
       secondary('Save ' + L.conf, save, {icon: 'file', small: true})),
-    notes(['Loopback works only on Wi-Fi, and only while siboot is open.',
+    notes(['Loopback works only on Wi-Fi, and only while siboot V is open.',
            'iOS runs one VPN at a time, so turning on Loopback turns off any other.',
            'Still have LocalDevVPN? Connecting it works too.',
-           !direct && 'Have a computer? With a pairing file made there (iLoader’s, or idevice_pair’s “Lockdown”), siboot needs no VPN: ' +
+           !direct && 'Have a computer? With a pairing file made there (iLoader’s, or idevice_pair’s “Lockdown”), siboot V needs no VPN: ' +
                       'import it in Tools › Pairing.'].filter(Boolean)),
     waitLine(waiting),
   ];
@@ -4872,13 +4918,13 @@ function loopbackLocal() {
 
 function connectingPopup() {
   return popup({icon: 'airplane', title: 'Connecting in Airplane Mode',
-    body: h('div', {class: 'wait'}, spinner(), h('span', null, 'Keep Airplane Mode on until siboot asks you to turn it off.')),
+    body: h('div', {class: 'wait'}, spinner(), h('span', null, 'Keep Airplane Mode on until siboot V asks you to turn it off.')),
     actions: closing('Cancel', () => act(S.run.running ? 'cancel' : 'cancel_task'))});
 }
 
 function notePopup() {
   return popup({icon: 'check', tone: 'positive', title: 'You can turn off Airplane Mode',
-    body: h('p', {class: 'msg'}, 'siboot is done with Airplane Mode for now, and keeps its connection for what you do next. ' +
+    body: h('p', {class: 'msg'}, 'siboot V is done with Airplane Mode for now, and keeps its connection for what you do next. ' +
                                  'Turn Airplane Mode off whenever you like.'),
     actions: secondary('OK', () => { S.mobile.note = false; render(); act('mobile_note'); })});
 }
@@ -4930,7 +4976,7 @@ function runPopup() {
                                                 : 'Tap “' + d.trust + '” under Enterprise App, then Trust.',
                                'Open ' + r.name + '.']),
              notes(d.notes),
-             d.lc_certificate && h('p', {class: 'msg'}, 'LiveContainer needs siboot’s certificate for JIT-less mode.')],
+             d.lc_certificate && h('p', {class: 'msg'}, 'LiveContainer needs siboot V’s certificate for JIT-less mode.')],
       actions: [d.open && primary('Open ' + r.name, () => open(d.open), {icon: 'out'}),
                 d.lc_certificate && secondary('Give LiveContainer the certificate', () => open(d.lc_certificate), {icon: 'seal'}),
                 secondary('Done', close)]});

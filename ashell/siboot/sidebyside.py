@@ -413,7 +413,7 @@ class SideBySide:
         def unseen():
             with app.lock:
                 if run["asks"] == SETTINGS and run["code"] is None and run["left"] is None:
-                    log("side by side: nothing connected for %d s, so their iPhone may not see siboot" % UNSEEN)
+                    log("side by side: nothing connected for %d s, so their iPhone may not see siboot V" % UNSEEN)
                     run["unseen"] = True
 
         app.check_cancel()
@@ -546,7 +546,7 @@ class SideBySide:
         known = accounts.find(email)
         if known is not None:
             # Saved here after all: it signs in where it always does, with the key it has there.
-            log("side by side: that Apple ID is saved in siboot")
+            log("side by side: that Apple ID is saved in siboot V")
             self._forget_sign_in()
             pair = app.login(email, password, known.home)
             app._save_account(pair[1])

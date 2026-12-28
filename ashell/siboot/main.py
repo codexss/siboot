@@ -45,7 +45,7 @@ from .log import line as log
 UPDATED = 75        # main()'s answer when siboot is to start again into a new build
 RESTART = 76        # ...or again as it is (the quit popup's Restart)
 
-USAGE = """siboot          open siboot V
+USAGE = """sibootv         open siboot V
 sibootv apps     your apps' days
 sibootv refresh  refresh your apps
 sibootv refresh BUNDLE-ID
@@ -130,7 +130,7 @@ def usage():
         return USAGE
     lines = []
     for command, what in (
-            ("siboot", "open siboot V"),
+            ("sibootv", "open siboot V"),
             ("sibootv apps", "show your apps and their days left"),
             ("sibootv refresh", "refresh your apps"),
             ("sibootv refresh BUNDLE-ID", "refresh one app"),
@@ -177,18 +177,18 @@ def checklist(app=None):
     app = app or ashell.app_name()
     connection = ["2. Loopback: On, on Wi-Fi",
                   "   (in WireGuard:",
-                  "   siboot shows how)"] if flow.can_self_pair() else \
+                  "   siboot V shows how)"] if flow.can_self_pair() else \
                  ["2. Wi-Fi, and a pairing file",
                   "   made on a computer",
-                  "   (siboot says which)"]
-    keep = textwrap.wrap("Keep %s open while siboot works. While you pair, a Picture in Picture keeps "
+                  "   (siboot V says which)"]
+    keep = textwrap.wrap("Keep %s open while siboot V works. While you pair, a Picture in Picture keeps "
                          "it running and shows the code." % app, COLUMNS - 3)
     return ["Before you start:",
             "",
             "1. Developer Mode: On",
             "   Settings › Privacy & Security",
             "   (not there? it shows once",
-            "   siboot starts pairing)"] + connection + [
+            "   siboot V starts pairing)"] + connection + [
             "3. Local Network: Allow",
             "   (when %s asks)" % app] + ["4. " + keep[0]] + ["   " + l for l in keep[1:]]
 
@@ -431,7 +431,7 @@ def run(argv, restarted, folder):
         return 0 if command in ("-h", "--help", "help") else 2
     if command == "log":
         text = state.read_text("siboot.log").rstrip()
-        say(text or language.translate("siboot hasn't run yet.", state.spoken_language()))
+        say(text or language.translate("siboot V hasn't run yet.", state.spoken_language()))
         return 0
     running = Running.load()
     if command in ("refresh", "openjit"):
@@ -446,13 +446,13 @@ def run(argv, restarted, folder):
     there = running if running and running.answers() else None
     if command == "update":
         if there:
-            say(style(BOLD, "siboot is running: update it"))
+            say(style(BOLD, "siboot V is running: update it"))
             say(style(BOLD, "from About › Check for updates."))
             show_page(there.url())
             return 0
         return update()
     if there and not restarted:
-        say(style(BOLD, "siboot is running already."))
+        say(style(BOLD, "siboot V is running already."))
         show_page(there.url())
         return 0
     return serve(running, restarted, handed)
@@ -489,7 +489,7 @@ def ended(task, asked=None, failing=FAILING, said=None):
     error = one_line(task.get("error") or "")
     if asked:
         where = "then refresh from My apps" if failing == FAILING else "and try there"
-        say("%s: %s needs an answer on siboot's page. Type siboot, %s." % (failing, asked, where))
+        say("%s: %s needs an answer on siboot V's page. Type sibootv, %s." % (failing, asked, where))
     elif error:
         say("%s: %s" % (failing, error[:1].lower() + error[1:]))
     elif said is None:
@@ -527,7 +527,7 @@ def task_taker(running):
     running.front = answer.get("front") is True
     # An older siboot says neither: it takes the task, as it did.
     if "pid" in answer and not running.front and answer["pid"] != os.getpid() and answer.get("awake") is not True:
-        log("siboot runs already, but not in front: the task runs here")
+        log("siboot V runs already, but not in front: the task runs here")
         return None
     return running
 
@@ -562,7 +562,7 @@ def follow(snapshot, on_question, failing=FAILING, said=None, what=the_task):
         if s is None:
             lost += 1
             if lost == 20:
-                say("%s: siboot stopped answering." % failing)
+                say("%s: siboot V stopped answering." % failing)
                 return 1
             shortcut.report()
             continue
@@ -573,7 +573,7 @@ def follow(snapshot, on_question, failing=FAILING, said=None, what=the_task):
             asked = on_question(q) or asked
         task = what(s)
         if task is None:
-            say("It ended: its answer is on siboot's page.")
+            say("It ended: its answer is on siboot V's page.")
             return 0
         if not task.get("running"):
             return 0 if ended(task, asked, failing, said(s) if callable(said) else said) else 1
@@ -600,7 +600,7 @@ def run_there(running, request, failing, said=None, what=the_task):
     alone = shortcut.away and not running.front
     reply = running.ask("api/action", dict(request, alone=True) if alone else request, timeout=8)
     if not reply or reply.get("ok") is not True:
-        why = one_line((reply or {}).get("message") or "siboot didn't answer.")
+        why = one_line((reply or {}).get("message") or "siboot V didn't answer.")
         say("%s: %s" % (failing, why if why.startswith("siboot") else why[:1].lower() + why[1:]))
         return 1
     if "message" in reply:          # done at once: there's no task to follow
@@ -616,7 +616,7 @@ def run_there(running, request, failing, said=None, what=the_task):
 
     code = follow(lambda: running.ask("api/state?command", timeout=8), question, failing, said, what)
     if code is None:
-        say(too_short("Not done yet, and siboot goes on while %s is open" % ashell.app_name(), failing))
+        say(too_short("Not done yet, and siboot V goes on while %s is open" % ashell.app_name(), failing))
         return 1
     return code
 
@@ -681,7 +681,7 @@ def run_here(tool, title, job, failing, wait=lambda app: None, said=None):
 
 def refresh_here(only):
     """`siboot refresh` with no siboot running: refreshed in this window."""
-    log("siboot %s refreshing %s, without the page, on %s" % (VERSION, only or "every app", ashell.about_device()))
+    log("siboot V %s refreshing %s, without the page, on %s" % (VERSION, only or "every app", ashell.about_device()))
     return run_here("apps", "Refreshing", lambda x: x.refresh(only), FAILING)
 
 
@@ -689,7 +689,7 @@ def refresh_here(only):
 def answering(app):
     """siboot's address answering for `app`, with no page opened, for as long
     as a command holds something (commands._hold): the next command finds it
-    there. What Quit siboot on its page sets."""
+    there. What Quit siboot V on its page sets."""
     from . import web
     saved = Running.load()
     running = Running(free_port(saved.port if saved else None), saved.key if saved else os.urandom(16).hex())
@@ -698,7 +698,7 @@ def answering(app):
     try:
         server.start()
     except OSError as e:
-        log("siboot can't answer on port %d: %s" % (running.port, e))
+        log("siboot V can't answer on port %d: %s" % (running.port, e))
         yield over
         return
     running.save(os.getpid())
@@ -717,7 +717,7 @@ def _serving_ends(app):
     from .device import jit
     for t in jit.serving():
         if shortcut.brief:
-            say("It needs siboot for as long as it runs: in the shortcut, set %s to yes." % OPEN_THE_APP)
+            say("It needs siboot V for as long as it runs: in the shortcut, set %s to yes." % OPEN_THE_APP)
             return
         while t.is_alive():
             shortcut.report({"title": "JIT is on until the app quits"})
@@ -740,7 +740,7 @@ def open_jit(name, script, there):
     if there:
         return run_there(there, {"action": "jit", "bundle_id": bundle_id, "name": shown, "script": script or ""},
                          failing)
-    log("siboot %s opening %s with JIT, without the page, on %s" % (VERSION, bundle_id, ashell.about_device()))
+    log("siboot V %s opening %s with JIT, without the page, on %s" % (VERSION, bundle_id, ashell.about_device()))
     return run_here("jit", "JIT for %s" % shown, lambda x: x.enable_jit(bundle_id, shown, script), failing,
                     _serving_ends)
 
@@ -760,7 +760,7 @@ def open_jit_lc(bundle_id, script, there):
     if there:
         return run_there(there, {"action": "jit", "lc": True, "bundle_id": bundle_id, "name": shown,
                                  "script": script or ""}, failing)
-    log("siboot %s opening %s in LiveContainer with JIT, without the page, on %s" % (VERSION, bundle_id,
+    log("siboot V %s opening %s in LiveContainer with JIT, without the page, on %s" % (VERSION, bundle_id,
                                                                                      ashell.about_device()))
     return run_here("jit", "JIT for %s" % shown, lambda x: x.enable_jit_lc(bundle_id, script), failing,
                     _serving_ends)
@@ -804,7 +804,7 @@ def _typed(running, line):
 
 def done_here(running, line):
     if not typed(running, line):
-        say(language.translate("siboot runs here: quit closes it, log prints its log, refresh refreshes your apps. "
+        say(language.translate("siboot V runs here: quit closes it, log prints its log, refresh refreshes your apps. "
                                "help lists the rest.", state.spoken_language()))
 
 
@@ -825,7 +825,7 @@ def open_with(page, steps):
 
 
 def serve(saved, restarted, kept, page="", steps=None):
-    """siboot: serves its page until it's quit (Settings › Quit siboot, quit
+    """siboot: serves its page until it's quit (Settings › Quit siboot V, quit
     or Ctrl-C in its window), updated (then main() answers UPDATED) or
     restarted from its page (RESTART). What
     goes from one build to the next is in `kept` (launcher.py): the page's
@@ -859,12 +859,12 @@ def serve(saved, restarted, kept, page="", steps=None):
             server.start()
         except OSError as e:
             loopback(False)
-            say("siboot can't serve its page on port %d: %s" % (port, e))
+            say("siboot V can't serve its page on port %d: %s" % (port, e))
             return 1
         running.save(os.getpid())
         running.show = lambda: bridge.shown() or show_page(running.url())
         threading.Thread(target=server.watch, daemon=True, name="watch").start()
-        log("siboot %s %s on port %d, on %s" % (VERSION, "started again" if restarted else "starting", port,
+        log("siboot V %s %s on port %d, on %s" % (VERSION, "started again" if restarted else "starting", port,
                                                 ashell.about_device()))
         open_page(bridge, running, restarted, moved=saved is None or port != saved.port, page=page)
         app.refresh_catalog()
@@ -885,11 +885,11 @@ def serve(saved, restarted, kept, page="", steps=None):
     loopback(False)
     held.stop()
     if event == "updated":
-        say(style(GREEN, "✓") + " siboot updated; starting it.")
+        say(style(GREEN, "✓") + " siboot V updated; starting it.")
         return UPDATED
     if event == "restart":
         log("restarting")
-        say(style(GREEN, "✓") + " siboot restarting.")
+        say(style(GREEN, "✓") + " siboot V restarting.")
         return RESTART
     log("quit")
     say("siboot V closed. Type sibootv to open it again.")
@@ -923,7 +923,7 @@ def open_page(bridge, running, restarted, moved, page=""):
     elif not bridge.present(url, ashell.context()) and (moved or not restarted):
         show_page(url)
     if not restarted:
-        say(style(GREEN, "▶") + " " + style(BOLD, "siboot runs in this window."))
+        say(style(GREEN, "▶") + " " + style(BOLD, "siboot V runs in this window."))
         if not bridge.shown():
             say(style(DIM, "Type quit to close it, log for"))
             say(style(DIM, "its log, refresh to refresh your"))

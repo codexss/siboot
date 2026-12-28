@@ -11,7 +11,7 @@ import time
 from .ashell import app_name
 from .log import line as log
 
-WHY = "Keep %s open until siboot is done." % app_name()
+WHY = "Keep %s open until siboot V is done." % app_name()
 
 
 class Hold:

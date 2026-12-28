@@ -98,7 +98,7 @@ def _ask(what, body, check):
             said = said if isinstance(said, dict) else {}
             raise Refused(r.status, said.get("error_code"), said.get("error"))
         except http.HttpError as e:
-            raise PlanError("siboot couldn't reach the route server (%s)." % e) from e
+            raise PlanError("siboot V couldn't reach the route server (%s)." % e) from e
     if not isinstance(answer, dict):
         raise PlanError("The route server's answer can't be read.")
     return answer

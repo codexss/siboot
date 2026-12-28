@@ -303,7 +303,7 @@ def read(data, file_name):
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         data, encoding = data.decode("utf-16", "replace").encode(), "utf-8"
     start = data[:256].decode("utf-8", "replace").lstrip("\ufeff \t\r\n\v\f")[:1]
-    unreadable = RouteError("siboot couldn't read %s as a route. Import a GPX, KML or GeoJSON file, or one with a "
+    unreadable = RouteError("siboot V couldn't read %s as a route. Import a GPX, KML or GeoJSON file, or one with a "
                             "latitude and longitude on each line." % file_name)
     if start == "<":
         reader = _Xml()

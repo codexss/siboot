@@ -120,7 +120,7 @@ def decompress(name, data):
            "xz": lambda: _lzma(data, kind), "lzma": lambda: _lzma(data, kind), "bz2": lambda: _bz2(data),
            "zst": lambda: zstd.decompress(data, MOST)}.get(kind)
     if how is None:
-        raise DebError("its data is compressed as .%s, which siboot can't read" % kind)
+        raise DebError("its data is compressed as .%s, which siboot V can't read" % kind)
     try:
         return how()
     except DebError:

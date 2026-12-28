@@ -188,7 +188,7 @@ class Set(Base):
     def test_execute_command_cant_hold_it(self):
         self.ran_by(ashell.EXTENSION, asked=True)
         self.assertEqual(self.siboot("location", "48.8584", "2.2945"), (
-            0, "Can't set the location: siboot has to go on running for it. In the shortcut, set Open the app to execute "
+            0, "Can't set the location: siboot V has to go on running for it. In the shortcut, set Open the app to execute "
                "the commands? to yes.\n"))
         self.assertEqual(self.phone.places, [])
 
@@ -392,7 +392,7 @@ class Install(Base):
     def test_it_needs_the_page(self):
         for context in (LONG, ashell.EXTENSION):
             self.ran_by(context, asked=True)
-            self.assertEqual(self.siboot("install", "sidestore"), (0, "Can't install SideStore: siboot's page asks what an "
+            self.assertEqual(self.siboot("install", "sidestore"), (0, "Can't install SideStore: siboot V's page asks what an "
                              "install needs. In the shortcut, set Open the app to execute the commands? to yes.\n"))
 
     def test_an_ipa_from_a_file(self):

@@ -20,7 +20,7 @@ class NotPaired(Exception):
     """The device no longer knows this host: pair again."""
 
     def __str__(self):
-        return "this device no longer accepts siboot's pairing; pair again"
+        return "this device no longer accepts siboot V's pairing; pair again"
 
 
 class VerifyError(Exception):

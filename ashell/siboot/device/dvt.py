@@ -64,7 +64,7 @@ def unarchive(data):
 
         return value(whole["$top"]["root"])
     except Exception as e:
-        raise DvtError("an answer siboot can't read (%s)" % e) from e
+        raise DvtError("an answer siboot V can't read (%s)" % e) from e
 
 
 def _arguments(args):
@@ -114,7 +114,7 @@ class Hub:
             if self.head is None:
                 head = HEAD.unpack(self._read(HEAD.size, end))
                 if head[0] != MAGIC or head[1] != HEAD.size or head[4] > MOST:
-                    raise DvtError("the developer service sent something siboot can't read")
+                    raise DvtError("the developer service sent something siboot V can't read")
                 self.head = head
             _, _, fragment, count, size = self.head[:5]
             if count > 1 and fragment == 0:
@@ -126,7 +126,7 @@ class Hub:
             self.body += piece
             if fragment < count - 1:
                 if len(self.body) > MOST:
-                    raise DvtError("the developer service sent something siboot can't read")
+                    raise DvtError("the developer service sent something siboot V can't read")
                 continue
             body, self.body = self.body, b""
             if len(body) < PAYLOAD.size:

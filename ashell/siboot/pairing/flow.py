@@ -220,8 +220,8 @@ def _pair(on_event, cancelled, address="", theirs=False):
         if ann.state == "paired" and ann.record:
             return ann
         if seen["wrong"] >= TRIES:
-            raise Failed("The code typed in Settings wasn't the one siboot showed, %d times in a row. It isn't %s "
-                         "iPhone's passcode: siboot shows a new 6-digit code each time." % (
+            raise Failed("The code typed in Settings wasn't the one siboot V showed, %d times in a row. It isn't %s "
+                         "iPhone's passcode: siboot V shows a new 6-digit code each time." % (
                              TRIES, "their" if theirs else "your"))
         raise Failed(_why(ann.error) if ann.error else "pairing stopped")
     finally:

@@ -109,7 +109,7 @@ class QuietLoads(Apple):
         self.broken = portal.Lost("connection reset")
         self.act("certs", auto=True)
         self.assertIsNone(self.ended())
-        self.assertTrue(self.said("nobody asked for it: siboot lost the connection to Apple"), self.lines)
+        self.assertTrue(self.said("nobody asked for it: siboot V lost the connection to Apple"), self.lines)
         # Tapped, the same load says it.
         self.act("certs")
         self.assertIn("lost the connection to Apple", self.ended()["error"])
@@ -311,13 +311,13 @@ class Certificates(Apple):
         self.assertFalse(portal.signs_with(self.ident.key))
         self.assertEqual(self.act("import_cert", data=data, password="pw"), {"ok": True})
         t = self.ended()
-        self.assertEqual((t["tool"], t["error"], t["result"]), ("certs", "", "siboot now signs with “SideInstaller”."))
+        self.assertEqual((t["tool"], t["error"], t["result"]), ("certs", "", "siboot V now signs with “SideInstaller”."))
         self.assertTrue(portal.signs_with(self.ident.key))
         self.assertFalse(portal.signs_with(own))
         self.assertTrue(os.path.isfile(state.path("signing-key.previous.der")), "the key it had is kept")
         self.assertEqual([c["serial"] for c in self.siboot.snapshot()["certs"]], ["SERIAL1"])
         self.act("import_cert", data=data, password="pw")
-        self.assertEqual(self.ended()["result"], "siboot already uses “SideInstaller”.")
+        self.assertEqual(self.ended()["result"], "siboot V already uses “SideInstaller”.")
         self.assertEqual(self.revoked, [])
         self.assertFalse(any("pw" in line or "typo" in line for line in self.lines), self.lines)
 
@@ -630,7 +630,7 @@ class JitSession(Case):
         self.assertEqual(self.siboot.snapshot()["jit_on"], [{"bundle_id": "a.b", "name": "Emu", "prepared": 0x4000}])
         self.assertTrue(self.act("jit_quit", bundle_id="a.b")["ok"])
         got = self.act("jit_quit", bundle_id="a.b")
-        self.assertEqual((got["ok"], got["message"]), (False, "siboot couldn't quit Emu. Close it in the App Switcher."))
+        self.assertEqual((got["ok"], got["message"]), (False, "siboot V couldn't quit Emu. Close it in the App Switcher."))
 
 
 class Colors(Case):

@@ -80,7 +80,7 @@ class Issues(Case):
         self.assertIsNone(got["paste"])
         self.assertEqual((f["title"], f["labels"]), ("It broke & I can't go on+on", "bug"))
         self.assertIn("line 11 of the log", f["body"])
-        self.assertIn("- **siboot:** ", f["body"])
+        self.assertIn("- **siboot V:** ", f["body"])
         folder = os.path.join(state.exports(), "Reports")
         for n in range(8):
             open(os.path.join(folder, "siboot-report-2026-01-0%d-000000.txt" % (n + 1)), "w").close()
@@ -118,7 +118,7 @@ class Issues(Case):
 
     def test_what_the_page_shows_and_the_file(self):
         shown = self.act("report")
-        self.assertEqual(shown["details"][0][0], "siboot")
+        self.assertEqual(shown["details"][0][0], "siboot V")
         self.assertIn("Device IP", dict(shown["details"]))
         file = self.act("report", description="something broke", **{"as": "file"})["file"]
         self.assertTrue(file["name"].endswith(".txt"))

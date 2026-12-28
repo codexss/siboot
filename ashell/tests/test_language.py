@@ -41,7 +41,7 @@ AS_THEY_ARE = set(language.NAMES.values()) | {"siboot refresh", "Open the app to
 SAYS = {"status", "note", "confirm", "ask", "choose", "guide", "hold", "CodePrompt", "Failure", "Refused",
         "CertificateError", "LocationError", "CustomizeError"}
 RETURNS = {"app.py", "devportal.py", "location.py", "sidebyside.py"}
-ENGLISH = {"Not a file siboot exports."}     # for whoever asks by hand: the page asks for none that isn't one
+ENGLISH = {"Not a file siboot V exports."}     # for whoever asks by hand: the page asks for none that isn't one
 # The fork's own Chinese, written straight into install.py and mobiledata.py
 # (fragments of formatted strings included): it bypasses the tables, so every
 # language sees it as it is. New fork text belongs in the tables instead.
@@ -334,8 +334,8 @@ class Page(unittest.TestCase):
 
     def test_safaris_page_comes_in_it_too(self):
         english, italian = web.certificate_page("", "KEY"), web.certificate_page("it", "KEY")
-        self.assertIn("<h1>siboot has SideStore's certificate</h1>", english)
-        self.assertIn("<h1>siboot ha il certificato di SideStore</h1>", italian)
+        self.assertIn("<h1>siboot V has SideStore's certificate</h1>", english)
+        self.assertIn("<h1>siboot V ha il certificato di SideStore</h1>", italian)
         for text in (english, italian):
             self.assertIn('href="/KEY/#certs"', text)
             self.assertNotIn("%", text)

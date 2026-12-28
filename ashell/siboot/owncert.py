@@ -125,7 +125,7 @@ class Pair:
         if self.facts.not_after <= now:
             return "This certificate has expired."
         if self.chain() is None:
-            return ("siboot can't tell who issued this certificate, so iOS wouldn't trust apps signed with it. Export "
+            return ("siboot V can't tell who issued this certificate, so iOS wouldn't trust apps signed with it. Export "
                     "the .p12 again with its issuer included.")
         return None
 

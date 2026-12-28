@@ -7,6 +7,7 @@ team's App IDs, app groups, profiles and devices, and answers the calls
 
 import base64
 import datetime
+import json
 import os
 import plistlib
 import sys
@@ -387,6 +388,126 @@ class Cache(Portal):
         self.assertEqual(self.act("sign_out"), {"ok": True})
         self.assertFalse(os.path.isfile(state.path("portal-cache-TEAM123456.json")))
         self.assertIsNone(self.siboot.snapshot()["portal"])
+
+
+class Fresh(Portal):
+    """Opening the portal again within 90 seconds of a whole read shows
+    the cache and doesn't ask Apple again. By hand, one list's own page,
+    a change, another Apple ID or team: none of those wait."""
+
+    def lists_asked(self):
+        return [call for call, _ in self.at.asked if call.startswith("ios/list")]
+
+    def backdate(self, seconds=91):
+        """The cache as if the lists were read whole `seconds` ago."""
+        cache = state.path("portal-cache-TEAM123456.json")
+        with open(cache) as f:
+            data = json.load(f)
+        data["read_at"] = time.time() - seconds
+        with open(cache, "w") as f:
+            json.dump(data, f)
+
+    def opened(self):
+        """The portal page opening by itself, once its task has ended."""
+        self.assertEqual(self.act("portal", auto=True), {"ok": True})
+        self.ended()
+        self.state = self.siboot.snapshot()
+
+    def test_opening_again_within_90_seconds_shows_the_cache(self):
+        self.done("portal")                       # read whole, and kept with its time
+        self.at.asked = []
+        self.opened()
+        self.assertEqual(self.lists_asked(), [])  # Apple isn't asked again
+        self.assertEqual(self.names("groups"), ["One", "Two"])
+        # Started again within the 90 seconds: still the cache, still no ask.
+        app = app_mod.App()
+        stand_in(app, self.at)
+        self.assertEqual(self.act("portal", auto=True), {"ok": True})
+        self.ended()
+        self.assertEqual(self.lists_asked(), [])
+
+    def test_opening_after_90_seconds_reads_them_again(self):
+        self.done("portal")
+        self.backdate()
+        self.at.asked = []
+        self.opened()
+        self.assertEqual(len(self.lists_asked()), 5)
+        self.at.asked = []                        # and that read starts the 90 seconds again
+        self.opened()
+        self.assertEqual(self.lists_asked(), [])
+
+    def test_no_cache_and_a_cache_with_no_time_read_as_a_first_opening(self):
+        self.opened()                             # nothing kept yet
+        self.assertEqual(len(self.lists_asked()), 5)
+        cache = state.path("portal-cache-TEAM123456.json")
+        with open(cache) as f:
+            data = json.load(f)
+        del data["read_at"]                       # kept before the time was
+        with open(cache, "w") as f:
+            json.dump(data, f)
+        self.at.asked = []
+        self.opened()
+        self.assertEqual(len(self.lists_asked()), 5)
+
+    def test_by_hand_always_reads_and_starts_the_90_seconds(self):
+        self.done("portal")
+        self.backdate()
+        self.at.asked = []
+        self.done("portal")                       # the refresh button, within no wait at all
+        self.assertEqual(len(self.lists_asked()), 5)
+        self.at.asked = []
+        self.opened()
+        self.assertEqual(self.lists_asked(), [])
+
+    def test_one_lists_own_page_reads_and_doesnt_make_the_rest_fresh(self):
+        self.done("portal")
+        self.backdate()
+        self.at.asked = []
+        self.done("portal", part="groups")
+        self.assertEqual(self.lists_asked(), ["ios/listApplicationGroups"])
+        self.at.asked = []
+        self.opened()                             # the other four are still 91 seconds old
+        self.assertEqual(len(self.lists_asked()), 5)
+
+    def test_a_change_reads_its_list_and_starts_the_90_seconds(self):
+        self.done("portal")
+        self.backdate()
+        self.at.asked = []
+        self.done("delete_group", id="G1")
+        self.assertEqual(self.lists_asked(), ["ios/listApplicationGroups"])
+        self.at.asked = []
+        self.opened()
+        self.assertEqual(self.lists_asked(), [])
+        self.assertEqual(self.names("groups"), ["Two"])
+
+    def test_another_apple_id_or_team_isnt_held_back(self):
+        self.done("portal")
+        self.at.asked = []
+        with self.siboot.lock:
+            self.siboot._apple_changed()          # switched Apple ID or team, an install…
+        self.opened()
+        self.assertEqual(len(self.lists_asked()), 5)
+
+    def test_lists_cleared_since_are_read_however_fresh(self):
+        self.done("portal")
+        self.siboot.i["portal"] = None            # Tools changed a capability, say
+        self.at.asked = []
+        self.opened()
+        self.assertEqual(len(self.lists_asked()), 5)
+        self.backdate(-10)                        # the clock was put back: no waiting on it
+        self.at.asked = []
+        self.opened()
+        self.assertEqual(len(self.lists_asked()), 5)
+
+    def test_a_failed_whole_read_keeps_the_old_time(self):
+        self.done("portal")
+        self.backdate()
+        self.at.down = True
+        self.assertIn("lost the connection to Apple", self.refused("portal"))
+        self.at.down = False
+        self.at.asked = []
+        self.opened()                             # still due: the failure stamped nothing
+        self.assertEqual(len(self.lists_asked()), 5)
 
 
 class OneList(Portal):

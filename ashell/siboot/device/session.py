@@ -74,10 +74,10 @@ def route_message(code):
     A message that isn't a code (OWN_ADDRESS) is returned as it is."""
     return {
         NO_VPN: "Loopback isn't on. Turn it on in WireGuard, then try again.",
-        WIREGUARD_TAKEN: ("WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot can't. Close "
+        WIREGUARD_TAKEN: ("WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close "
                           "that app: swipe it away in the App Switcher. Then try again."),
         MOBILE_DATA: ("This iPhone is on mobile data, not Wi-Fi, and iOS doesn't accept new connections through the "
-                      "loopback then. Join Wi-Fi, or try Mobile Data Mode (beta) from siboot's page."),
+                      "loopback then. Join Wi-Fi, or try Mobile Data Mode (beta) from siboot V's page."),
         MOBILE_DATA_WIREGUARD: ("This iPhone is on mobile data, not Wi-Fi, and iOS doesn't accept new connections through the "
                                 "loopback then. Join Wi-Fi: WireGuard stops in Airplane Mode, so Mobile Data Mode "
                                 "can't use it."),
@@ -94,12 +94,12 @@ def refused_on_mobile_data(host, port):
 
 NO_ANSWER = "The device stopped answering. Turn Loopback off and on, then try again."
 # With a pairing file that needs no VPN (`direct_endpoints`).
-NO_NETWORK = ("siboot connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try "
+NO_NETWORK = ("siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try "
               "again.")
 OTHER_NETWORK = ("Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal "
                  "Hotspot.")
-NOT_REACHED = "siboot couldn't connect to this iPhone. " + OTHER_NETWORK
-NOT_REACHED_BACKUP = (NOT_REACHED + " If that doesn't work either, set up the backup connection: it's in siboot's "
+NOT_REACHED = "siboot V couldn't connect to this iPhone. " + OTHER_NETWORK
+NOT_REACHED_BACKUP = (NOT_REACHED + " If that doesn't work either, set up the backup connection: it's in siboot V's "
                       "Settings, under Backup connection.")
 # No port answered as the pairing service: on an iPhone that pairs with itself,
 # and on one with an imported pairing file.
@@ -114,7 +114,7 @@ SEARCHING = "Looking for the device's pairing service (%d%%)."
 
 
 LOCKDOWN_CLOSED = ("This iPhone hung up on the connection as soon as it opened. From iOS 26.4 on it does that to "
-                   "lockdown pairing files, like this one, when they come through Loopback. siboot connects with "
+                   "lockdown pairing files, like this one, when they come through Loopback. siboot V connects with "
                    "this file over Wi-Fi or Personal Hotspot instead, with no VPN: turn one on, then try again.")
 
 
@@ -146,7 +146,7 @@ class RefusedOnMobileData(NoRoute):
 
 class NotPaired(OpenError):
     def __str__(self):
-        return "this device no longer accepts siboot's pairing; pair again"
+        return "this device no longer accepts siboot V's pairing; pair again"
 
 
 class LockdownClosed(OpenError):

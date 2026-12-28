@@ -68,7 +68,7 @@ class Bridge:
                 return cls(objc, Own(handed["controller"], handed["web"], handed["window"]) if handed else None,
                            handed.get("url", "") if handed else "")
             except (OSError, AttributeError) as e:
-                log("page: no view of siboot's own (%s)" % e)
+                log("page: no view of siboot V's own (%s)" % e)
         if handed:
             handed["close"]()
         return cls()

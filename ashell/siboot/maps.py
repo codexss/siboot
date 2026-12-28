@@ -154,7 +154,7 @@ def _ask(what, **q):
                            "The search server couldn't look that up (HTTP %d)." % r.status)
         answer = r.json()
     except http.HttpError as e:
-        raise MapError("siboot couldn't reach the search server (%s)." % e) from e
+        raise MapError("siboot V couldn't reach the search server (%s)." % e) from e
     found = []
     for one in (answer.get("features") if isinstance(answer, dict) else None) or ():
         try:

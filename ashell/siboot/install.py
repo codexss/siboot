@@ -120,10 +120,10 @@ def certificate(ctx):
     certs = ctx.portal.certificate_list(team)
     labels = ["Revoke %s%s (…%s)" % (c.name, ", until %s" % date(c.expires) if c.expires else "", c.serial[-6:])
               for c in certs]
-    message = ("Revoke one so siboot can make its own? Apps signed with it stop opening until they're signed "
+    message = ("Revoke one so siboot V can make its own? Apps signed with it stop opening until they're signed "
                "again.")
     if certs.apple_development:
-        message += (" Not listed: %s, the kind Xcode makes, which Apple doesn't let siboot revoke." %
+        message += (" Not listed: %s, the kind Xcode makes, which Apple doesn't let siboot V revoke." %
                     ("an Apple Development certificate" if certs.apple_development == 1 else
                      "%d Apple Development certificates" % certs.apple_development))
     pick = ctx.ask("No room for another certificate", message, labels + [KEEP_IT])
@@ -205,7 +205,7 @@ def chain(leaf):
                 out.append(r)
                 break
         return out
-    raise InstallError("the certificate Apple issued chains to an Apple CA siboot doesn't know")
+    raise InstallError("the certificate Apple issued chains to an Apple CA siboot V doesn't know")
 
 
 def seal_pairing(pairing, machine_id):

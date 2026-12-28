@@ -183,7 +183,7 @@ class FromShortcuts(Case):
         reported = []
         self.patch(ashell, "progress", lambda *a: reported.append(a[2]) or True)
         self.ran_by(ashell.EXTENSION, asked=True)
-        self.assertEqual(self.siboot("openjit", "a.b"), (0, "Emu runs with JIT.\nIt needs siboot for as long as it runs: "
+        self.assertEqual(self.siboot("openjit", "a.b"), (0, "Emu runs with JIT.\nIt needs siboot V for as long as it runs: "
                          "in the shortcut, set Open the app to execute the commands? to yes.\n"))
         self.ran_by(ashell.LONG_COMMAND + "2", asked=True)
 
@@ -295,7 +295,7 @@ class Already(Case):
         self.assertEqual(log[0], ("api/action", {"action": "refresh", "alone": True}))
         self.assertEqual([l for l in log[1:] if l[0] == "api/action"],
                          [("api/action", {"action": "answer", "id": 7, "value": None})], "answered with Cancel, once")
-        self.assertIn("Which team signs? needs an answer on siboot's page.", said)
+        self.assertIn("Which team signs? needs an answer on siboot V's page.", said)
         self.assertEqual(shown, [])
         # On the page in front, it's the user's to answer.
         code, said, log, shown = self.follow_there(True, ashell.LONG_COMMAND + "1", answers())
@@ -308,7 +308,7 @@ class Already(Case):
     def test_execute_command_leaves_it_running(self):
         os.environ["SIBOOT_IOS"] = "27.1"
         code, said, log, _ = self.follow_there(False, ashell.EXTENSION, {"api/state?command": {"task": {"running": True}}})
-        self.assertEqual(said, "Not done yet, and siboot goes on while a-Shell is open: Shortcuts' Execute Command stops "
+        self.assertEqual(said, "Not done yet, and siboot V goes on while a-Shell is open: Shortcuts' Execute Command stops "
                                "after 10 seconds. In the shortcut, use a-Shell's Execute Long Command.\n")
         self.assertNotIn(("api/action", {"action": "cancel_task"}), log)
 
@@ -389,9 +389,9 @@ class Serving(Case):
         url = view.log[0][1]
         self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/[0-9a-f]{32}/$")
         self.assertEqual((code, view.log, self.browser), (0, [("present", url, WINDOW), ("closed",)], []))
-        self.assertIn("siboot runs in this window.", said)
+        self.assertIn("siboot V runs in this window.", said)
         self.assertNotIn("Type quit", said, "the terminal is under the page")
-        self.assertTrue(said.endswith("siboot closed. Type siboot to open it again.\n"))
+        self.assertTrue(said.endswith("siboot V closed. Type sibootv to open it again.\n"))
         self.assertIsNone(main.Running.load().pid, "it runs no more")
 
     def test_a_shells_browser_where_that_cant_be(self):
@@ -423,7 +423,7 @@ class Serving(Case):
         first = View()
         code, said, kept = self.start(first, ends="restart")
         self.assertEqual((code, first.log[-1]), (main.RESTART, ("handed over",)))
-        self.assertIn("siboot restarting.", said)
+        self.assertIn("siboot V restarting.", said)
         self.assertIs(kept["own"]["view"], first)
 
     def test_an_update_from_a_build_that_used_the_browser(self):

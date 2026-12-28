@@ -523,5 +523,5 @@ class Location:
     def shut(self):
         """siboot ends, or starts again into a new build."""
         if self.sim is not None:
-            log("location: given back as siboot ends")
+            log("location: given back as siboot V ends")
             self._close(clear=True)

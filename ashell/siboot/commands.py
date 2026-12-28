@@ -96,7 +96,7 @@ def _held(request, failing, there):
     if there:
         return main.run_there(there, request, failing)
     if main.shortcut.brief:
-        raise Refused("%s: siboot has to go on running for it. In the shortcut, set %s to yes." % (
+        raise Refused("%s: siboot V has to go on running for it. In the shortcut, set %s to yes." % (
             failing, main.OPEN_THE_APP))
     if main.shortcut.away:
         return main.run_here("location", location.TITLE, lambda x: x.location.ask(request), failing, _hold)
@@ -186,7 +186,7 @@ def route(words, folder, there):
                 raise Usage
             request["start"], request["start_name"] = place(" ".join(words[1:i]), failing)
         elif not (there and _state(there, failing)["location"]["at"]):
-            raise Refused("%s: set a location first, or say where it starts: siboot route from PLACE to PLACE." % failing)
+            raise Refused("%s: set a location first, or say where it starts: sibootv route from PLACE to PLACE." % failing)
         return _held(request, failing, there)
     path = _file(words, folder)
     with open(path, "rb") as f:
@@ -200,7 +200,7 @@ def route(words, folder, there):
 def _state(there, failing):
     s = there.ask("api/state?command", timeout=8)
     if s is None:
-        raise Refused("%s: siboot didn't answer." % failing)
+        raise Refused("%s: siboot V didn't answer." % failing)
     return s
 
 
@@ -254,7 +254,7 @@ def install(words, folder, there):
         if build:
             reply = running.ask("api/action", first, timeout=8) or {}
             if reply.get("ok") is not True:
-                raise Refused("%s: %s" % (failing, main.one_line(reply.get("message") or "siboot didn't answer.")))
+                raise Refused("%s: %s" % (failing, main.one_line(reply.get("message") or "siboot V didn't answer.")))
         elif main.run_there(running, first, failing, "") != 0:
             return 1
         return main.run_there(running, {"action": "install"}, failing, what=main.the_install)
@@ -262,7 +262,7 @@ def install(words, folder, there):
     if there:
         return steps(there)
     if main.shortcut.away:
-        raise Refused("%s: siboot's page asks what an install needs. In the shortcut, set %s to yes." % (
+        raise Refused("%s: siboot V's page asks what an install needs. In the shortcut, set %s to yes." % (
             failing, main.OPEN_THE_APP))
     return main.open_with("install", steps)
 

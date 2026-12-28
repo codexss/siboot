@@ -717,6 +717,23 @@ class Page(unittest.TestCase):
         self.assertIn("'data-k': 'package'", page)
         self.assertIn("'data-k': 'picked'", page)
 
+    def test_the_update_card_unfolds_in_place(self):
+        # Ann: the update card looked like it flew in from the top. It now
+        # unfolds from no height where it stands (350ms, fading in), what
+        # is below slides down with it instead of gliding on top of that,
+        # and reduced motion only fades. The page-wide entrance and the
+        # generic new-element rise are untouched.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("el.classList.add('update-card')", page)
+        self.assertIn("function expandUpdate(n)", page)
+        self.assertIn("{height: '0px', opacity: 0", page)
+        self.assertIn("], {duration: 350, easing: EASE});", page)
+        self.assertIn("if (reduced) { n.animate([{opacity: 0}, {opacity: 1}]", page)
+        self.assertIn("el.contains(banner)", page)
+        self.assertIn("transform: 'translateY(10px)'", page)   # generic enter() as it was
+        self.assertIn("n.animate(frames, {duration: 380, easing: EASE});", page)
+
     def test_the_key_the_host_and_the_origin(self):
         status, headers, page = self.request("GET", "/%s/" % self.key)
         self.assertEqual(status, 200)
@@ -771,7 +788,7 @@ class Page(unittest.TestCase):
     def test_actions(self):
         self.assertEqual(self.action(action="nope")["ok"], False)
         self.assertEqual(self.action(action="open_url", url="file:///etc/passwd"),
-                         {"ok": False, "message": "siboot doesn't open that link."})
+                         {"ok": False, "message": "siboot V doesn't open that link."})
         self.assertEqual(self.action(action="choose", build="sidestore", channel="nightly"), {"ok": True})
         self.assertEqual(self.app.snapshot()["choice"]["channel"], "nightly")
         self.assertEqual(self.action(action="choose", build="altstore", channel="nightly"), {"ok": True})
@@ -860,7 +877,7 @@ class Page(unittest.TestCase):
             if self.app.snapshot()["task"]:
                 break
             time.sleep(0.05)
-        self.assertEqual(self.app.snapshot()["task"]["error"], "SideStore's answer carried no certificate siboot can read.")
+        self.assertEqual(self.app.snapshot()["task"]["error"], "SideStore's answer carried no certificate siboot V can read.")
         link = web.sidestore_certificate_link(self.web)
         self.assertTrue(link.startswith("sidestore://certificate?callback_template=http%3A%2F%2F127.0.0.1%3A"))
         self.assertIn("%24%28BASE64_CERT%29", link)
@@ -1162,7 +1179,7 @@ class Run(unittest.TestCase):
         s = siboot.snapshot()
         q = s["question"]
         self.assertEqual((q["title"], q["button"]), ("Switch to your VPN", "Continue"))
-        self.assertEqual(q["steps"][1], "Come back to a-Shell and tap Continue. siboot asks for Loopback again when "
+        self.assertEqual(q["steps"][1], "Come back to a-Shell and tap Continue. siboot V asks for Loopback again when "
                                         "it's time to install.")
         self.assertEqual({x["key"]: x["state"] for x in s["run"]["steps"]}["signin"], "waiting")
         self.assertEqual(self.did, ["device"])
@@ -1342,7 +1359,7 @@ class Tools(unittest.TestCase):
         install.save(entries)
         t = self.task(app_mod.App(), "apps", lambda a: a.refresh())
         self.assertEqual(tried, ["com.example.quick.TEAM123456"])
-        self.assertTrue(t["error"].startswith("Refreshed 0 of 2. siboot lost the connection to Apple while refreshing "
+        self.assertTrue(t["error"].startswith("Refreshed 0 of 2. siboot V lost the connection to Apple while refreshing "
                                               "Quick."), t["error"])
         self.assertEqual(t["error"].count("lost the connection"), 1)
 
@@ -1424,8 +1441,8 @@ class Tools(unittest.TestCase):
             raise app_mod.Cancelled("Cancelled.")
 
         self.patch(app_mod.App, "team", team)
-        self.assertEqual(self.command("refresh"), (1, "Can't refresh: Which team signs? needs an answer on siboot's "
-                                                      "page. Type siboot, then refresh from My apps.\n"))
+        self.assertEqual(self.command("refresh"), (1, "Can't refresh: Which team signs? needs an answer on siboot V's "
+                                                      "page. Type sibootv, then refresh from My apps.\n"))
 
     def test_siboot_refresh_asks_the_running_siboot(self):
         """With siboot running (another window), that one refreshes; the
@@ -1456,7 +1473,7 @@ class Tools(unittest.TestCase):
         t = self.task(siboot, "apps", lambda a: a.refresh("com.example.slow.TEAM123456"))
         self.assertEqual(t["error"], "Refreshed 0 of 1. Slow: Slow: its IPA is gone; install it again from the Install tab")
         t = self.task(siboot, "apps", lambda a: a.refresh("com.not.mine"))
-        self.assertIn("siboot didn't install this app", t["error"])
+        self.assertIn("siboot V didn't install this app", t["error"])
 
     def test_sidestores_certificate(self):
         password = "pw"
@@ -1480,7 +1497,7 @@ class Tools(unittest.TestCase):
             if not siboot.snapshot()["task"]["running"]:
                 break
             time.sleep(0.05)
-        self.assertEqual(siboot.snapshot()["task"]["result"], "siboot now signs with “SideStore”.")
+        self.assertEqual(siboot.snapshot()["task"]["result"], "siboot V now signs with “SideStore”.")
         self.assertEqual(len(used), 1)
         with self.assertRaises(app_mod.Failure) as e:
             siboot.use_certificate(data, "wrong")
@@ -1515,7 +1532,7 @@ class Tools(unittest.TestCase):
         0.5.x with its machine identifier, while AltSign wrote it with the
         empty password; the team isn't asked for its certificates then."""
         data = p12.pkcs12(self.cert.der, self.cert.key, "", "SideStore")
-        self.assertEqual(self.sidestore_answer(data, "3A1F2C4B-MACHINE"), "siboot now signs with “SideStore”.")
+        self.assertEqual(self.sidestore_answer(data, "3A1F2C4B-MACHINE"), "siboot V now signs with “SideStore”.")
         self.assertNotIn("certificates", [c[0] for c in self.fake.calls])
 
     def test_sidestores_certificate_with_another_certificates_id(self):
@@ -1524,7 +1541,7 @@ class Tools(unittest.TestCase):
         for field, value in (("machineId", "OTHER-MACHINE-ID"), ("serialNumber", "5A3C9F01D2E4B6A8")):
             self.fake.listed = [{"machineId": "SENT-ID", "serialNumber": "1111"}, {field: value}]
             data = p12.pkcs12(self.cert.der, self.cert.key, value, "SideStore")
-            self.assertEqual(self.sidestore_answer(data, "SENT-ID"), "siboot now signs with “SideStore”.")
+            self.assertEqual(self.sidestore_answer(data, "SENT-ID"), "siboot V now signs with “SideStore”.")
         self.fake.listed = [{"machineId": "SENT-ID"}]
         data = p12.pkcs12(self.cert.der, self.cert.key, "nobody's", "SideStore")
         self.assertIn("didn't open", self.sidestore_answer(data, "SENT-ID"))
@@ -1818,7 +1835,7 @@ class MobileDataMode(unittest.TestCase):
         # The tunnel closed: the next task asks again, and says why.
         siboot.session.alive = False
         self.assertEqual(self.task(siboot, lambda a: a.device_for_tool() and "new"), ["offer", "airplane_on"])
-        self.assertEqual(self.seen[-1][2], "The connection siboot kept has closed, so it needs a new one.")
+        self.assertEqual(self.seen[-1][2], "The connection siboot V kept has closed, so it needs a new one.")
         self.assertEqual(self.dials, ["airplane", "airplane"])
 
     def test_airplane_mode_off_before_apple(self):
