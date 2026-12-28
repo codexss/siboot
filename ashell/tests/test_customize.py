@@ -366,7 +366,12 @@ class Page(Case):
         path = catalog.kept_path(catalog.SIDESTORE, catalog.STABLE)
         store = app_files(info={"CFBundleIdentifier": "com.SideStore.SideStore"})
         make_ipa(path, store)
-        catalog.keep_info(path, {"build": "sidestore", "size": os.path.getsize(path)})
+        catalog.keep_info(path, {"build": "sidestore", "channel": "stable", "size": os.path.getsize(path)})
+        self.assertIn("sidestore", self.siboot.snapshot()["customizable"])
+        # A kept copy of another channel isn't the package picked: no button.
+        self.siboot.choose_build(catalog.SIDESTORE, catalog.NIGHTLY)
+        self.assertNotIn("sidestore", self.siboot.snapshot()["customizable"])
+        self.siboot.choose_build(catalog.SIDESTORE, catalog.STABLE)
         self.assertIn("sidestore", self.siboot.snapshot()["customizable"])
         self.assertEqual(self.act("customize", app="sidestore")["contents"]["name"], "Ay")
         self.act("customize_set", app="sidestore", choices={"name": "Store"})

@@ -82,7 +82,8 @@ class Apple:
 
     def listTeams(self, _):
         kinds = [{"name": "Xcode Free Provisioning Program" if self.free else "Apple Developer Program"}]
-        return {"teams": [{"teamId": "TEAM123456", "name": "Test", "type": "Individual", "memberships": kinds}]}
+        teams = [{"teamId": "TEAM123456", "name": "Test", "type": "Individual", "memberships": kinds}]
+        return {"teams": teams + getattr(self, "more_teams", [])}
 
     def listAppIds(self, _):
         return {"appIds": self.app_ids, "maxQuantity": 10, "availableQuantity": self.left}
@@ -212,7 +213,15 @@ class Lists(Portal):
              "kind": "iOS Development", "managed": False, "expires": 1893553445}])
         self.assertEqual([(d["name"], d["disabled"]) for d in s["portal"]["devices"]], [("My iPhone", False), ("Old", True)])
         self.assertEqual((s["certs"], s["portal"]["left"], s["portal"]["refused"]), ([], 8, {}))
+        self.assertEqual(s["portal"]["teams"], 1)      # one team: no Change team on the page
         self.assertEqual(s["account"]["team_name"], "Test")
+
+    def test_how_many_teams_the_apple_id_has(self):
+        self.done("portal")          # the team in use is saved, so no asking
+        self.at.more_teams = [{"teamId": "TEAM654321", "name": "Other", "type": "Individual",
+                               "memberships": [{"name": "Apple Developer Program"}]}]
+        self.done("portal")
+        self.assertEqual(self.state["portal"]["teams"], 2)
 
     def test_a_paid_team_has_no_weekly_limit(self):
         self.at.free = False

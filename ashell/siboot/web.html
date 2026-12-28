@@ -145,6 +145,7 @@ a { color: var(--accent); text-decoration: none; }
 .brand h1 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 600; }
 .brand .sub { color: var(--secondary); font-size: 15px; margin-top: -4px; }
 .dotline { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--secondary); }
+.brand .device { color: var(--secondary); font-size: 13px; margin-top: -4px; }
 .brand .note { color: var(--secondary); font-size: 15px; font-style: italic; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; transition: color .5s; }
 .page-title { text-align: center; font-size: 34px; font-weight: 500; margin: 0; padding-top: 4px; }
@@ -162,16 +163,15 @@ a { color: var(--accent); text-decoration: none; }
 
 .field { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 16px;
          border-radius: var(--r-control); background: var(--control); border: 1px solid var(--hairline); text-align: left; }
-".field.picker { padding-left: 10px; }
-.packrow { display: flex; gap: 8px; align-items: stretch; }
-.packrow > .field { flex: 1; min-width: 0; width: auto; }
-.customize-btn { flex: none; width: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-                 gap: 2px; padding: 2px 0; background: none; border: 0; color: var(--accent); cursor: pointer; }
+.field.picker { padding-left: 10px; }
+.field.packcard { padding: 12px 16px; }
+.appicon.pack { width: 44px; height: 44px; border-radius: 11px; }
+.customize-btn { flex: none; align-self: center; width: 44px; display: flex; align-items: center; justify-content: center;
+                 padding: 2px 0; background: none; border: 0; color: var(--accent); cursor: pointer; }
 .customize-btn .disc { position: relative; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center;
                        justify-content: center; background: rgb(var(--tint) / .12); border: 1px solid rgb(var(--tint) / .25); }
 .customize-btn.changed .disc::after { content: ''; position: absolute; top: 1px; right: 1px; width: 9px; height: 9px;
                                       border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
-.customize-btn .lbl { font-size: 11px; font-weight: 600; line-height: 1.1; }
 .customize-btn:active { transform: scale(.95); }
 .field:disabled { opacity: .5; }
 .input { font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
@@ -257,11 +257,12 @@ button.switch .knob { position: absolute; top: 1px; left: 1px; width: 27px; heig
 button.switch.on { background: var(--accent); border-color: var(--accent); }
 button.switch.on .knob { transform: translateX(20px); }
 button.switch:disabled { opacity: .4; }
-.record-mark { display: inline-flex; vertical-align: -3px; margin-left: 5px; }
-.record-mark .icon { width: 16px; height: 16px; stroke-width: 2.6; }
+.record-mark { display: inline-flex; vertical-align: -4px; margin-left: 6px; }
+.record-mark .icon { width: 18px; height: 18px; }
+.record-mark .seal { fill: currentColor; stroke: none; }
+.record-mark .mark { fill: none; stroke: #fff; stroke-width: 2.6; }
 .record-mark.on { color: var(--positive); }
-.record-mark.warn { color: var(--warning); }
-.record-mark.off { color: var(--muted); }
+.record-mark.off { color: var(--negative); }
 .row.record-missing .v { color: var(--muted); }
 .cmd { font: 600 15px/1.35 var(--mono); overflow-wrap: anywhere; }
 .cmd-copy { color: var(--accent); font-size: 13px; flex: none; }
@@ -465,52 +466,35 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
        transition: border-color .2s, transform .25s var(--ease), background-color .2s; }
 .box.on { border-color: var(--accent); transform: translateY(-2px); background: rgb(var(--tint) / .09); }
 
-/* The developer portal in Ann's sheet: the page colour behind, white cards
-   on it, a pinned top bar and a refresh pill at the foot. The write
-   operations upstream has live in the same cards and rows. */
-.popup.portal { max-width: 560px; height: 100%; padding: 0; gap: 0; overflow: hidden;
-                background: var(--page) radial-gradient(130% 420px at 50% 0, rgb(var(--glow) / .45), rgb(var(--glow) / 0)) no-repeat; }
-.portal-bar { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-              padding: 14px 20px; background: var(--sheet-head); border-bottom: 1px solid var(--hairline);
-              -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-.portal-bar h2 { font-size: 17px; font-weight: 600; }
-.portal-bar .linkish { justify-self: end; font-size: 17px; font-weight: 600; padding: 4px 0 4px 12px; }
-.portal-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px;
-               padding: 20px 20px 24px; overscroll-behavior: contain; }
-.portal-body .card { padding: 16px; gap: 12px; flex: none; }
-.portal-foot { flex: none; display: flex; justify-content: center; padding: 12px 20px calc(env(safe-area-inset-bottom) + 12px);
-               background: var(--sheet-head); border-top: 1px solid var(--hairline);
-               -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-.portal-foot .btn.small { width: auto; min-height: 36px; padding: 0 20px; border-radius: 999px; font-size: 14px; font-weight: 600; }
-.portal-summary { flex-direction: row; align-items: center; gap: 14px; }
+/* The developer portal sheet (upstream's structure, Ann's colours): the team
+   card first — the Apple ID on one line, the App ID room under it — then the
+   five lists. Its write operations live in the same cards and rows. */
+.portal-foot { position: sticky; bottom: 4px; align-self: center; display: flex; justify-content: center; }
+.portal-foot .btn.small { width: auto; min-height: 38px; padding: 0 20px; border-radius: 999px; font-size: 14px;
+                          font-weight: 600; box-shadow: 0 8px 24px rgb(var(--shadow) / .18); }
+.portal-summary { gap: 14px; }
+.portal-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .portal-summary .mark { width: 44px; height: 44px; border-radius: 14px; flex: none; display: grid; place-items: center;
                         background: rgb(var(--tint) / .12); color: var(--accent); }
 .portal-summary .mark .icon { width: 24px; height: 24px; }
 .portal-summary .text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.portal-summary .text .strong { font-size: 16px; }
-.portal-quota { flex: none; text-align: right; padding-left: 12px; border-left: 1px solid var(--hairline); }
-.portal-quota .n { font-size: 28px; line-height: 1.1; font-weight: 700; color: var(--accent); }
-.portal-quota .meta { white-space: nowrap; }
+.portal-summary .email { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.portal-summary .team { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.portal-quota { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+.portal-quota .meta { font-size: 14px; }
+.portal-quota .n { margin-left: auto; min-width: 44px; padding: 3px 12px; border-radius: 999px; text-align: center;
+                   background: rgb(var(--tint) / .12); color: var(--accent); font-size: 17px; font-weight: 700;
+                   font-variant-numeric: tabular-nums; }
+.portal-actions { display: flex; gap: 8px; }
+.portal-actions .btn { flex: 1 1 0; width: auto; min-height: 40px; }
 .portal-count { flex: none; min-width: 26px; height: 24px; padding: 0 8px; border-radius: 999px;
                 background: rgb(var(--tint) / .12); color: var(--accent); font-size: 13px; font-weight: 600;
-                display: grid; place-items: center; }
+                font-variant-numeric: tabular-nums; display: grid; place-items: center; }
 .portal-count.warn { background: rgb(240 168 64 / .16); color: var(--warning); }
-.portal .row { padding: 11px 14px; }
-.portal .row .strong { font-size: 15px; }
-.portal .row .btn.small { width: auto; min-height: 30px; padding: 0 13px; border-radius: 999px; border-color: transparent;
-                          background: rgb(var(--tint) / .12); color: var(--accent); font-weight: 600; }
-.portal .row .btn.small .icon { width: 15px; height: 15px; }
 .portal-empty { display: flex; align-items: center; gap: 8px; padding: 4px 2px; color: var(--secondary); font-size: 14px; }
 .portal-empty .icon { width: 18px; height: 18px; flex: none; color: var(--muted); }
 .portal-empty.warn { color: var(--warning); }
 .portal-empty.warn .icon { color: var(--warning); }
-.portal-note { flex-direction: row; align-items: flex-start; gap: 12px; }
-.portal-note > .icon { width: 24px; height: 24px; flex: none; margin-top: 1px; color: var(--accent); }
-.portal-note .text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.portal-note .text .strong { font-size: 16px; }
-.portal-note.bad { border-color: rgb(var(--negative-rgb) / .4); background: rgb(var(--negative-rgb) / .06); }
-.portal-note.bad > .icon { color: var(--negative); }
-.portal-note .error { font-size: 14px; }
 .popup.reconnecting { align-items: center; text-align: center; padding: 32px 24px 28px;
   background: radial-gradient(190px 170px at 50% 86px, rgb(var(--glow) / .4), rgb(var(--glow) / 0) 70%), var(--raised); }
 .popup.reconnecting img { width: 84px; height: 84px; border-radius: 20px; border: 1px solid var(--hairline);
@@ -736,6 +720,7 @@ function nodesOf(built) {
   return Array.from(f.childNodes);
 }
 
+const SEAL = 'M12 3l2.2 1.6 2.7-.1.8 2.6 2.2 1.6-.9 2.6.9 2.6-2.2 1.6-.8 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.8-2.6-2.2-1.6.9-2.6-.9-2.6 2.2-1.6.8-2.6 2.7.1z';
 const ICONS = {
   install: 'M12 4v10M7.5 9.5 12 14l4.5-4.5M4.5 14.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5',
   tools: 'M3.5 9.5h17v10h-17zM9 9.5V7a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 7v2.5M3.5 14h17M10.5 14v1.5h3V14',
@@ -755,7 +740,7 @@ const ICONS = {
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
   pencil: 'M4.5 19.5l1-4.2L16.2 4.6l3.2 3.2L8.7 18.5zM13.8 7l3.2 3.2',
   warn: 'M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.01',
-  seal: 'M12 3l2.2 1.6 2.7-.1.8 2.6 2.2 1.6-.9 2.6.9 2.6-2.2 1.6-.8 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.8-2.6-2.2-1.6.9-2.6-.9-2.6 2.2-1.6.8-2.6 2.7.1zM8.6 12l2.4 2.4 4.4-4.5',
+  seal: SEAL + 'M8.6 12l2.4 2.4 4.4-4.5',
   plus: 'M12 5v14M5 12h14',
   out: 'M8 16 16 8M9.5 8H16v6.5',
   lock: 'M6.5 11h11v9h-11zM9 11V8a3 3 0 0 1 6 0v3',
@@ -818,6 +803,21 @@ function icon(name, cls) {
   const p = document.createElementNS(SVG, 'path');
   p.setAttribute('d', ICONS[name] || '');
   s.append(p);
+  return s;
+}
+
+/** A pairing record's badge: a filled seal, green with a white check or red with a white cross. */
+function recordMark(present) {
+  const s = document.createElementNS(SVG, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('class', 'icon');
+  s.setAttribute('aria-hidden', 'true');
+  for (const [cls, d] of [['seal', SEAL], ['mark', present ? 'M8.6 12l2.4 2.4 4.4-4.5' : 'M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6']]) {
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('class', cls);
+    p.setAttribute('d', d);
+    s.append(p);
+  }
   return s;
 }
 
@@ -1284,7 +1284,7 @@ let S = null;          // siboot's state, as api/state last sent it
 let lost = 0;          // polls in a row siboot didn't answer
 let quit = false;      // quit from this page
 const ui = {
-  route: 'install', about: false, picker: false, advanced: false, homeHelp: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false,
+  route: 'install', about: false, portal: null, picker: false, advanced: false, homeHelp: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false,
   link: '', sourceUrl: '', anisetteUrl: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
@@ -1301,9 +1301,19 @@ const ui = {
 // didn't work; with any other, over Wi-Fi with Loopback on.
 const TRY_OTHER = 'Try the other network first: Personal Hotspot if you’re on Wi-Fi, or Wi-Fi if you’re on Personal Hotspot.';
 const WHY_LOOPBACK = 'iOS only lets siboot connect to this iPhone through a loopback VPN. You set it up once.';
-const reachText = d => ({direct: 'Ready', backup: d.direct ? 'Backup connection on' : 'Ready',
-                         network: d.direct ? 'No Wi-Fi or hotspot' : 'Wi-Fi off', loopback: 'Loopback is off',
-                         failed: 'Couldn’t connect'})[d.reach] || 'Not checked';
+// Ann's nine states, route first and what to do after the dot: the pairing
+// file's lockdown record (`d.direct`) decides the no-VPN states, the rest are
+// Loopback's. Before the first look it's grey and guesses nothing.
+const reachStatus = d => !d.paired ? ['Not paired yet · pair first', 'muted']
+  : !d.reach ? ['Checking connection', 'muted']
+  : d.reach === 'direct' ? ['Direct connection works · on Wi-Fi', 'positive']
+  : d.reach === 'backup' && d.mobile ? ['Loopback works · on mobile data, turn on Airplane Mode', 'warning']
+  : d.reach === 'backup' ? ['Loopback works · on Wi-Fi', 'positive']
+  : d.reach === 'network' && d.direct ? ['No-VPN connection · on mobile data alone, turn on Personal Hotspot', 'warning']
+  : d.reach === 'network' ? ['Loopback not connected · not on Wi-Fi', 'warning']
+  : d.reach === 'loopback' ? ['Loopback is off · turn Loopback on', 'negative']
+  : ['Connection failed · check the pairing file', 'negative'];
+const reachText = d => reachStatus(d)[0];
 
 const busy = () => !!(S && (S.run.running || (S.task && S.task.running)));
 /** 设置页「检查连接」：按钮转圈禁用，真查免回环和本机回环两条路，查完报一句结果。 */
@@ -1629,7 +1639,7 @@ function track(old, next) {
 function toolShown(tool) {
   const r = ui.route;
   if (tool === 'report') return r === 'settings/report';
-  if (tool === 'portal') return r.startsWith('settings/portal');
+  if (tool === 'portal') return ui.portal !== null;
   if (tool === 'settings' || tool === 'signing') return r === 'settings';
   if (tool === 'about') return ui.about || r === 'settings' || (r === 'install' && !!S.update);
   if (tool === 'install') return r === 'install' || r.startsWith('tools/sources');
@@ -1665,6 +1675,15 @@ function readHash() {
   }
   ui.about = false;
   ui.page = '';
+  // The developer portal is a sheet over Settings (as upstream has it), its
+  // lists pages of the sheet: #settings/portal/… over the Settings tab.
+  if (SETTINGS_PAGE.test(r) && r.startsWith('settings/portal')) {
+    ui.portal = r.slice('settings/portal'.length).replace(/^\//, '');
+    ui.route = 'settings';
+    ui.picker = false;
+    return;
+  }
+  ui.portal = null;
   const ok = ['install', 'install/customize', 'myapps', 'tools', 'settings'].includes(r) || SETTINGS_PAGE.test(r)
              || TOOLS.some(t => r === 'tools/' + t.id) || r.startsWith('tools/sources/');
   ui.route = ok ? r : 'install';
@@ -1724,7 +1743,7 @@ function render() {
   if (entering) {
     const dir = built === 'waiting' || built === null ? 'fade' : direction(built, r);
     // What was done on the portal's pages isn't said again once they've been left.
-    if (built && built.startsWith('settings/portal') && !r.startsWith('settings/portal')) {
+    if (ui.wasPortal && ui.portal === null) {
       const done = taskFor('portal');
       if (done && !done.running) { S.task = null; act('dismiss'); }
     }
@@ -1736,6 +1755,8 @@ function render() {
     else skeleton(['top', 'header', 'body'], dir);
   }
   if (entering || ui.reach !== S.device.reach) autoload(r);
+  if (ui.portal !== null) autoload('settings/portal');
+  ui.wasPortal = ui.portal !== null;
   // A source that couldn't be fetched is fetched again as Sources opens.
   if (entering && r === 'tools/sources' && !S.refreshing && S.sources.some(s => s.error)) act('sources_refresh', null, true);
   if (entering && r === 'tools/side') side('look', null, true).then(j => { ui.side.net = j; render(); });
@@ -1774,7 +1795,6 @@ function render() {
     fill('body', J(page.of), page.body);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, 'By FrizzleM · siboot V maintained by vaeann'));
   } else if (r.startsWith('settings/')) {
-    if (r.startsWith('settings/portal')) autoload(r);
     const page = settingsPage();
     fill('top', 'back' + page.back, () => topBar(page.back, settingsUp(r)));
     fill('header', 'header' + page.title, () => h('h1', {class: 'page-title'}, page.title));
@@ -1864,15 +1884,11 @@ function drawTabbar() {
 // ------------------------------------------------------------- Install tab
 
 function installHeader() {
-  const d = S.device;
-  const known = d.paired && d.name ? d.name + (d.ios ? ' · iOS ' + d.ios : '') : '';
-  let dot;
-  if (!d.paired && !S.self_pair) dot = dotLine('No pairing file yet', 'muted');
-  else if (d.reach === 'backup' && d.mobile) dot = dotLine('On mobile data', 'warning');
-  else if (d.reach === 'direct' || d.reach === 'backup') dot = dotLine(known || reachText(d), 'positive');
-  else if (d.reach) dot = dotLine(reachText(d), d.reach === 'network' ? 'warning' : 'negative');
-  else dot = dotLine(d.paired ? 'Paired with ' + (d.name || 'this iPhone') : 'Not paired yet', 'muted');
-  return brand('SibootLogo', raw('siboot V'), dot);
+  const d = S.device, [text, tone] = reachStatus(d);
+  // Two lines: the state, then the phone itself in small type under it.
+  const known = d.paired && (d.name || d.ios)
+    ? h('div', {class: 'device'}, raw([d.name, d.ios && 'iOS ' + d.ios].filter(Boolean).join(' · '))) : null;
+  return brand('SibootLogo', raw('siboot V'), [dotLine(text, tone), known]);
 }
 
 /** A newer siboot is published, as SideInstaller's banner says it. Closed for this start. */
@@ -1887,10 +1903,10 @@ function updateBanner() {
 }
 
 /** The app picked, which opens the others there are; `open` in `at` says whether they show. */
-function appPicker(builds, now, at, open, pick, off, trail) {
-  return [h('div', {class: 'packrow'}, h('button', {class: 'field picker', type: 'button', disabled: off, 'aria-expanded': at[open] ? 'true' : 'false',
+function appPicker(builds, now, at, open, pick, off) {
+  return [h('button', {class: 'field picker', type: 'button', disabled: off, 'aria-expanded': at[open] ? 'true' : 'false',
                        onclick: () => { at[open] = !at[open]; render(); }},
-      h('img', {class: 'appicon', src: appArt(now.key), alt: ''}), h('span', {class: 'grow ellipsis'}, now.name + (['sidestore', 'livecontainer', 'livecontainer-only'].includes(now.key) ? '(v)' : '')), icon('updown', 'muted')), trail),
+      h('img', {class: 'appicon', src: appArt(now.key), alt: ''}), h('span', {class: 'grow ellipsis'}, now.name + (['sidestore', 'livecontainer', 'livecontainer-only'].includes(now.key) ? '(v)' : '')), icon('updown', 'muted')),
     at[open] && !off && h('div', {class: 'menu', role: 'menu'}, builds.map(x => h('button', {type: 'button', role: 'menuitem',
       'data-k': x.key, onclick: () => { at[open] = false; pick(x.key); }},
       h('img', {class: 'appicon', src: appArt(x.key), alt: ''}), h('span', null, x.name + (['sidestore', 'livecontainer', 'livecontainer-only'].includes(x.key) ? '(v)' : '')), x.key === now.key && icon('check', 'tick'))))];
@@ -1908,12 +1924,26 @@ const channelPicker = (b, now, pick, off) => b.channels.length > 1 && segment('C
 function appCard() {
   const running = S.run.running;
   const b = buildOf(S.choice.build);
-  const trail = b.key !== 'custom' && (S.customizable || []).includes(b.key) ? customizeBtn(b.key, b.short) : null;
   const kids = [sectionTitle('install', 'Install'),
-                appPicker(S.builds, b, ui, 'picker', key => choose(key, S.choice.channel), running, trail)];
+                appPicker(S.builds, b, ui, 'picker', key => choose(key, S.choice.channel), running)];
   if (b.key === 'custom') kids.push(importControl());
+  else if (!busy() && (S.customizable || []).includes(b.key)) kids.push(packageRow(b));
   if (taskFor('install')) kids.push(taskBox('install'));
   return card(kids);
+}
+
+/** The kept package itself, once it's fully here: its own row under the
+ *  picker, customize button at its right. No package, or still
+ *  downloading, no row and no button. */
+function packageRow(b) {
+  const picked = S.choice.version;
+  const f = (S.downloads || []).find(x => x.build === b.key && x.channel === S.choice.channel &&
+                                         (!picked || x.version === picked.version));
+  return h('div', {class: 'field packcard', 'data-k': 'package'},
+    h('img', {class: 'appicon pack', src: appArt(b.key), alt: ''}),
+    h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, b.short),
+      h('div', {class: 'meta ellipsis'}, [f && f.version, f && fmtSize(f.size)].filter(Boolean).join(' · '))),
+    customizeBtn(b.key, b.short));
 }
 
 /** Leads to what's changed in the app before it's signed, and says what is. */
@@ -1923,7 +1953,7 @@ const customizeBtn = (key, name) => h('button', {class: 'customize-btn' + (S.cus
     ui.side.customizes = ui.route === 'tools/side';
     if (S.choice.build !== key) choose(key, S.choice.channel);
     go('install/customize');
-  }}, h('span', {class: 'disc'}, icon('sliders')), h('span', {class: 'lbl'}, 'Customize'));
+  }}, h('span', {class: 'disc'}, icon('sliders')));
 
 function importControl() {
   const c = S.custom, up = ui.upload;
@@ -1938,7 +1968,7 @@ function importControl() {
       h('div', {class: 'strong ellipsis'}, raw(c.name + (c.version ? ' ' + c.version : ''))),
       h('div', {class: 'meta ellipsis'}, [c.bundle_id, fmtSize(c.size)].filter(Boolean).join(' · ')),
       c.recognized && h('div', {class: 'meta'}, 'Set up as ' + buildOf(c.recognized).name)),
-      c && (S.customizable || []).includes('custom') && customizeBtn('custom', c.name)),
+      c && !ui.upload && !busy() && (S.customizable || []).includes('custom') && customizeBtn('custom', c.name)),
     h('label', {class: 'field pick', 'data-k': 'choose'}, file, icon(c ? 'refresh' : 'file', 'muted'),
       h('span', {class: 'grow'}, up ? 'Sending ' + up.name : c ? 'Choose another IPA' : 'Choose an IPA'),
       up && h('span', {class: 'meta'}, up.pct + '%')),
@@ -2617,11 +2647,11 @@ function recordRows(d) {
   const row = (name, present, yes, no) => h('div', {class: 'row' + (present ? '' : ' record-missing'), 'data-k': name},
     h('span', {class: 'k'}, name),
     h('span', {class: 'v'}, present ? yes : no,
-      h('span', {class: 'record-mark ' + (present ? 'on' : 'off')}, icon(present ? 'check' : 'close'))));
+      h('span', {class: 'record-mark ' + (present ? 'on' : 'off')}, recordMark(present))));
   return [row('Lockdown record', records.lockdown,
-              'Included, connects with no VPN', 'Not included, no direct connection'),
+              'Connects with no VPN', 'No direct connection'),
           row('RemotePairing record', records.remote,
-              'Included, connects through the VPN', 'Not included, no VPN connection')];
+              'Connects through the VPN', 'No VPN connection')];
 }
 function pairingBody() {
   const d = S.device, t = S.targets, own = S.self_pair;
@@ -3562,20 +3592,33 @@ function notesBody() {
 
 // ----------------------------------------------------------------- Settings
 
-/** Settings' own pages are routes under its tab (#settings/portal and the like), drawn full screen like it. */
-function openSettings(page = '') { go('settings' + (page && '/' + page)); }
+/** Settings' own pages are routes under its tab, drawn full screen like it;
+ *  the developer portal is a sheet over it (#settings/portal and its lists),
+ *  a step deeper in the history each, which Done takes back all at once. */
+function openSettings(page = '') {
+  if (page === 'portal' || page.startsWith('portal/')) {
+    const deep = (ui.portal !== null && history.state && history.state.sheet) || 0;
+    history.pushState({sheet: deep + 1}, '', '#settings/' + page);
+    readHash(); render();
+    return;
+  }
+  go('settings' + (page && '/' + page));
+}
 const settingsUp = route => route.split('/').slice(0, -1).join('/') || 'settings';
-function upInSettings() { go(settingsUp(ui.route)); }
+function upInSettings() {
+  if (ui.portal !== null && history.state && history.state.sheet > 1) return history.back();
+  go(settingsUp(ui.route));
+}
+function closePortal() {
+  const deep = history.state && history.state.sheet;
+  ui.portal = null;
+  render();
+  if (deep) history.go(-deep); else location.replace('#settings');
+}
 
 /** One of Settings' pages: its title, the short name of the one it goes back to, what it's drawn from and how. */
 function settingsPage() {
-  const [page, part, id] = (ui.route.startsWith('settings/') ? ui.route.slice('settings/'.length) : '').split('/');
-  if (page === 'portal') {
-    const of = [S.account, S.portal, S.app_ids, S.certs, S.device.udid, S.device.name, taskFor('portal'), busy(), ui.search, ui.groups];
-    if (!part) return {title: 'Developer portal', back: 'Settings', of, body: portalBody};
-    if (id) return {title: (appId(id) || {name: 'App ID'}).name, back: 'App IDs', of, body: () => appIdBody(id)};
-    return {title: PORTAL[part].title, back: 'Developer portal', of, body: () => portalList(part)};
-  }
+  const [page] = (ui.route.startsWith('settings/') ? ui.route.slice('settings/'.length) : '').split('/');
   if (page === 'report') {
     return {title: 'Report a problem', back: 'Settings', body: reportBody,
             of: [ui.report, S.crashes, taskFor('report'), busy(), ui.asking]};
@@ -3591,7 +3634,16 @@ function settingsPage() {
     wg && wg.error]};
 }
 
-// -------------------------------------------------------------------- About sheet
+/** The portal sheet's page: its title, the short name of the one it goes back to, what it's drawn from and how. */
+function portalPage() {
+  const [part, id] = (ui.portal || '').split('/');
+  const of = [S.account, S.portal, S.app_ids, S.certs, S.device.udid, S.device.name, taskFor('portal'), busy(), ui.search, ui.groups];
+  if (!part) return {title: 'Developer portal', back: '', of, body: portalBody};
+  if (id) return {title: (appId(id) || {name: 'App ID'}).name, back: 'App IDs', of, body: () => appIdBody(id)};
+  return {title: PORTAL[part].title, back: 'Developer portal', of, body: () => portalList(part)};
+}
+
+// -------------------------------------------------------------------- Sheets
 
 /** About, a sheet over the tab it was opened from, a step deeper in the history; `sheet` counts the steps,
  *  which Done takes back. Its release notes are the sheet's second page. */
@@ -3618,10 +3670,10 @@ function upInAbout() {
 }
 
 let sheetOpen = false;
-const sheetAt = {};    // how far each of About's pages was scrolled when the other came
+const sheetAt = {};    // how far each sheet page was scrolled when another came
 function drawSheet() {
   const el = document.getElementById('sheet');
-  const show = ui.about && !!S;
+  const show = (ui.about || ui.portal !== null) && !!S;
   document.body.classList.toggle('locked', show);
   if (show !== sheetOpen) el.classList.toggle('now', !!ui.slid);
   if (!show) {
@@ -3640,30 +3692,34 @@ function drawSheet() {
       el._bar = h('div', {class: 'sheet-bar'});
       el._body = h('div', {class: 'sheet-body'});
       el.replaceChildren(h('div', {class: 'sheet', role: 'dialog', 'aria-label': 'About'}, el._bar, el._body));
-      el.onclick = e => { if (e.target === el) closeAbout(); };
+      el.onclick = e => { if (e.target === el) (ui.portal !== null ? closePortal : closeAbout)(); };
     }
     el.getBoundingClientRect();
     el.classList.add('show');
   }
   if (ui.page === 'notes') loadNotes();
-  const page = ui.page === 'notes'
+  const at = ui.portal !== null ? 'portal/' + ui.portal : ui.page;
+  const page = ui.portal !== null ? portalPage()
+    : ui.page === 'notes'
     ? {title: 'Release notes', back: 'About', of: [ui.notes, S.version], body: notesBody}
     : {title: 'About', back: '', of: [S.version, taskFor('about'), busy()], body: aboutBody};
   const box = el.firstChild, was = el._page;
   box.setAttribute('aria-label', tr(page.title));
-  if (was !== ui.page) {
-    const dir = was === undefined || ui.slid ? '' : ui.page === 'notes' ? 'push' : 'pop';
+  if (was !== at) {
+    const deeper = was !== undefined && at.startsWith(was + '/') || at === 'notes';
+    const dir = was === undefined || ui.slid ? '' : deeper ? 'push' : 'pop';
     if (was !== undefined) sheetAt[was] = box.scrollTop;
     const body = h('div', {class: 'sheet-body ' + dir});
     el._body.replaceWith(body);
     el._body = body;
-    el._page = ui.page;
+    el._page = at;
   }
   patch(el._bar, JSON.stringify([page.title, page.back]), () => [
-    page.back ? h('button', {class: 'back', type: 'button', 'aria-label': page.back, onclick: upInAbout}, icon('back'),
+    page.back ? h('button', {class: 'back', type: 'button', 'aria-label': page.back,
+                              onclick: ui.portal !== null ? upInSettings : upInAbout}, icon('back'),
       h('span', {class: 'ellipsis'}, page.back)) : h('span'),
     h('h2', {class: 'ellipsis'}, page.title),
-    h('button', {class: 'linkish', type: 'button', onclick: closeAbout}, 'Done')]);
+    h('button', {class: 'linkish', type: 'button', onclick: ui.portal !== null ? closePortal : closeAbout}, 'Done')]);
   const back = el._bar.querySelector('.back span');
   for (const less of [tr('Back'), '']) if (back && back.scrollWidth > back.clientWidth) back.textContent = less;    // as iOS does
   const sig = JSON.stringify(page.of);
@@ -3672,7 +3728,7 @@ function drawSheet() {
     patch(el._body, sig, page.body);
     flip(at);
   }
-  if (was !== ui.page && was !== undefined) box.scrollTop = ui.page === '' ? sheetAt[''] || 0 : 0;
+  if (was !== at && was !== undefined) box.scrollTop = sheetAt[at] || 0;
 }
 
 /** A row that opens a page, with what's there at its end. */
@@ -3891,7 +3947,7 @@ function settingsBody() {
     card(sectionTitle('phone', 'iPhone'),
       h('div', {class: 'rows'},
         kv('Paired', d.paired ? raw(d.name || d.imported) || 'Yes' : 'No'),
-        (d.paired || S.self_pair) && kv('Connection', reachText(d)),
+        kv('Connection', reachText(d)),
         d.backup && kv('Backup connection',
                        d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? 'On · ' + d.via : 'On') : 'Off'),
         S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
@@ -3979,7 +4035,8 @@ function accountCard() {
               : meta('Not signed in.'),
     h('div', {class: 'btns'},
       secondary(a.email ? 'Add an Apple ID' : 'Sign in', () => act('account_add'), {icon: a.email ? 'plus' : null, disabled: busy()}),
-      a.team && secondary('Change team', () => act('forget_team'), {disabled: busy()}),
+      a.team && S.portal && S.portal.teams > 1 &&
+        secondary('Change team', () => act('forget_team'), {disabled: busy()}),
       a.email && secondary('Sign out', () => localPopup({title: 'Sign out of ' + a.email + '?', ok: 'Sign out', danger: true,
         message: 'Installed apps keep working until they expire. Refreshing the ones it signed needs it again.',
         onok: () => act('sign_out', {email: a.email})}), {danger: true, disabled: busy()})));
@@ -4185,12 +4242,22 @@ const appId = id => (S.app_ids || []).find(a => a.id === id);
 const portalHas = part => part === 'app_ids' || part === 'certs' ? S[part] : S.portal && S.portal[part];
 const portalRefused = part => S.portal && S.portal.refused[part];
 
-/** The refresh pill at the foot of the portal's pages. */
+/** The refresh pill at the foot of the portal's list pages. */
 const portalRefresh = () => {
   const t = taskFor('portal');
   return h('div', {class: 'portal-foot'},
     secondary(t && t.running ? 'Refreshing' : 'Refresh data', () => act('portal'),
               {small: true, cls: 'pill', icon: t && t.running ? null : 'refresh', dots: !!(t && t.running), disabled: busy()}));
+};
+/** Refresh, in the team card; Change team beside it only when the Apple ID
+ *  has another team to change to (`portal.teams`, read as the lists load). */
+const portalActions = () => {
+  const t = taskFor('portal');
+  return h('div', {class: 'portal-actions'},
+    secondary(t && t.running ? 'Refreshing' : 'Refresh data', () => act('portal'),
+              {icon: t && t.running ? null : 'refresh', dots: !!(t && t.running), disabled: busy()}),
+    S.portal && S.portal.teams > 1 &&
+      secondary('Change team', () => act('forget_team').then(j => { if (j.ok) act('portal'); }), {disabled: busy()}));
 };
 function portalBody() {
   const a = S.account, t = taskFor('portal'), known = !!S.portal;
@@ -4210,19 +4277,19 @@ function portalBody() {
   return [
     taskBox('portal'),
     h('section', {class: 'card portal-summary'},
-      h('div', {class: 'mark'}, icon('seal')),
-      h('div', {class: 'grow text'},
-        h('div', {class: 'strong break'}, a.email || 'Not signed in'),
-        h('div', {class: 'meta break'}, a.email ? team : 'Sign in with your Apple ID to see what Apple has for your team, and change it.')),
-      left != null && h('div', {class: 'portal-quota'}, h('div', {class: 'n'}, String(left)),
-        h('div', {class: 'meta'}, 'App IDs left'))),
-    !a.email && h('div', {class: 'btns'}, primary('Sign in', () => act('portal'), {disabled: busy()})),
-    a.team && h('div', {class: 'btns'},
-      secondary('Change team', () => act('forget_team').then(j => { if (j.ok) act('portal'); }), {disabled: busy()})),
+      h('div', {class: 'portal-head'},
+        h('div', {class: 'mark'}, icon('seal')),
+        h('div', {class: 'grow text'},
+          h('div', {class: 'email'}, a.email || 'Not signed in'),
+          a.email ? h('div', {class: 'meta team'}, team)
+            : h('div', {class: 'meta break'}, 'Sign in with your Apple ID to see what Apple has for your team, and change it.'))),
+      left != null && h('div', {class: 'portal-quota'},
+        h('span', {class: 'meta'}, 'App IDs left'), h('span', {class: 'n'}, String(left))),
+      a.email ? portalActions()
+        : h('div', {class: 'btns'}, primary('Sign in', () => act('portal'), {disabled: busy()}))),
     card(h('div', {class: 'rows'}, row('app_ids', 'App IDs', 'apps'), row('profiles', 'Provisioning profiles', 'file'),
       row('certs', 'Certificates', 'seal', () => go('tools/certs')), row('groups', 'App groups', 'shared'),
       row('devices', 'Devices', 'phone'))),
-    a.email && portalRefresh(),
   ];
 }
 
@@ -4310,8 +4377,8 @@ function portalList(part) {
         p.add && secondary(p.add[0], p.add[1], {icon: 'plus', disabled: busy() || !list}),
         !list && !no && secondary('Load', () => act('portal'), {icon: 'refresh', disabled: busy()}),
         list && p.more && p.more(list)),
-      searchField(ui.route, list, p.by),
-      list && (list.length ? foundRows(ui.route, list, p.row, p.other)
+      searchField('portal/' + part, list, p.by),
+      list && (list.length ? foundRows('portal/' + part, list, p.row, p.other)
         : h('div', {class: 'portal-empty'}, icon('about'), h('span', null, p.none)))),
     portalRefresh(),
   ];

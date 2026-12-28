@@ -426,8 +426,18 @@ class App:
                     {"key": key, "error": listed}
             apps, apps_at = self.listing()
             have = on_iphone(apps, entries, i["apps"])
-            kept_builds = {d["build"] for d in downloads}
-            customizable = [b for b in catalog.ALL if b != catalog.CUSTOM and b in kept_builds]
+            # The customize button shows only while the very package the
+            # current choice would install from is kept here: that build,
+            # that channel (and picked version), whole and really an IPA.
+            # A kept copy of another channel or version doesn't count.
+            customizable = []
+            if choice["build"] != catalog.CUSTOM:
+                picked = choice["version"].version if choice["version"] else None
+                path = catalog.kept_path(choice["build"], choice["channel"], picked)
+                k = catalog.kept(path)
+                if k and k.get("build") == choice["build"] and k.get("channel") == choice["channel"] \
+                        and catalog.is_zip(path):
+                    customizable.append(choice["build"])
             if i["custom"] and os.path.isfile(i["custom"]["path"]):
                 customizable.append(catalog.CUSTOM)
             return {

@@ -35,7 +35,7 @@ CHANGES = {
     "delete_device": ("Removing the device", ("udid",)),
 }
 
-NONE = {"profiles": None, "groups": None, "devices": None, "left": None, "assigned": {}, "refused": {}}
+NONE = {"profiles": None, "groups": None, "devices": None, "left": None, "teams": None, "assigned": {}, "refused": {}}
 UDID = re.compile("[0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}")
 
 
@@ -83,8 +83,13 @@ class Developer:
 
     def load(self):
         """All of them. A list Apple refuses this team is said in its place,
-        with the others shown."""
+        with the others shown. How many teams the Apple ID has is read too:
+        Change team is only shown when there is another to change to."""
         p, team = self._signed_in()
+        try:
+            teams = len(p.teams())
+        except (portal.Lost, portal.PortalError):
+            teams = None
         refused, first = {}, None
         for part in PARTS:
             try:
@@ -96,7 +101,7 @@ class Developer:
                 refused[part], first = str(e), first or e
         if len(refused) == len(PARTS):
             raise first         # an expired session, say
-        self._keep(refused=refused, assigned={})
+        self._keep(refused=refused, assigned={}, teams=teams)
         return ""
 
     def _again(self, part, p, team):
