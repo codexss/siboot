@@ -43,8 +43,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 
 from . import app as app_mod
-from . import ashell, awake, bridge as bridge_mod, catalog, devportal, language, location, maps, notes, owncert, routes
-from . import sounds, state, update
+from . import ashell, awake, bridge as bridge_mod, catalog, devicekind, devportal, language, location, maps, notes, owncert, routes
+from . import photos, sounds, state, update
 from .apple import anisette
 from .device import wireguard
 from . import log as log_mod
@@ -632,7 +632,7 @@ def action(app, r, web):
     """What a tap on the page asks for. Long work runs as a task, and the page
     follows it in the state."""
     a = _s(r, "action")
-    if a not in ("answer", "check", "delete_log"):
+    if a not in ("answer", "check", "delete_log", "page_error"):
         log("page: %s" % " ".join(filter(None, (a, _s(r, "do")))))
     ok = {"ok": True}
     # `auto`: the page's own load as a tool's page opens, not a tap. `alone`: a Shortcut's command (main.run_there).
@@ -834,14 +834,28 @@ def action(app, r, web):
         if a == "anisette_export":
             return {"ok": True, "file": {"name": "anisette-config.json",
                                          "data": base64.b64encode(anisette.config_file()).decode()}}
+        if a == "page_error":
+            log("page: render failed: %s" % " ".join(_s(r, "message").split())[:300])
+            return ok
         if a == "delete_log":
             log_mod.clear()
             return ok
         if a == "save_icon":
-            path = os.path.join(state.exports(), "siboot V icon.png")
+            # The Home Screen shortcut's icon, into Photos to be picked in
+            # Shortcuts' Add to Home Screen. The copy in Files is written
+            # first either way: it is what Photos reads, and the fallback
+            # where Photos can't be used (photos.py).
+            path = os.path.join(state.exports(), "siboot V 图标.png")
             with open(path, "wb") as f:
                 f.write(pkgutil.get_data(__package__, "assets/SibootLogo.png"))
-            return {"ok": True, "message": "Icon saved in Files: On My iPhone \u203a %s \u203a siboot" % ashell.app_name()}
+            saved = photos.save(path)
+            if saved == "saved":
+                return {"ok": True, "message": "Icon saved to Photos."}
+            where = (devicekind.mine(), ashell.app_name())
+            if saved == "denied":
+                return {"ok": True, "message": "Photos access is off, so the icon was saved in "
+                                               "Files: %s \u203a %s \u203a siboot" % where}
+            return {"ok": True, "message": "Icon saved in Files: %s \u203a %s \u203a siboot" % where}
         if a == "delete_download":
             catalog.delete_kept(_s(r, "file"))
             return ok

@@ -53,10 +53,10 @@ class Bridge:
     on the main thread, where it's looked at again, so nothing touches a view
     that closed meanwhile."""
 
-    def __init__(self, objc=None, own=None):
+    def __init__(self, objc=None, own=None, page_url=""):
         self.o, self.own = objc, own
         self.lock = threading.Lock()
-        self.page_url = ""          # the page's address, for `reload_page`
+        self.page_url = page_url    # the page's address, for `reload_page`
 
     @classmethod
     def make(cls, handed=None):
@@ -65,7 +65,8 @@ class Bridge:
         if ashell.is_ashell():
             try:
                 objc = ObjC("UIKit", "WebKit")
-                return cls(objc, Own(handed["controller"], handed["web"], handed["window"]) if handed else None)
+                return cls(objc, Own(handed["controller"], handed["web"], handed["window"]) if handed else None,
+                           handed.get("url", "") if handed else "")
             except (OSError, AttributeError) as e:
                 log("page: no view of siboot's own (%s)" % e)
         if handed:
@@ -133,12 +134,14 @@ class Bridge:
 
     def reload(self, url):
         """The page again, at the #route it was at when the view still knows
-        it."""
+        it. The address is loaded afresh, never WKWebView `reload`: a page
+        whose process iOS killed may no longer answer to it (see
+        `reload_page`), and this is the white page's way back."""
         def again(own):
-            if self._address(own.web).startswith(url):
-                self.o.call(ID, own.web, "reload")
-            else:
-                self._load(own.web, url)
+            here = self._address(own.web)
+            target = here if here.startswith(url) else url
+            self.page_url = target
+            self._load(own.web, target)
         self._ask("couldn't load again", again)
 
     def _ask(self, failing, work):
@@ -163,10 +166,15 @@ class Bridge:
         """The view for the next build of an update, as plain values, and
         `close`, for when there's none; forgotten here. None when siboot has
         no view of its own."""
+        # The address it is at (#route and all) goes with it, read before
+        # it's taken: the next build loads it at once instead of waiting
+        # for the page to notice the new boot and reload itself.
+        here = self._ask("couldn't read the page's address", lambda own: self._address(own.web))
         own = self._take()
         if own is None:
             return None
-        return {"controller": own.controller, "web": own.web, "window": own.window, "close": lambda: self._close(own)}
+        return {"controller": own.controller, "web": own.web, "window": own.window,
+                "url": here or self.page_url, "close": lambda: self._close(own)}
 
     def _close(self, own):
         try:

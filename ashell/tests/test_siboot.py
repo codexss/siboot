@@ -483,6 +483,17 @@ class Handoff(unittest.TestCase):
         self.assertEqual(json.loads(files["/Documents/Account.sideconf"])["email"], "a@b.c")
         self.assertTrue(handed.pairing and handed.certificate)
 
+    def test_update_plist_keeps_a_string_holding_binary(self):
+        # A preferences value can be a string holding binary, which an XML
+        # plist can't carry: the rewrite is binary, and no change, no rewrite.
+        files = {"/prefs.plist": plistlib.dumps({"blob": "a\x01b", "keep": 1}, fmt=plistlib.FMT_BINARY)}
+        handoff.update_plist(Afc(files), "/prefs.plist", lambda d: d.__setitem__("keep", 2))
+        self.assertTrue(files["/prefs.plist"].startswith(b"bplist00"))
+        self.assertEqual(plistlib.loads(files["/prefs.plist"]), {"blob": "a\x01b", "keep": 2})
+        before = files["/prefs.plist"]
+        handoff.update_plist(Afc(files), "/prefs.plist", lambda d: None)
+        self.assertIs(files["/prefs.plist"], before, "already as wanted: not rewritten")
+
     def test_livecontainer_and_a_prompting_sidestore(self):
         src = os.path.join(scratch("lc"), "lc.ipa")
         make_ipa(src, [("Payload/L.app/Frameworks/SideStore.framework/SideStore", b"..acctFileChecksum..", 0o755)])

@@ -250,20 +250,25 @@ class FullScreen(unittest.TestCase):
         self.assertEqual(self.ui.sent("loadHTMLString:baseURL:"), [])
 
     def test_loaded_again_where_it_was(self):
+        # Loaded afresh at its #route, never WKWebView reload: a killed
+        # page process may not answer to reload (the white page).
         self.bridge.present(URL, WINDOW)
         view = self.ui.made[0]
         view.answers["URL"] = Obj("url", absoluteString=URL + "#tools/jit")
         self.bridge.reload(URL)
-        self.assertEqual(len(self.ui.sent("reload")), 1)
+        self.assertEqual(self.ui.sent("reload"), [])
+        self.assertEqual(view.answers["URL"].answers["absoluteString"], URL + "#tools/jit")
+        self.assertEqual(self.bridge.page_url, URL + "#tools/jit")
         view.answers["URL"] = None
         self.bridge.reload(URL)
-        self.assertEqual((len(self.ui.sent("reload")), len(self.ui.sent("loadRequest:"))), (1, 2))
+        self.assertEqual(len(self.ui.sent("loadRequest:")), 3)
 
     def test_handed_to_the_next_build(self):
         self.bridge.present(URL, WINDOW)
         web_view, controller = self.ui.made
         handed = self.bridge.hand_over()
         self.assertEqual((handed["controller"], handed["web"], handed["window"]), (controller, web_view, WINDOW))
+        self.assertEqual(handed["url"], URL, "the address goes with the view")
         self.assertFalse(self.bridge.shown())
         self.bridge.stop()
         self.assertIs(self.shown(), controller, "it's the next build's")
@@ -281,6 +286,7 @@ class FullScreen(unittest.TestCase):
         finally:
             ashell.is_ashell, bridge.ObjC = was
         self.assertTrue(second.shown() and second.in_front())
+        self.assertEqual(second.page_url, URL, "and the next build has it, to load at once")
         second.stop()
         self.assertEqual([made.refs for made in ui.made], [0, 0])
 

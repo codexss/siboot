@@ -224,8 +224,9 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .round:active, .pick:active { transform: scale(.97); filter: brightness(1.12); }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .btns .btn:not(.small) { flex: 1 1 auto; }
-.log-actions { display: flex; gap: 6px; flex: none; }
-.log-actions .btn.small { padding: 0 10px; }
+.log-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.log-actions .btn.small { width: 36px; padding: 0; }
+.log-actions .btn.small .icon { width: 18px; height: 18px; }
 .btn.small.pill { width: auto; min-height: 30px; padding: 0 13px; border-radius: 999px; border-color: transparent;
                   background: rgb(var(--tint) / .12); color: var(--accent); font-weight: 600; }
 .btn.small.pill .icon { width: 15px; height: 15px; }
@@ -233,6 +234,33 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
            display: inline-flex; align-items: center; gap: 4px; }
 .linkish:active { opacity: .6; }
 .linkish.small { font-size: 12px; text-align: left; color: var(--secondary); }
+
+/* Settings > Add to Home Screen: the icon itself is the save control —
+   long-press it and it lands in Photos; no separate save button. */
+.home-help { flex: 1 1 100%; display: flex; flex-direction: column; gap: 14px; padding: 16px;
+             border: 1px solid var(--hairline); border-radius: var(--r-control);
+             background: rgb(var(--tint) / .05); }
+.home-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.home-icon { position: relative; flex: none; width: 68px; height: 68px; padding: 0; border: 0;
+             border-radius: 17px; background: none; cursor: pointer;
+             -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
+.home-icon img { width: 68px; height: 68px; display: block; border-radius: 17px; object-fit: cover;
+                 border: 1px solid var(--hairline); pointer-events: none;
+                 box-shadow: 0 8px 20px rgb(var(--shadow) / .22);
+                 transition: transform .18s var(--ease); }
+.home-icon::after { content: ""; position: absolute; inset: -5px; border: 2px solid var(--accent);
+                    border-radius: 21px; opacity: 0; transform: scale(.94);
+                    transition: opacity .18s var(--ease), transform .18s var(--ease); pointer-events: none; }
+.home-icon.holding img { transform: scale(.93); }
+.home-icon.holding::after { opacity: 1; transform: none; }
+.home-title { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.home-title .strong { font-size: 17px; line-height: 1.25; }
+.home-hint { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+             background: rgb(var(--tint) / .13); color: var(--accent); font-size: 13px; font-weight: 600; }
+.home-hint .icon { width: 14px; height: 14px; }
+.home-note { display: flex; align-items: center; gap: 7px; color: var(--secondary); font-size: 13px; }
+.home-note .icon { width: 15px; height: 15px; flex: none; color: var(--positive); }
+.home-help .btns .btn { flex: 1 1 100%; }
 
 .rows { display: flex; flex-direction: column; border-radius: var(--r-control); border: 1px solid var(--hairline);
         background: rgb(var(--tint) / .03); overflow: hidden; }
@@ -832,7 +860,7 @@ const kv = (k, v) => v == null || v === '' ? null : h('div', {class: 'row', 'dat
 function button(label, onclick, o = {}) {
   const cls = 'btn ' + (o.primary ? 'primary' : 'secondary') + (o.small ? ' small' : '') + (o.danger ? ' danger' : '') + (o.cls ? ' ' + o.cls : '');
   return h('button', {class: cls, type: 'button', disabled: !!o.disabled, onclick, 'data-k': o.key, 'data-sound': o.sound,
-                      'aria-label': o.aria}, o.dots && loadDots(), o.icon && icon(o.icon), h('span', null, label));
+                      'aria-label': o.aria}, o.dots && loadDots(), o.icon && icon(o.icon), label && h('span', null, label));
 }
 const primary = (label, onclick, o = {}) => button(label, onclick, Object.assign({primary: true}, o));
 const secondary = (label, onclick, o = {}) => button(label, onclick, o);
@@ -1367,8 +1395,13 @@ async function poll() {
   } catch (e) {
     lost++;
   }
-  render();
-  pipFollow();
+  try { render(); pipFollow(); }
+  catch (e) {
+    // A render that throws must not stop the polling, and siboot's log
+    // should say what threw (web.py `page_error`).
+    fetch('api/action', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                         body: JSON.stringify({action: 'page_error', message: String(e && e.stack || e)})}).catch(() => {});
+  }
   const quick = S && (busy() || S.question || S.pairing || (S.location.playing && ui.route === 'tools/location'));
   pollTimer = setTimeout(poll, pipWanted ? 600 : document.hidden ? 5000 : quick ? 600 : 1500);
 }
@@ -3851,8 +3884,7 @@ function commandsCard() {
   const open = ui.cmdOpen;
   const head = h('button', {class: 'section-toggle', type: 'button', 'aria-expanded': open ? 'true' : 'false',
                             onclick: () => { ui.cmdOpen = !open; render(); }},
-    sectionTitle('terminal', 'Commands'), h('span', {class: 'meta said'}, COMMANDS.length),
-    icon('chevron', 'chev muted'));
+    sectionTitle('terminal', 'Commands'), icon('chevron', 'chev muted'));
   if (!open) return card(head, meta('All commands, and how Shortcuts uses them'));
   return card(head,
     h('div', {class: 'subhead'}, 'In Shortcuts'),
@@ -3913,6 +3945,39 @@ function downloadsCard() {
         ui.dlOpen ? 'Collapse' : 'Show the other ' + (all.length - 3)))]
     : meta('No downloads yet.'));
 }
+/** Add to Home Screen, unfolded: long-pressing the icon saves it to Photos
+ *  (no save button); a short tap just says so. Then the shortcut steps. */
+function homeHelp() {
+  let timer = 0, held = false;
+  const save = async () => { const j = await act('save_icon'); if (j.message) toast(j.message, !j.ok); };
+  const stop = () => { clearTimeout(timer); iconBtn.classList.remove('holding'); };
+  const fire = () => {
+    if (held) return;
+    held = true;
+    stop();
+    save();
+    setTimeout(() => { held = false; }, 900);
+  };
+  const iconBtn = h('button', {class: 'home-icon', type: 'button', 'aria-label': 'Long-press to save',
+    onpointerdown: e => { e.preventDefault(); held = false; iconBtn.classList.add('holding');
+                          timer = setTimeout(fire, 550); },
+    onpointerup: stop, onpointerleave: stop, onpointercancel: stop,
+    oncontextmenu: e => { e.preventDefault(); fire(); },
+    onclick: () => { if (!held) toast('Long-press the icon to save it to Photos.'); }},
+    h('img', {src: 'assets/SibootLogo.png', alt: '', draggable: 'false'}));
+  return h('div', {class: 'home-help'},
+    h('div', {class: 'home-head'}, iconBtn,
+      h('div', {class: 'home-title'},
+        h('div', {class: 'strong'}, 'Add to the Home Screen with a shortcut'),
+        h('span', {class: 'home-hint'}, icon('install'), 'Long-press to save'))),
+    steps(['Long-press the icon to save it to Photos.',
+           'Open Shortcuts, make a new shortcut, add the “Execute Command” action (from ' + APP() +
+             '), type sibootv as the command, and turn on “Open app”.',
+           'Name it siboot V, tap ⓘ › Add to Home Screen, and pick the icon you just saved.']),
+    h('div', {class: 'home-note'}, icon('check'), h('span', null, 'After that, tap the Home Screen icon to open siboot V.')),
+    h('div', {class: 'btns'}, secondary('Open Shortcuts', () => openLink('shortcuts://'))));
+}
+
 function settingsBody() {
   const a = S.account, d = S.device;
   const radio = (label, on, pick) => h('button', {class: 'row choice' + (on ? ' on' : ''), type: 'button', 'data-k': label, onclick: pick},
@@ -3928,7 +3993,9 @@ function settingsBody() {
     card(sectionTitle('seal', 'Developer portal'),
       h('div', {class: 'rows'}, pageRow('Team details', null, () => openSettings('portal'),
         {note: 'App IDs, profiles, certificates, app groups and devices'}))),
-    card(sectionTitle('lock', 'Anisette server'),
+    card(h('button', {class: 'section-toggle', type: 'button', 'aria-expanded': ui.aniOpen ? 'true' : 'false',
+                            onclick: () => { ui.aniOpen = !ui.aniOpen; render(); }},
+        sectionTitle('lock', 'Anisette server'), icon('chevron', 'chev muted')),
       ui.aniOpen ? [meta('Auto tries each server in turn.'),
         h('div', {class: 'rows'}, radio('Auto', !S.anisette, () => { ui.aniOpen = false; act('anisette', {url: ''}); }),
           S.anisette_servers.map(u => radio(hostOf(u), S.anisette === u,
@@ -3939,9 +4006,6 @@ function settingsBody() {
           secondary('Use', useAnisette))]
       : h('div', {class: 'rows'}, radio(S.anisette ? hostOf(S.anisette) : 'Auto', true,
           () => { ui.aniOpen = true; render(); })),
-      h('div', {class: 'btns'}, h('button', {class: 'linkish', type: 'button',
-        'aria-expanded': ui.aniOpen ? 'true' : 'false',
-        onclick: () => { ui.aniOpen = !ui.aniOpen; render(); }}, ui.aniOpen ? 'Collapse' : 'Expand')),
       h('div', {class: 'rows'}, pageRow('Client config', Object.keys(clientSaved()).length ? 'Custom' : 'Default',
         () => openSettings('anisette'), {note: 'What siboot tells Apple it is'}))),
     card(sectionTitle('phone', 'iPhone'),
@@ -3980,32 +4044,24 @@ function settingsBody() {
         h('option', {value: ''}, 'Auto'), LANGUAGES.map(([code, name]) => h('option', {value: code, selected: code === S.settings.language}, raw(name))))))),
     card(sectionTitle('sound', 'Sounds'), h('div', {class: 'rows'}, switchRow('Sound effects', 'sounds'))),
     downloadsCard(),
-    card(h('div', {class: 'section-title'}, icon('list'), h('span', {class: 'grow'}, 'Log'),
-        h('div', {class: 'log-actions'},
-          ui.log == null ? secondary('Show', loadLog, {small: true})
-          : [secondary('Reload', loadLog, {small: true}),
-             secondary('Copy', () => copyText(ui.log), {small: true}),
-             secondary('Delete', () => localPopup({title: 'Delete the log?', ok: 'Delete', danger: true,
-               message: 'The log file is deleted. A new one starts with the next thing siboot V does.',
-               onok: async () => { const j = await act('delete_log'); if (j.ok) { ui.log = ''; render(); } }}),
-               {small: true, danger: true}),
-             secondary('Hide', () => { ui.log = null; render(); }, {small: true})])),
+    card(h('button', {class: 'section-toggle', type: 'button', 'aria-expanded': ui.log != null ? 'true' : 'false',
+                            onclick: () => { if (ui.log == null) loadLog(); else { ui.log = null; render(); } }},
+        sectionTitle('list', 'Log'), icon('chevron', 'chev muted')),
       meta('Never includes passwords or codes.'),
+      ui.log != null && h('div', {class: 'log-actions'},
+        secondary('', loadLog, {small: true, icon: 'refresh', aria: 'Refresh the log'}),
+        secondary('', () => copyText(ui.log), {small: true, icon: 'shared', aria: 'Copy'}),
+        secondary('', () => localPopup({title: 'Delete the log?', ok: 'Delete', danger: true,
+          message: 'The log file is deleted. A new one starts with the next thing siboot V does.',
+          onok: async () => { const j = await act('delete_log'); if (j.ok) { ui.log = ''; render(); } }}),
+          {small: true, danger: true, icon: 'trash', aria: 'Delete'})),
       ui.log != null && h('pre', {class: 'log'}, raw(ui.log) || 'Empty.'),
       h('div', {class: 'rows'}, pageRow('Report a problem', null, () => openReport(), {icon: 'warn', note: 'As an issue on GitHub, with the log'}))),
     card(sectionTitle('power', raw('siboot V ' + S.version)), taskBox('about'),
-      h('div', {class: 'rows'}, pageRow('Add to Home Screen', null,
-        () => { ui.homeHelp = !ui.homeHelp; render(); },
-        {icon: 'plus', note: 'A shortcut that opens siboot V, with its icon'})),
-      ui.homeHelp && [steps(['Save the icon, then open Shortcuts and make a new shortcut.',
-                              'Add a-Shell’s “Run command” action and type sibootv.',
-                              'Turn on “Open app”, and name the shortcut siboot V.',
-                              'Tap ⓘ, then “Add to Home Screen”, and pick the saved icon.']),
-        h('div', {class: 'btns'},
-          secondary('Save the icon', () => act('save_icon'), {icon: 'share'}),
-          secondary('Open Shortcuts', () => openLink('shortcuts://'), {icon: 'out'}))],
       h('div', {class: 'btns'},
         secondary('Check for updates', () => act('update'), {disabled: busy()}),
+        secondary('Add to Home Screen', () => { ui.homeHelp = !ui.homeHelp; render(); }),
+        ui.homeHelp && homeHelp(),
         secondary('Quit siboot V', () => localPopup({title: 'Quit siboot V?', ok: 'Quit', danger: true,
           message: (S.location.at ? 'This iPhone goes back to its own location. ' : '') + 'Type sibootv in ' + APP() + ' to open it again.',
           onok: async () => { quit = true; await act('quit'); }}), {danger: true}))),

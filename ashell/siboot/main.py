@@ -832,12 +832,15 @@ def begin(steps, running):
 def open_page(bridge, running, restarted, moved, page=""):
     """The page, full screen, or in a-Shell's browser where that can't be.
     After an update it's there already, in the view the build before left or
-    in the browser, and loads itself again, unless siboot's port `moved`. A
-    build before that used the browser: the page is full screen from now on."""
+    in the browser. The new build loads the address it was at (handed over
+    with the view) at once: left to itself the page only notices the new
+    boot on its next poll, and sits white meanwhile. A build before that
+    used the browser: the page is full screen from now on."""
     url = running.url() + ("#" + page if page else "")
     if bridge.shown():
-        if moved:
-            bridge.load(url)
+        if moved or restarted:
+            here = getattr(bridge, "page_url", "")
+            bridge.load(here if here.startswith(running.url()) and not page else url)
     elif not bridge.present(url, ashell.context()) and (moved or not restarted):
         show_page(url)
     if not restarted:
