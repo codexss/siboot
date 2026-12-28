@@ -1,13 +1,14 @@
-"""siboot's release notes, as About › Release notes and the update's "What's
-new" show them: SideInstaller's version log (ReleaseNotes.swift). SideInstaller
-reads GitHub's releases; siboot's are ashell/CHANGELOG.md, published beside
-the build, so they're a newer version's too."""
+"""siboot V's improvement log in Chinese, as About › Release notes and the
+update's "What's new" show it: ashell/CHANGELOG.md, published beside the
+build, so it's a newer version's too. The original siboot's own release
+notes stay one tap away at the top of the page (ORIGINAL)."""
 
 import re
 
 from . import http
 
 PAGE = "https://github.com/vaeann/siboot/blob/main/ashell/CHANGELOG.md"
+ORIGINAL = "https://github.com/FrizzleM/siboot/blob/main/ashell/CHANGELOG.md"
 
 INLINE = re.compile(r"\*\*(?P<strong>.+?)\*\*|`(?P<code>[^`]+)`|\[(?P<text>[^\]]+)\]\((?P<to>https?://[^)\s]+)\)"
                     r"|(?P<url>https?://[^\s<>()]+[^\s<>().,;:!?])")

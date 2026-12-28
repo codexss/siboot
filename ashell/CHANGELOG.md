@@ -1,93 +1,81 @@
-# siboot's release notes
+# siboot V 改进日志
 
-About › Release notes shows them, newest first.
+「关于 › 版本说明」和更新横幅的「新功能」显示这里，最新在前。这是 siboot V 的中文改进日志；原版 siboot 的更新日志在页面顶部入口。
 
-## 2.6.0 (December 2026)
+## 2.6.0 (2026年12月)
 
-- **Customize an app before it's signed**: its name, icon, version and identifier, files shared in the Files app, older
-  iOS versions allowed, extensions left out, and tweaks (`.dylib`, `.deb` or a zipped `.framework`) put into it. What
-  you chose is applied again when siboot signs the app for a refresh.
-- **Sign with a certificate of your own**: a `.p12` and its `.mobileprovision`, or an order from sideinstaller.net.
-- **Location spoofing** (Tools › Location): set this iPhone's location from a map, a search or a saved place, play a GPX,
-  KML or GeoJSON route, or plan one to drive at each street's speed limit, cycle or walk. It needs the Developer Disk
-  Image, as JIT does.
-- **Side by Side** (Tools): install SideInstaller, SideStore, LiveContainer, AltStore or an IPA on someone else's iPhone,
-  on the same Wi-Fi network.
-- **Ten languages**: English, Spanish, Italian, French, Portuguese (Brazil), Turkish, Vietnamese, Simplified Chinese,
-  Japanese and Korean. siboot goes by the iPhone's, or the one picked in Settings.
-- **Installs and tools go on** when you open another app or lock the iPhone.
-- **More commands for Shortcuts**: `siboot install`, `apps`, `location`, `places`, `route`, `pairing`, `devmode` and
-  `loopback`.
-- **Several Apple IDs**: add more in Settings and pick the one to sign with. A refresh uses the one that signed each app.
-- **Settings › Developer portal**: your team's App IDs, provisioning profiles, app groups, devices and certificates.
-- **Sources** marks what's installed and what has an update, shows an app's screenshots and what's new, and keeps a
-  source's apps when it can't be fetched.
-- **Sideloaded apps** shows each app's provisioning profile, and the ones no app uses.
-- **JIT** shows the app it's on for, how much memory it was given, and a button that quits it.
-- Downloads that drop go on from where they stopped.
-- **Report a problem** opens an issue on GitHub with the log filled in, without names, addresses or identifiers.
-- Release notes in About, and a note on Install when a newer siboot is out.
-- siboot's page is full screen in a-Shell.
-- `siboot refresh` works from a Shortcut's Execute Long Command, with its progress.
-- The anisette server's client config can be read from the server, changed, imported and exported.
-- Device IP in Settings, for a LocalDevVPN whose addresses were changed.
-- Sound effects, which Silent Mode mutes and Settings turns off.
+### siboot V 改进
 
-### Fixed
+- **开发者门户打开快很多**：先显示上次的列表，后台刷新，读好一张换一张；免费账号不再每次读团队。
+- **命令返回跟随语言**：`sibootv apps`、`refresh` 等命令的返回和报错按设置语言显示，中文全中文。
+- **设置页自动查本机回环**：打开设置就查状态，不用再点「检查连接」。
+- **简体中文界面**，全屏显示、没有 a-Shell 工具栏；命令是 `sibootv`，安装和更新来自 vaeann 的仓库。SideStore、LiveContainer、SideInstaller 三包是 vaeann 的调校版，带 (v) 标记。
+- **免回环直连**：配对文件里有 Lockdown 记录时，不开回环软件也能直连本机安装、续签、写入配对；纯蜂窝时可自动开启个人热点借地址。Lockdown 与 RemotePairing 两种记录分开标记，配对页一行看清能不能免回环、能不能开回环。
+- **顶部状态分清路线**：免回环、回环通、回环不通、回环已关闭、连接失败、尚未配对等状态，写明 Wi-Fi 下可用、纯蜂窝需开个人热点、蜂窝下需开飞行模式；下面一行是设备名和 iOS 版本。
+- **登录验证码不再连发**：发过码就停下等输入，不自动换服务器、换身份重来；验证码弹窗先出来，验码超时原地重试同一个码。
+- **多个 Apple ID**：设置里三行显示当前账号，标题右边点切换图标选账号或添加；只有一个团队时不显示「更换团队」，多团队时点了立刻选、选完生效。
+- **开发者门户半屏页**：盖在设置上打开，团队、App ID 名额、证书、设备等列表在半屏内进出，右上角完成关闭。
+- **外观**：雾粉、暖灰粉、奶茶粉三主题，主色和副色可自定义，工具图标跟主色染色，默认豆沙粉图标。
+- **自定义入口在包卡片右边**：选好或下载完 IPA 后，包卡片右边出现调参图标，改过带小圆点；没选包或没下载完不显示。
+- **设置展开收起统一**：Anisette 服务器、命令、日志都是标题行箭头展开收起；日志的刷新、复制、删除改成图标按钮。
+- **添加到主屏幕**：长按图标保存到相册，再到快捷指令里新建，之后点主屏幕图标打开 siboot V。
+- **更新横幅按钮居右**：「新功能」在左、「更新」在右，靠卡片右边对齐。
 
-- Starting could take 20 seconds when a name lookup was slow.
-- Closing a finished message also closed the last install's remaining steps.
-- Links in an IPA that lead out of the app are left out of what's signed.
-- A certificate's long name no longer runs under its button.
+### 跟进原版 2.6.0
 
-## 2.5.0 (December 2026)
+- **签名之前自定义应用**：改名称、图标、版本和包名，选文件共享、允许更旧的 iOS、去掉扩展、注入插件；续签时照样应用。
+- **导入自己的证书签名**：.p12 证书加描述文件，不用 Apple ID。
+- **定位**（工具 › 定位）：地图选点、搜索、保存地点、播放 GPX 路线。
+- **给别人装**（工具 › 给别人装）：同一 Wi-Fi 下给另一台 iPhone 装应用。
+- **十种语言**，跟随系统或在设置里选；安装和工具切到后台也能继续。
+- **更多快捷指令命令**：install、apps、location、places、route、pairing、devmode、loopback。
+- **软件源**标出已安装和有更新的应用，看截图和更新内容；下载断了从断处继续。
+- **问题报告**：在 GitHub 开 issue 并带上脱敏日志。
 
-- **No VPN needed** with a pairing file made on a computer that holds a lockdown record. Loopback is then the backup.
-- Sign-in gets past Apple's errors -20970 and -29004, and says why Apple couldn't be reached.
-- Pairing takes five tries for the code, works on a Wi-Fi with IPv6 alone, and says what to do when no port answers.
-- The pairing file is written into every copy of an app.
-- **Pause to switch VPNs**, for where Apple is only reached through another VPN.
-- An app made for a newer iOS is stopped before it's signed, and Cancel ends a download at once.
-- Import a certificate made on another device.
-- Sources lists the versions your iOS runs.
-- A search in JIT, and siboot's colors in Settings.
+### 修复
 
-### Fixed
+- 更新重启后设置页白屏回来太慢：新版启动主动加载页面，白屏自救改重新加载地址。
+- 写配对文件给 LiveContainer 时偏好文件报错：写回改二进制格式，装着二进制内容的值不再炸。
+- 检查连接点了没反应：按钮显示正在检查，查完吐司报结果。
+- 选颜色时工具图标不变色：染色参数对上粉色图标。
 
-- iOS 27.3 was read as 28.3.
-- A disk image cut short was kept as if it were whole.
+## 2.5.0 (2026年12月)
 
-## 2.4.0 (December 2026)
+- **免回环**：电脑生成的配对文件带 Lockdown 记录时，不用回环软件也能连接，回环作退路。
+- 登录绕过苹果的 -20970 和 -29004，连接不上时说清原因；-29004 自动换身份重试。
+- 配对验证码可试五次，纯 IPv6 的 Wi-Fi 也能配对；配对文件写入每个应用副本。
+- 暂停切换 VPN，苹果只能经另一个 VPN 到达时用。
+- 为更新 iOS 做的应用提前拦下，取消下载立即停。
+- 导入别的设备做的证书；软件源按 iOS 版本筛选；JIT 里可搜索；设置里可选颜色。
 
-- **iOS 17 to 26**: siboot connects with a pairing file made on a computer.
-- JIT serves apps as StikDebug does, with a script for each app, and turns it on for apps inside LiveContainer.
-- JIT works below iOS 26.4, with Xcode's personalized disk image.
-- SideInstaller is handed the certificate it was signed with.
+## 2.4.0 (2026年12月)
 
-## 2.3.0 (December 2026)
+- iOS 17 到 26：用电脑做的配对文件连接。
+- JIT 和 StikDebug 一样给应用用，LiveContainer 里的应用也能开；低于 iOS 26.4 用 Xcode 的个性化磁盘镜像。
+- SideInstaller 拿到签它用的证书。
 
-- **Loopback through WireGuard**, now that LocalDevVPN is gone from the App Store.
+## 2.3.0 (2026年12月)
 
-## 2.2.0 (December 2026)
+- 回环走 WireGuard，LocalDevVPN 下架后也能用。
 
-- **Mobile Data Mode** (beta), for when there's no Wi-Fi around.
+## 2.2.0 (2026年12月)
 
-## 2.1.1 (December 2026)
+- 蜂窝数据模式（测试版）：没有 Wi-Fi 时用。
 
-- SideStore's certificate opens when SideStore wrote it with an empty password.
-- JIT's disk image comes from jsDelivr when GitHub doesn't answer.
+## 2.1.1 (2026年12月)
 
-## 2.1.0 (December 2026)
+- SideStore 用空密码写的证书也能打开。
+- GitHub 没回应时，JIT 磁盘镜像从 jsDelivr 取。
 
-- **`siboot refresh`**, for a Shortcut that refreshes your apps.
-- Pairing goes on after iOS stopped a-Shell, and lists what to check when “Pair with siboot” doesn't show.
-- An IPA's Apple Watch app, and what macOS adds to IPAs, are left out of signing.
+## 2.1.0 (2026年12月)
 
-## 2.0.1 (December 2026)
+- 跟进原版 2.1.0，细节见页面顶部的原版更新日志。
 
-- Signing in with a code Apple sends by text message or call works.
-- siboot runs in a-Shell mini too.
+## 2.0.1 (2026年12月)
 
-## 2.0.0 (December 2026)
+- 苹果短信或电话验证码登录可用。
+- a-Shell mini 里也能运行。
 
-- siboot runs in a-Shell.
+## 2.0.0 (2026年12月)
+
+- siboot 在 a-Shell 里运行。

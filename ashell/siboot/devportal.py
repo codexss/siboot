@@ -5,12 +5,21 @@ changes to it. Certificates are changed in Tools › Certificates.
 Every change is one of the page's tasks. It asks Apple, whose own words are
 shown when it refuses, then that list is read again. The App IDs and the
 certificates are the lists Tools › Entitlements and Tools › Certificates show;
-the rest is the state's `portal`."""
+the rest is the state's `portal`.
+
+The lists are kept on disk per Apple ID and team (`portal-cache-<team>.json`
+in the account's folder): opening the portal shows them at once and reads
+them again behind the page, two lists at a time, each shown as it lands."""
 
 import base64
+import json
+import os
 import re
+import threading
+import time
 
-from .apple import portal
+from . import state
+from .apple import accounts, portal
 from .log import line as log
 from .sign import bundle
 
@@ -38,6 +47,55 @@ CHANGES = {
 NONE = {"profiles": None, "groups": None, "devices": None, "left": None, "teams": None, "assigned": {}, "refused": {}}
 UDID = re.compile("[0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}")
 
+# The cache's shape: each list's entries and the fields the page reads of
+# them (str, num, bool, or [str]). Anything else on disk is no cache.
+_FIELDS = {
+    "app_ids": {"id": str, "identifier": str, "name": str, "expires": "num", "capabilities": [str], "grouped": bool},
+    "certs": {"serial": str, "name": str, "expires": "num", "current": bool},
+    "profiles": {"id": str, "name": str, "uuid": str, "identifier": str, "kind": str, "managed": bool,
+                 "expires": "num"},
+    "groups": {"id": str, "identifier": str, "name": str},
+    "devices": {"id": str, "udid": str, "name": str, "kind": str, "status": str, "disabled": bool},
+}
+
+
+def _fits(value, kind):
+    if kind is str:
+        return isinstance(value, str)
+    if kind is bool:
+        return type(value) is bool
+    if kind == "num":
+        return type(value) in (int, float)
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _list_ok(part, value):
+    return value is None or (isinstance(value, list) and all(
+        isinstance(e, dict) and all(_fits(e.get(k), kind) for k, kind in _FIELDS[part].items()) for e in value))
+
+
+def _cache_ok(data, email, team_id):
+    """A cache read from disk, checked whole: its Apple ID and team, every
+    list's shape, the counts. An old or damaged one is simply not used."""
+    if not isinstance(data, dict) or data.get("version") != 1:
+        return False
+    if data.get("email") != email or data.get("team") != team_id:
+        return False
+    if not all(_list_ok(part, data.get(part)) for part in PARTS):
+        return False
+    shown = data.get("portal")
+    if not isinstance(shown, dict):
+        return False
+    if any(shown.get(part) != data.get(part) for part in ("profiles", "groups", "devices")):
+        return False
+    if not all(shown.get(k) is None or type(shown.get(k)) is int for k in ("left", "teams")):
+        return False
+    refused, assigned = shown.get("refused"), shown.get("assigned")
+    return (isinstance(refused, dict)
+            and all(k in PARTS and isinstance(v, str) for k, v in refused.items())
+            and isinstance(assigned, dict)
+            and all(isinstance(k, str) and _fits(v, [str]) for k, v in assigned.items()))
+
 
 class Refused(ValueError):
     """What Apple needn't be asked: said by siboot itself."""
@@ -58,6 +116,70 @@ class Developer:
         with self.app.lock:
             self.app._keep(portal=dict(self.app.i["portal"] or NONE, **parts))
 
+    # ------------------------------------------------------------ the cache
+
+    @staticmethod
+    def _cache_path(account, team_id):
+        safe = re.sub(r"[^A-Za-z0-9-]", "-", team_id)
+        return account.path("portal-cache-%s.json" % safe)
+
+    def _read_cache(self, account, team_id):
+        try:
+            with open(self._cache_path(account, team_id), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return None
+        return data if _cache_ok(data, account.email, team_id) else None
+
+    def _write_cache(self, account, team_id):
+        """The lists as the page shows them now, kept for the next opening.
+        A cache that can't be written is only a slower opening next time."""
+        with self.app.lock:
+            shown = self.app.i["portal"]
+            if shown is None:
+                return
+            data = {"version": 1, "email": account.email, "team": team_id,
+                    "app_ids": self.app.i["app_ids"], "certs": self.app.i["certs"],
+                    "profiles": shown["profiles"], "groups": shown["groups"], "devices": shown["devices"],
+                    "portal": shown}
+        try:
+            state.write_private(self._cache_path(account, team_id), json.dumps(data))
+        except (OSError, TypeError, ValueError) as e:
+            log("portal: the cache couldn't be kept: %s" % e)
+
+    def remember(self):
+        """Keeps the lists as they stand for the Apple ID and team in use:
+        after Tools › Certificates read its list outside the portal."""
+        account = accounts.in_use()
+        team = self._saved_team(account.home) if account else None
+        if account and team:
+            self._write_cache(account, team[0])
+
+    @staticmethod
+    def _saved_team(home):
+        """The team saved for the Apple ID in `home`: (id, name, free or
+        None), as app.saved_team reads it."""
+        lines = [l.strip() for l in state.read_text(os.path.join(home, "team")).splitlines()]
+        if not lines or not lines[0]:
+            return None
+        kind = lines[2] if len(lines) > 2 else ""
+        return lines[0], lines[1] if len(lines) > 1 else "", True if kind == "free" else False if kind == "paid" else None
+
+    def show_cached(self):
+        """The last lists read for the Apple ID and team in use, shown at
+        once when siboot starts or the Apple ID changes; the portal reads
+        them again behind the page as it opens. With the app's lock, or
+        before anything else runs."""
+        account = accounts.in_use()
+        team = self._saved_team(account.home) if account else None
+        data = self._read_cache(account, team[0]) if account and team else None
+        if data is None:
+            return
+        shown = dict(data["portal"])
+        if team[2] is True:
+            shown["teams"] = 1          # a free Apple ID has the one team
+        self.app.i.update(app_ids=data["app_ids"], certs=data["certs"], portal=shown)
+
     def _listed(self, part, key, value):
         """One entry of a list the page shows."""
         with self.app.lock:
@@ -67,41 +189,108 @@ class Developer:
             raise Refused("It isn't in the list any more. Reload it.")
         return found
 
-    def read(self, part, p, team):
-        """One list from Apple."""
-        self.app.status("Reading the %s" % PARTS[part])
+    def _fetch(self, part, p, team):
+        """One list from Apple, as what the page is shown of it. Nothing is
+        shown here: `load` reads two at a time in their own threads and
+        shows each as it lands, from its own thread."""
         if part == "app_ids":
             listed, left = p.app_ids_and_room(team.id)
-            self.app._keep(app_ids=[{"id": a.id, "identifier": a.identifier, "name": a.name, "expires": a.expires,
-                                     "capabilities": portal.capabilities(a.features),
-                                     "grouped": a.features.get(portal.APP_GROUPS) is True} for a in listed])
-            self._keep(left=left if team.free else None)
-        elif part == "certs":
-            self.app._keep(certs=[c.json() for c in p.certificate_list(team.id)])
+            return {"app_ids": [{"id": a.id, "identifier": a.identifier, "name": a.name, "expires": a.expires,
+                                 "capabilities": portal.capabilities(a.features),
+                                 "grouped": a.features.get(portal.APP_GROUPS) is True} for a in listed],
+                    "left": left if team.free else None}
+        if part == "certs":
+            return {"certs": [c.json() for c in p.certificate_list(team.id)]}
+        return {part: getattr(p, part)(team.id)}
+
+    def _show(self, part, got, account, team):
+        """One list just read, shown and kept."""
+        if part in ("app_ids", "certs"):
+            self.app._keep(**{part: got[part]})
+            if part == "app_ids":
+                self._keep(left=got["left"])
         else:
-            self._keep(**{part: getattr(p, part)(team.id)})
+            self._keep(**got)
+        with self.app.lock:
+            refused = (self.app.i["portal"] or {}).get("refused") or {}
+        if part in refused:
+            self._keep(refused={k: v for k, v in refused.items() if k != part})
+        self._write_cache(account, team.id)
+
+    def read(self, part, p, team, account=None):
+        """One list from Apple, shown and kept (Tools › Entitlements, and a
+        list read again after a change)."""
+        self.app.status("Reading the %s" % PARTS[part])
+        self._show(part, self._fetch(part, p, team), account or p.account, team)
+
+    def _batch(self, parts, p, team):
+        """Two lists read at once: {part: (what was read, or the error)}.
+        The portal and its connection are safe to ask from two threads
+        (http.Client is, and the anisette headers are one cached set under
+        their lock); showing and keeping happen in `load`'s thread. A
+        cancelled load stops waiting: the reads are only reads, and what
+        they bring is dropped."""
+        got = {}
+
+        def fetch(part):
+            try:
+                got[part] = (self._fetch(part, p, team), None)
+            except Exception as e:      # said in `load`, in the lists' order
+                got[part] = (None, e)
+
+        threads = [threading.Thread(target=fetch, args=(part,), daemon=True, name="portal-" + part)
+                   for part in parts]
+        for t in threads:
+            t.start()
+        while any(t.is_alive() for t in threads):
+            self.app.check_cancel()
+            time.sleep(0.02)
+        return got
 
     def load(self):
-        """All of them. A list Apple refuses this team is said in its place,
-        with the others shown. How many teams the Apple ID has is read too:
-        Change team is only shown when there is another to change to."""
+        """All of them, two at a time, each shown and kept as it lands. A
+        list Apple refuses this team is said in its place, with the others
+        shown; one already shown from the cache stays shown. How many teams
+        the Apple ID has: a free one has the one, and isn't asked; a paid
+        one's is read after the lists, so the cached count shows meanwhile
+        and is brought up to date behind the page."""
         p, team = self._signed_in()
-        try:
-            teams = len(p.teams())
-        except (portal.Lost, portal.PortalError):
-            teams = None
-        refused, first = {}, None
-        for part in PARTS:
-            try:
-                self.read(part, p, team)
-            except portal.Lost:
-                raise
-            except portal.PortalError as e:
-                log("portal: the %s: %s" % (PARTS[part], e))
-                refused[part], first = str(e), first or e
+        account = p.account
+        with self.app.lock:
+            shown = self.app.i["portal"] or {}
+            teams = 1 if team.free else shown.get("teams")
+            had = {part: (self.app.i[part] if part in ("app_ids", "certs") else shown.get(part)) is not None
+                   for part in PARTS}
+        refused, lost = {}, None
+        parts = list(PARTS)
+        for at in range(0, len(parts), 2):
+            batch = parts[at:at + 2]
+            self.app.status("Reading the %s" % PARTS[batch[0]])
+            got = self._batch(batch, p, team)
+            for part in batch:
+                read, error = got[part]
+                if error is None:
+                    self._show(part, read, account, team)
+                elif isinstance(error, portal.Lost):
+                    lost = lost or error
+                elif isinstance(error, portal.PortalError):
+                    log("portal: the %s: %s" % (PARTS[part], error))
+                    refused[part] = error
+                else:
+                    raise error
+            if lost is not None:
+                raise lost              # no connection: the rest would say the same
         if len(refused) == len(PARTS):
-            raise first         # an expired session, say
-        self._keep(refused=refused, assigned={}, teams=teams)
+            raise refused[parts[0]]     # an expired session, say; what's shown stays
+        if not team.free:
+            try:
+                teams = len(p.teams())
+            except (portal.Lost, portal.PortalError):
+                pass                    # the cached count stands
+        # A refused list that was already shown stays shown, not refused.
+        self._keep(refused={part: str(e) for part, e in refused.items() if not had[part]},
+                   assigned={}, teams=teams)
+        self._write_cache(account, team.id)
         return ""
 
     def _again(self, part, p, team):
@@ -115,6 +304,7 @@ class Developer:
                 self.app._keep(app_ids=None)
             else:
                 self._keep(**{part: None})
+            self._write_cache(p.account, team.id)
 
     def change(self, name, *args):
         """One of CHANGES; what it says when it's done."""
@@ -145,10 +335,11 @@ class Developer:
         a = self._listed("app_ids", "id", app_id)
         return portal.AppId(a["id"], a["identifier"], a["name"], {portal.APP_GROUPS: a["grouped"]}, a["expires"])
 
-    def _assigned(self, app_id, groups):
+    def _assigned(self, app_id, groups, p, team):
         with self.app.lock:
             now = (self.app.i["portal"] or NONE)["assigned"]
             self._keep(assigned=dict(now, **{app_id: sorted(groups)}))
+        self._write_cache(p.account, team.id)
 
     def read_groups(self, p, team, app_id):
         """The app groups an App ID has now. Apple lists them nowhere but in
@@ -156,14 +347,14 @@ class Developer:
         tap. They're known before others are set in their place."""
         entitlements = bundle.profile_plist(p.profile(team.id, self._app(app_id))).get("Entitlements")
         groups = entitlements.get("com.apple.security.application-groups") if isinstance(entitlements, dict) else None
-        self._assigned(app_id, [g for g in groups if isinstance(g, str)] if isinstance(groups, list) else [])
+        self._assigned(app_id, [g for g in groups if isinstance(g, str)] if isinstance(groups, list) else [], p, team)
         return None, ""
 
     def set_groups(self, p, team, app_id, identifiers):
         app = self._app(app_id)
         ids = [self._listed("groups", "identifier", g)["id"] for g in identifiers]
         p.set_groups(team.id, app, ids)
-        self._assigned(app_id, identifiers)
+        self._assigned(app_id, identifiers, p, team)
         log("portal: %s has %s" % (app.identifier, ", ".join(identifiers) or "no app group"))
         return "app_ids", ("“%s” has %s now. An app gets them once it's signed and installed again (My apps › Refresh)."
                            % (app.name, "%d app group%s" % (len(ids), "" if len(ids) == 1 else "s") if ids

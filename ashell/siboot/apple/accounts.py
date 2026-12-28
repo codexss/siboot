@@ -70,5 +70,15 @@ def forget(home):
             os.remove(state.path(os.path.join(home, name)))
         except OSError:
             pass
+    try:
+        names = os.listdir(state.path(home) if home else state.home())
+    except OSError:
+        names = []
+    for name in names:                  # the developer portal's cached lists
+        if name.startswith("portal-cache-") and name.endswith(".json"):
+            try:
+                os.remove(state.path(os.path.join(home, name)))
+            except OSError:
+                pass
     if account is not None and state.settings()["apple_id"] == account.email:
         use("")

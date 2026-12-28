@@ -153,7 +153,7 @@ class SignOut(Apple):
         go = threading.Event()
         self.addCleanup(go.set)
         self.assertTrue(self.siboot.spawn_task("apps", "Refreshing", lambda a: go.wait(5) and ""))
-        for action in ("sign_out", "forget_team"):
+        for action in ("sign_out", "change_team"):
             self.assertEqual(self.act(action), {"ok": False, "message": app_mod.BUSY})
         self.assertEqual(gsa.Account.load().email, "old@example.com")
         go.set()
@@ -205,9 +205,82 @@ class SignOut(Apple):
             self.act(load)
             self.assertEqual(self.ended()["error"], "")
         self.assertEqual(self.siboot.snapshot()["account"]["team"], "TEAM123456")
-        self.act("forget_team")
+        other = portal.Team("OTHER12345", "Work", "", False)
+        self.patch(app_mod.App, "portal", lambda a, apple: mock.Mock(teams=lambda: [TEAM, other]))
+        self.act("change_team")
+        q = self.until(lambda: self.siboot.snapshot()["question"], "the team choice")
+        self.siboot.answer(q["id"], "Paid · Work (OTHER12345)")
+        self.assertEqual(self.ended()["error"], "")
         s = self.siboot.snapshot()
-        self.assertEqual((s["certs"], s["app_ids"], s["account"]["team"]), (None, None, ""))
+        self.assertEqual((s["certs"], s["app_ids"], s["account"]["team"]), (None, None, "OTHER12345"))
+
+
+class ChangeTeam(Apple):
+    """Change team asks now: the pick signs at once, cancelling or Apple
+    not answering keeps the team there was."""
+
+    OTHER = portal.Team("OTHER12345", "Work", "", False)
+
+    def setUp(self):
+        super().setUp()
+        state.write_private(state.path("team"), "TEAM123456\nTest\nfree")
+        self.siboot = app_mod.App()
+        self.teams = [TEAM, self.OTHER]
+
+        class Portal:
+            account = gsa.Account.load()
+
+            def teams(_):
+                if isinstance(self.teams, Exception):
+                    raise self.teams
+                return self.teams
+
+            certificate_list = lambda _, team: [portal.CertSummary(
+                "SERIAL-" + team, "siboot", 1900000000, True)]
+            app_ids_and_room = lambda _, team: ([portal.AppId("A-" + team, "a." + team, "A", {}, 0)], None)
+            profiles = groups = devices = lambda _, team: []
+
+        self.patch(app_mod.App, "portal", lambda a, apple: Portal())
+
+    def pick(self, reply, **r):
+        self.assertEqual(self.act("change_team", **r), {"ok": True})
+        q = self.until(lambda: self.siboot.snapshot()["question"], "the team choice")
+        self.siboot.answer(q["id"], reply)
+        return q
+
+    def test_the_pick_signs_at_once(self):
+        q = self.pick("Paid · Work (OTHER12345)")
+        # The team there was is marked in the choice.
+        self.assertEqual(q["options"], ["Free · Test (TEAM123456) ✓", "Paid · Work (OTHER12345)"])
+        self.assertEqual(self.ended()["error"], "")
+        s = self.siboot.snapshot()
+        self.assertEqual((s["account"]["team"], s["account"]["free"]), ("OTHER12345", False))
+        self.assertEqual(app_mod.saved_team(), ("OTHER12345", "Work", False))
+
+    def test_cancelling_keeps_the_team(self):
+        self.act("certs")
+        self.assertEqual(self.ended()["error"], "")
+        self.pick(None)
+        self.assertEqual(self.ended()["error"], "")
+        s = self.siboot.snapshot()
+        self.assertEqual(s["account"]["team"], "TEAM123456")
+        self.assertEqual([c["serial"] for c in s["certs"]], ["SERIAL-TEAM123456"])
+        self.assertEqual(app_mod.saved_team(), ("TEAM123456", "Test", True))
+
+    def test_apple_not_answering_keeps_the_team(self):
+        self.teams = portal.Lost("connection reset")
+        self.act("change_team")
+        self.assertIn("lost the connection to Apple", self.ended()["error"])
+        self.assertEqual(self.siboot.snapshot()["account"]["team"], "TEAM123456")
+        self.assertEqual(app_mod.saved_team(), ("TEAM123456", "Test", True))
+
+    def test_from_the_portal_its_lists_are_read_for_the_new_team(self):
+        self.pick("Paid · Work (OTHER12345)", portal=True)
+        self.assertEqual(self.ended()["error"], "")
+        s = self.siboot.snapshot()
+        self.assertEqual([c["serial"] for c in s["certs"]], ["SERIAL-OTHER12345"])
+        self.assertEqual([a["id"] for a in s["app_ids"]], ["A-OTHER12345"])
+        self.assertEqual(s["portal"]["teams"], 2)
 
 
 class Certificates(Apple):

@@ -378,6 +378,7 @@ class App:
             self.i["device"].update(paired=True, udid=record.peer.udid, name=record.peer.name,
                                     model=record.peer.model, imported=record.imported or "", **ways_of(record))
         self._show_accounts()
+        self.developer.show_cached()
         try:
             os.remove(install.signed_path())
         except OSError:
@@ -1501,10 +1502,12 @@ class App:
     def portal(self, apple):
         return portal_mod.Portal(apple[0], apple[1])
 
-    def team(self, apple):
-        """The team that signs: saved, or asked once when Apple lists several."""
+    def team(self, apple, again=False):
+        """The team that signs: saved, or asked once when Apple lists several.
+        `again` (Change team) asks even with one saved, and only the pick is
+        saved: cancelling, or Apple not answering, keeps the saved team."""
         saved = saved_team(apple[1].home)
-        if saved and saved[2] is not None:
+        if saved and saved[2] is not None and not again:
             return portal_mod.Team(saved[0], saved[1], "", saved[2])
         self.status("Reading your developer teams")
         teams = self.portal(apple).teams()
@@ -1512,7 +1515,8 @@ class App:
             raise Failure("This Apple ID has no developer team.")
         team = teams[0]
         if len(teams) > 1:
-            labels = ["%s · %s (%s)" % ("Free" if t.free else "Paid", t.name, t.id) for t in teams]
+            labels = ["%s · %s (%s)%s" % ("Free" if t.free else "Paid", t.name, t.id,
+                                           " ✓" if saved and t.id == saved[0] else "") for t in teams]
             pick = self.choose("Which team signs?", "Free teams' apps last 7 days, paid teams' a year.", labels)
             if pick not in labels:
                 raise Cancelled("Cancelled.")
@@ -1525,7 +1529,24 @@ class App:
             except OSError:
                 pass
             self._show_accounts()
+            if again:
+                # Another team's lists aren't this one's: the new team's
+                # cached ones show, and are read again as their page opens.
+                self._apple_changed()
         return team
+
+    def change_team(self, refresh_portal=False):
+        """Settings › Apple ID and the portal's Change team: asked now, and
+        the pick signs from then on. Cancelling keeps the team there was.
+        From the portal, its lists are read again for the new team."""
+        self.mobile.require_internet("apple")
+        try:
+            self.team(self.apple(), again=True)
+        except Cancelled:
+            return ""
+        if refresh_portal:
+            return self.developer.load()
+        return ""
 
     def sign_in_handoff(self, apple, team, cert):
         """What SideStore and Madeira take over with a sign-in."""
@@ -2394,6 +2415,7 @@ class App:
         team = self.team(apple)
         self.status("Reading the certificates")
         self._keep(certs=[c.json() for c in self.portal(apple).certificate_list(team.id)])
+        self.developer.remember()
         return ""
 
     def use_certificate(self, data, password):
@@ -2509,6 +2531,7 @@ class App:
             with self.lock:
                 if self.i["certs"] is not None:
                     self.i["certs"] = [c for c in self.i["certs"] if c["serial"] != serial]
+            self.developer.remember()
         return "Revoked."
 
     def export_certificate(self, password):
@@ -2631,7 +2654,7 @@ class App:
     def load_app_ids(self):
         """Tools › Entitlements: the team's App IDs."""
         apple = self.apple()
-        self.developer.read("app_ids", self.portal(apple), self.team(apple))
+        self.developer.read("app_ids", self.portal(apple), self.team(apple), apple[1])
         return ""
 
     def add_capabilities(self, app_id, capabilities):
@@ -2661,9 +2684,11 @@ class App:
 
     def _apple_changed(self):
         """What's listed from Apple isn't so any more (an install registers an
-        App ID, another team has others): read again as its page opens. With
-        the lock."""
+        App ID, another team has others): the last lists read for this Apple
+        ID and team are shown meanwhile, and read again as their page opens.
+        With the lock."""
         self.i["certs"] = self.i["app_ids"] = self.i["portal"] = None
+        self.developer.show_cached()
 
     def load_jit_apps(self):
         """Tools › JIT: the apps that can be debugged (get-task-allow), with
@@ -2933,20 +2958,6 @@ class App:
             return {"server": gsa.host_of(server), "fields": {"clientInfo": info["client_info"].strip(),
                                                               "userAgent": info["user_agent"].strip()}}
         raise Failure("The anisette server didn't say: %s" % failed)
-
-    def forget_team(self):
-        """Another team of the Apple ID in use is asked for the next time. Its
-        certificates and App IDs aren't this one's."""
-        with self.lock:
-            if self.working():
-                raise Failure(BUSY)
-            account = accounts.in_use()
-            try:
-                os.remove(account.path("team") if account else state.path("team"))
-            except OSError:
-                pass
-            self._show_accounts()
-            self._apple_changed()
 
     def forget_pairing(self):
         self.drop_session()

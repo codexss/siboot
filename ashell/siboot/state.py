@@ -142,3 +142,32 @@ def save_settings(patch):
         _merge(s, patch)
         write_private(path("settings.json"), json.dumps(s))
     return s
+
+
+def remember_language(code):
+    """The language the page last came in (web.page): what a command answers in
+    while Settings' language is Auto, the page's own guess from the browser
+    being the one a command has no browser to make."""
+    if code in language.NAMES and read_text("page-language").strip() != code:
+        try:
+            write_private(path("page-language"), code)
+        except OSError:
+            pass
+
+
+def spoken_language():
+    """The language a command answers in: Settings' choice, else the page's
+    (remembered), else this iPhone's as a-Shell reports it, else the
+    terminal's ($LANG), else English."""
+    chosen = settings()["language"]
+    if chosen:
+        return chosen
+    remembered = read_text("page-language").strip()
+    if remembered in language.NAMES:
+        return remembered
+    from . import ashell
+    system = ashell.languages()
+    if system:
+        return language.asked(",".join(system))
+    env = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    return language.asked(env.replace("_", "-")) if env else "en"

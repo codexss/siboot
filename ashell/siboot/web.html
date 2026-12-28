@@ -119,6 +119,7 @@ a { color: var(--accent); text-decoration: none; }
 .grow { flex: 1; min-width: 0; }
 .strong { font-weight: 600; }
 .meta { color: var(--secondary); font-size: 13px; }
+.meta.centered { text-align: center; }
 .positive { color: var(--positive); } .warning { color: var(--warning); } .negative { color: var(--negative); }
 .break { overflow-wrap: anywhere; }
 .note { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -145,6 +146,7 @@ a { color: var(--accent); text-decoration: none; }
 .brand h1 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 600; }
 .brand .sub { color: var(--secondary); font-size: 15px; margin-top: -4px; }
 .dotline { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--secondary); }
+.dotline.centered { display: flex; justify-content: center; }
 .brand .device { color: var(--secondary); font-size: 13px; margin-top: -4px; }
 .brand .note { color: var(--secondary); font-size: 15px; font-style: italic; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; transition: color .5s; }
@@ -166,10 +168,13 @@ a { color: var(--accent); text-decoration: none; }
 .field.picker { padding-left: 10px; }
 .field.packcard { padding: 12px 16px; }
 .appicon.pack { width: 44px; height: 44px; border-radius: 11px; }
+.packname { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.packname .strong { min-width: 0; }
+.packname .badge { margin-left: 0; flex: none; }
 .customize-btn { flex: none; align-self: center; width: 44px; display: flex; align-items: center; justify-content: center;
                  padding: 2px 0; background: none; border: 0; color: var(--accent); cursor: pointer; }
-.customize-btn .disc { position: relative; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center;
-                       justify-content: center; background: rgb(var(--tint) / .12); border: 1px solid rgb(var(--tint) / .25); }
+.customize-btn .disc { position: relative; width: 38px; height: 38px; display: flex; align-items: center;
+                       justify-content: center; }
 .customize-btn.changed .disc::after { content: ''; position: absolute; top: 1px; right: 1px; width: 9px; height: 9px;
                                       border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
 .customize-btn:active { transform: scale(.95); }
@@ -223,6 +228,7 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .btn:active:not(:disabled), .tool-tile:active, .row.choice:active, .field.picker:active:not(:disabled),
 .round:active, .pick:active { transform: scale(.97); filter: brightness(1.12); }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.btns.right { justify-content: flex-end; }
 .btns .btn:not(.small) { flex: 1 1 auto; }
 .log-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .log-actions .btn.small { width: 36px; padding: 0; }
@@ -268,11 +274,26 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
        text-align: left; background: none; border: 0; border-bottom: 1px solid var(--hairline); }
 .row:last-child { border-bottom: 0; }
 .row.choice.on { background: rgb(var(--tint) / .09); }
-/* Settings › Apple IDs: the one in use filled whole with the main color
-   (Ann's pick), white words on it; it follows the picked main color. */
-.row.choice.account.on { background: var(--blue); color: rgb(var(--onFill-c)); }
-.row.choice.account.on .meta { color: rgb(var(--onFill-c) / .85); }
-.row.choice.account.on .accent { color: inherit; }
+/* Settings › Apple ID: three rows as usual; the switch button by the title
+   turns the card into the account list, the one in use tinted with a check
+   disc (Ann's pick). Colors follow the theme through --tint/--accent. */
+.acct-switch { flex: none; width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0; border-radius: 50%;
+               background: rgb(var(--tint) / .1); color: var(--accent); display: grid; place-items: center; padding: 0; }
+.acct-switch .icon { width: 21px; height: 21px; }
+.acct-switch:active:not(:disabled) { transform: scale(.94); }
+.acct-switch:disabled { opacity: .4; }
+/* Each account is its own box, as in the team picker: the one in use
+   tinted with a themed outline and check disc, the rest raised with a
+   pale outline. Same border width both ways, so nothing shifts. */
+.acct-list { display: flex; flex-direction: column; gap: 10px; }
+.row.choice.account { padding: 14px 16px; background: var(--raised);
+                      border: 1.5px solid var(--hairline2); border-radius: 16px; }
+.row.choice.account.on { background: rgb(var(--tint) / .08); border-color: rgb(var(--tint) / .75); }
+.acct-check { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--blue);
+              color: rgb(var(--onFill-c)); display: grid; place-items: center; }
+.acct-check .icon { width: 16px; height: 16px; stroke-width: 2.4; }
+.row.choice.account.add { padding: 10px 14px; background: none; border: 1px solid var(--hairline);
+                          border-radius: var(--r-control); color: var(--accent); font-weight: 600; }
 .rows.theme-row { flex-direction: row; }
 .theme-row .row { flex: 1; width: auto; justify-content: center; gap: 4px; padding: 10px 4px;
                   border-bottom: 0; border-right: 1px solid var(--hairline); text-align: center; }
@@ -379,6 +400,9 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 .task .line { display: flex; gap: 10px; align-items: flex-start; }
 .task .line > .icon { width: 20px; height: 20px; margin-top: 1px; }
 .task .msg { font-size: 15px; overflow-wrap: anywhere; }
+/* Ann: the developer portal loading lines sit in the middle, spinner and all. */
+.task.centered .line { justify-content: center; }
+.task.centered .grow { flex: 0 1 auto; text-align: center; }
 .x { background: none; border: 0; color: var(--muted); padding: 0; margin-left: auto; display: grid; }
 .x .icon { width: 18px; height: 18px; }
 
@@ -756,6 +780,7 @@ const ICONS = {
   back: 'M14.5 5.5 8 12l6.5 6.5',
   chevron: 'M9.5 5.5 16 12l-6.5 6.5',
   updown: 'M8 9.5l4-4 4 4M8 14.5l4 4 4-4',
+  swap: 'M4 8h12.5M13 4.5 16.5 8 13 11.5M20 16H7.5M11 12.5 7.5 16l3.5 3.5',
   up: 'M12 19V5.5M6.5 11 12 5.5l5.5 5.5',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
@@ -1317,7 +1342,7 @@ const ui = {
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
   search: {}, history: null, unsaved: null, page: '', groups: null, draft: {}, client: null, asking: false, slid: false,
-  custom: null, open: {}, tweak: null, pair: null, checking: false,
+  custom: null, open: {}, tweak: null, pair: null, checking: false, acctList: false,
   // Tools › Location: what's typed in its search, what that found, and which way its map shows
   place: {text: '', asking: false, found: null, match: null, way: 0},
   // Tools › Side by Side: its app picker, the address typed, what it knows of the network
@@ -1655,7 +1680,7 @@ function track(old, next) {
   if (old.apps && !next.apps) { delete ui.loaded.myapps; delete ui.loaded['tools/apps']; }
   if (old.certs && !next.certs) delete ui.loaded['tools/certs'];
   if (old.app_ids && !next.app_ids) delete ui.loaded['tools/entitlements'];
-  if (old.portal && !next.portal) delete ui.loaded.portal;
+  if (old.portal && !next.portal) delete ui.loaded['settings/portal'];
   if (next.run.running) ui.runPopup = false;
   else if (old.run.running && (next.run.error ? !cancelled(next.run.error) : stepsLeft(next.run.done))) ui.runPopup = true;
   const t = old.task, n = next.task;
@@ -1773,6 +1798,7 @@ function render() {
   }
   const r = ui.route;
   const entering = built !== r;
+  const fromSettings = !!built && built.startsWith('settings');
   if (entering) {
     const dir = built === 'waiting' || built === null ? 'fade' : direction(built, r);
     // What was done on the portal's pages isn't said again once they've been left.
@@ -1782,16 +1808,24 @@ function render() {
     }
     built = r;
     ui.search = {};
+    if (r !== 'settings') ui.acctList = false;
     if (r === 'install') skeleton(['top', 'header', 'update', 'app', 'req', 'surface', 'advanced', 'footer'], dir);
     else if (r === 'tools') skeleton(['top', 'title', 'grid'], dir);
     else if (r === 'settings') skeleton(['top', 'header', 'body', 'footer'], dir);
     else skeleton(['top', 'header', 'body'], dir);
   }
+  // The portal's lists are cached: shown as they are, read again behind
+  // the page each time it opens (and the tools pages that share two).
+  if (ui.wasPortal && ui.portal === null) delete ui.loaded['settings/portal'];
+  if (entering) for (const k of ['tools/certs', 'tools/entitlements']) if (k !== r) delete ui.loaded[k];
   if (entering || ui.reach !== S.device.reach) autoload(r);
   if (ui.portal !== null) autoload('settings/portal');
   ui.wasPortal = ui.portal !== null;
   // A source that couldn't be fetched is fetched again as Sources opens.
   if (entering && r === 'tools/sources' && !S.refreshing && S.sources.some(s => s.error)) act('sources_refresh', null, true);
+  // Settings shows the backup connection's state: checked as the tab opens
+  // (not from its own subpages), since a working direct connection skips it.
+  if (entering && r === 'settings' && !fromSettings && !busy()) act('check', {backup: true}, true);
   if (entering && r === 'tools/side') side('look', null, true).then(j => { ui.side.net = j; render(); });
   const J = JSON.stringify;
   const jobs = [];
@@ -1877,12 +1911,12 @@ function autoload(r) {
   const a = S.account, near = S.device.paired && !['network', 'loopback', 'failed'].includes(S.device.reach);
   // `auto`: not a tap, so on mobile data alone it doesn't ask for Mobile Data Mode (and isn't run).
   const load = (action, when) => { if (when) { ui.loaded[r] = true; act(action, {auto: true}, true); } };
-  if (r.startsWith('settings/portal')) load('portal', S.portal == null && a.email);
+  if (r.startsWith('settings/portal')) load('portal', !!a.email);
   if (r === 'myapps' || r === 'tools/apps') load('apps', S.apps == null && near);
   if (r === 'tools/jit') load('jit_apps', S.jit_apps == null && near);
   if (r === 'tools/pairing') load('targets', S.targets == null && near);
-  if (r === 'tools/certs') load('certs', S.certs == null && a.email);
-  if (r === 'tools/entitlements') load('app_ids', S.app_ids == null && a.email);
+  if (r === 'tools/certs') load('certs', !!a.email);
+  if (r === 'tools/entitlements') load('app_ids', !!a.email);
 }
 
 function topBar(backLabel, backRoute) {
@@ -1931,8 +1965,8 @@ function updateBanner() {
       meta(S.update === S.version ? 'A newer build of siboot ' + S.update + ' is out.' : 'siboot ' + S.update + ' is out. You have ' + S.version + '.')),
       h('button', {class: 'x', type: 'button', 'aria-label': 'Close', onclick: () => { S.update = null; render(); act('update_dismiss'); }}, icon('close'))),
     taskBox('about'),
-    h('div', {class: 'btns'}, primary('Update', () => act('update'), {small: true, disabled: busy()}),
-      secondary('What’s new', openNotes, {small: true})));
+    h('div', {class: 'btns right'}, secondary('What’s new', openNotes, {small: true}),
+      primary('Update', () => act('update'), {small: true, disabled: busy()})));
 }
 
 /** The app picked, which opens the others there are; `open` in `at` says whether they show. */
@@ -1974,7 +2008,8 @@ function packageRow(b) {
                                          (!picked || x.version === picked.version));
   return h('div', {class: 'field packcard', 'data-k': 'package'},
     h('img', {class: 'appicon pack', src: appArt(b.key), alt: ''}),
-    h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, b.short),
+    h('div', {class: 'grow text'}, h('div', {class: 'packname'}, h('span', {class: 'strong ellipsis'}, b.short),
+        h('span', {class: 'badge'}, 'Package')),
       h('div', {class: 'meta ellipsis'}, [f && f.version, f && fmtSize(f.size)].filter(Boolean).join(' · '))),
     customizeBtn(b.key, b.short));
 }
@@ -2174,7 +2209,7 @@ function advanced() {
     disabled: S.run.running, onclick}, h('div', {class: 'grow text'}, h('div', {class: 'strong'}, title),
     sub && h('div', {class: 'meta'}, sub)), on && icon('check', 'accent'));
   let body;
-  if (!v) body = h('div', {class: 'dotline'}, spinner(), 'Loading versions');
+  if (!v) body = h('div', {class: 'dotline centered'}, spinner(), 'Loading versions');
   else if (v.error) body = [h('p', {class: 'error'}, v.error), secondary('Try again', () => { ui.versionsAsked = null; act('load_versions'); }, {small: true})];
   else body = [h('div', {class: 'rows'}, row('latest', 'Latest', '', !picked, () => pick(null, null)),
     v.list.map((rel, i) => row(rel.url, rel.version, fmtDay(rel.date), !!picked && picked.url === rel.url, () => pick(i, rel)))),
@@ -2509,7 +2544,7 @@ function taskBox(tool) {
   const dismiss = () => { S.task = null; render(); act('dismiss'); };
   if (t.running) {
     const stoppable = ['pairing', 'jit', 'location', 'install', 'about', 'signing'].includes(tool);
-    return h('div', {class: 'task', 'data-k': 'task'}, h('div', {class: 'line'}, spinner(), h('div', {class: 'grow text'},
+    return h('div', {class: tool === 'portal' ? 'task centered' : 'task', 'data-k': 'task'}, h('div', {class: 'line'}, spinner(), h('div', {class: 'grow text'},
       h('div', {class: 'strong'}, t.title), t.status && h('div', {class: 'meta'}, t.status)),
       stoppable && secondary('Cancel', () => act('cancel_task'), {small: true})), t.progress != null && bar(t.progress));
   }
@@ -3604,7 +3639,7 @@ function aboutBody() {
 function loadNotes(again) {
   if (ui.notes && !again) return;
   ui.notes = {};
-  act('notes', null, true).then(j => { ui.notes = j.ok ? {list: j.notes, page: j.page} : {error: j.message}; render(); });
+  act('notes', null, true).then(j => { ui.notes = j.ok ? {list: j.notes, page: j.page, original: j.original} : {error: j.message}; render(); });
 }
 function notesBody() {
   const n = ui.notes;
@@ -3618,7 +3653,10 @@ function notesBody() {
     : h('div', {class: 'note ' + kind, style: '--d:' + Math.min(depth, 3)}, pieces.map(piece));
   const tag = v => v.version === S.version.split('-')[0] ? h('span', {class: 'tag'}, 'Installed')
                  : newer(v.version, S.version) && h('span', {class: 'tag accent'}, 'New');
-  return [n.list.map(v => card(h('div', {class: 'section-title', 'data-k': v.version}, h('span', null, v.version), tag(v),
+  return [card(h('div', {class: 'rows'}, pageRow('Original release notes', null,
+      () => openLink(n.original || 'https://github.com/FrizzleM/siboot/blob/main/ashell/CHANGELOG.md'),
+      {icon: 'out', note: "FrizzleM's siboot, in English"}))),
+    n.list.map(v => card(h('div', {class: 'section-title', 'data-k': v.version}, h('span', null, v.version), tag(v),
       h('span', {class: 'grow'}), h('span', {class: 'meta'}, v.date)), v.blocks.map(block))),
     h('div', {class: 'btns'}, secondary('Open on GitHub', () => openLink(n.page), {icon: 'out'}))];
 }
@@ -3663,7 +3701,7 @@ function settingsPage() {
   const wg = S.loopback.wireguard;
   return {title: 'Settings', body: settingsBody, of: [S.account, S.accounts, S.anisette, S.anisette_servers, S.device, S.downloads,
     S.settings, S.signing, ui.pair, ui.importing, ui.log, ui.aniOpen, ui.cmdOpen, ui.dlOpen, ui.homeHelp, ui.anisetteUrl,
-    taskFor('settings'), taskFor('signing'), taskFor('about'), S.version, busy(),
+    taskFor('settings'), taskFor('signing'), taskFor('about'), S.version, busy(), ui.acctList,
     wg && wg.error]};
 }
 
@@ -3888,10 +3926,9 @@ function commandsCard() {
   if (!open) return card(head, meta('All commands, and how Shortcuts uses them'));
   return card(head,
     h('div', {class: 'subhead'}, 'In Shortcuts'),
-    steps(['Add the “Run command” action from a-Shell.',
-           'Type the command, like sibootv refresh.',
-           'Turn on “Open app”, or the command can’t run.']),
-    meta('siboot V has to be open in a-Shell for a command to run. Words in capitals are yours to replace. ' +
+    steps(['Add the “Execute Command” action from a-Shell mini.',
+           'Fill in the command after it, like sibootv refresh.']),
+    meta('Words in capitals are yours to replace. ' +
          'The same commands work in the a-Shell terminal.'),
     h('div', {class: 'subhead'}, 'All commands'),
     h('div', {class: 'rows'}, COMMANDS.map(([cmd, what]) =>
@@ -4013,7 +4050,7 @@ function settingsBody() {
         kv('Paired', d.paired ? raw(d.name || d.imported) || 'Yes' : 'No'),
         kv('Connection', reachText(d)),
         d.backup && kv('Backup connection',
-                       d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? 'On · ' + d.via : 'On') : 'Off'),
+                       d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? d.via + ' connected' : 'Turned on') : 'Turned off'),
         S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
         (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'On (beta)' : 'Offered when you start something'),
         kv('Developer Mode', d.devmode == null ? 'Not checked' : d.devmode ? 'On' : 'Off')),
@@ -4074,26 +4111,35 @@ function settingsBody() {
 
 // Settings › Apple ID: the saved ones (apple/accounts.py), a tap on one making it the one in use, as in SideInstaller.
 function accountCard() {
-  const a = S.account, several = S.accounts.length > 1;
+  const a = S.account;
   const signs = x => !x.team ? 'Its team is asked for when it’s used.' :
     (x.free == null ? '' : x.free ? 'Free · ' : 'Paid · ') + x.team;
-  return card(sectionTitle('person', several ? 'Apple IDs' : 'Apple ID'),
-    several ? [meta('Installs and the tools use the one with the check mark. Refreshing an app uses the one that signed it.'),
-      h('div', {class: 'rows'}, S.accounts.map(x => {
-        const on = x.email === a.email;
-        return h('button', {class: 'row choice account' + (on ? ' on' : ''), type: 'button', 'data-k': x.email, 'aria-pressed': String(on), disabled: busy(),
-                            onclick: () => { if (!on || !x.team) act('account_use', {email: x.email}); }},
-          h('div', {class: 'grow text'}, h('div', {class: 'strong break'}, x.email), h('div', {class: 'meta break'}, signs(x))),
-          on && icon('check', 'accent'));
-      }))]
-    : a.email ? h('div', {class: 'rows'}, kv('Apple ID', a.email), kv('Team', a.team ? raw(a.team) : ''),
-                  kv('Type', a.free == null ? '' : a.free ? 'Free' : 'Paid'))
-              : meta('Not signed in.'),
+  if (!a.email) return card(sectionTitle('person', 'Apple ID'),
+    h('p', {class: 'meta centered'}, 'Not signed in'),
+    h('div', {class: 'btns'}, secondary('Sign in', () => act('account_add'), {disabled: busy()})));
+  if (ui.acctList) return card(sectionTitle('person', 'Switch Apple ID'),
+    h('div', {class: 'acct-list'}, S.accounts.map(x => {
+      const on = x.email === a.email;
+      return h('button', {class: 'row choice account' + (on ? ' on' : ''), type: 'button', 'data-k': x.email,
+                          'aria-pressed': String(on), disabled: busy(),
+                          onclick: () => { ui.acctList = false;
+                            if (!on || !x.team) act('account_use', {email: x.email}); else render(); }},
+        h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, x.email),
+          h('div', {class: 'meta ellipsis'}, signs(x))),
+        on && h('span', {class: 'acct-check'}, icon('check')));
+    }),
+    h('button', {class: 'row choice account add', type: 'button', 'data-k': 'add', disabled: busy(),
+                 onclick: () => { ui.acctList = false; act('account_add'); }},
+      icon('plus'), h('span', {class: 'grow'}, 'Add an Apple ID'))));
+  const swap = h('button', {class: 'acct-switch', type: 'button', 'aria-label': 'Switch Apple ID',
+                            disabled: busy(), onclick: () => { ui.acctList = true; render(); }}, icon('swap'));
+  return card(sectionTitle('person', 'Apple ID', swap),
+    h('div', {class: 'rows'}, kv('Apple ID', a.email), kv('Team', a.team ? raw(a.team) : ''),
+      kv('Type', a.free == null ? '' : a.free ? 'Free' : 'Paid')),
     h('div', {class: 'btns'},
-      secondary(a.email ? 'Add an Apple ID' : 'Sign in', () => act('account_add'), {icon: a.email ? 'plus' : null, disabled: busy()}),
       a.team && S.portal && S.portal.teams > 1 &&
-        secondary('Change team', () => act('forget_team'), {disabled: busy()}),
-      a.email && secondary('Sign out', () => localPopup({title: 'Sign out of ' + a.email + '?', ok: 'Sign out', danger: true,
+        secondary('Change team', () => act('change_team'), {disabled: busy()}),
+      secondary('Sign out', () => localPopup({title: 'Sign out of ' + a.email + '?', ok: 'Sign out', danger: true,
         message: 'Installed apps keep working until they expire. Refreshing the ones it signed needs it again.',
         onok: () => act('sign_out', {email: a.email})}), {danger: true, disabled: busy()})));
 }
@@ -4313,7 +4359,7 @@ const portalActions = () => {
     secondary(t && t.running ? 'Refreshing' : 'Refresh data', () => act('portal'),
               {icon: t && t.running ? null : 'refresh', dots: !!(t && t.running), disabled: busy()}),
     S.portal && S.portal.teams > 1 &&
-      secondary('Change team', () => act('forget_team').then(j => { if (j.ok) act('portal'); }), {disabled: busy()}));
+      secondary('Change team', () => act('change_team', {portal: true}), {disabled: busy()}));
 };
 function portalBody() {
   const a = S.account, t = taskFor('portal'), known = !!S.portal;

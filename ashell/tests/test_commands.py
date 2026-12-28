@@ -86,6 +86,29 @@ class Words(Base):
             code, said = self.siboot(*wrong.split())
             self.assertEqual((code, said), (2, main.USAGE + "\n"), wrong)
 
+    def test_chinese_answers(self):
+        """A command answers in the page's language: apps' days, refresh, places, Loopback, the usage."""
+        state.save_settings(dict(state.settings(), language="zh-Hans"))
+        day, now = 86400, time.time()
+        listed = [dict(name=n, bundle_id="a." + n, expires=e and now + e * day + 60)
+                  for n, e in (("Old", -2), ("Soon", 0.5), ("One", 1), ("Later", 6.4), ("None", 0))]
+        self.patch(app_mod.App, "load_apps", lambda a: a._keep(apps=listed) or "")
+        self.assertEqual(self.siboot("apps"), (0, "Old：已过期（a.Old）\nSoon：剩余不到 1 天（a.Soon）\n"
+                                                 "One：剩余 1 天（a.One）\nLater：剩余 6 天（a.Later）\n"
+                                                 "None：没有描述文件（a.None）\n"))
+        self.patch(app_mod.App, "refresh", lambda a, only: "Refreshed Quick.")
+        self.assertEqual(self.siboot("refresh"), (0, "已续签 Quick。\n"))
+        self.patch(app_mod.App, "refresh", lambda a, only: (_ for _ in ()).throw(app_mod.Failure("Turn on Loopback.")))
+        self.assertEqual(self.siboot("refresh"), (1, "无法续签：请打开回环。\n"))
+        self.assertEqual(self.siboot("places", "add", "Home", "48.8584, 2.2945"), (0, "已保存 Home。\n"))
+        there = self.runs(**{"api/action": {"ok": True, "on": True, "message": ""}})
+        self.assertEqual(self.siboot("loopback"), (0, "已开启\n"))
+        code, said = self.siboot("apps", "all")
+        self.assertEqual(code, 2)
+        self.assertIn("sibootv apps\n  查看应用和剩余天数", said)
+        state.save_settings(dict(state.settings(), language="en"))
+        self.assertEqual(self.siboot("loopback"), (0, "on\n"), "English stays English")
+
     def test_a_place(self):
         location.Location(None).save_place("Home", LOUVRE)
         place = lambda text: commands.place(text, "Can't go")

@@ -52,7 +52,7 @@ def run(argv, folder, there):
     try:
         return KNOWN[argv[0]](argv[1:], folder, there)
     except Usage:
-        main.say(main.USAGE)
+        main.say(main.usage(), as_is=True)
         return 2
     except Refused as why:
         main.say(str(why))
@@ -210,9 +210,16 @@ def listed(s):
     lines = []
     for a in s.get("apps") or []:
         left = (a["expires"] - now) / 86400
-        days = "no profile" if not a["expires"] else "expired" if left <= 0 else \
-            "less than a day left" if left < 1 else "%d day%s left" % (left, "" if int(left) == 1 else "s")
-        lines.append("%s: %s (%s)" % (a["name"], days, a["bundle_id"]))
+        if not a["expires"]:
+            lines.append("%s: no profile (%s)" % (a["name"], a["bundle_id"]))
+        elif left <= 0:
+            lines.append("%s: expired (%s)" % (a["name"], a["bundle_id"]))
+        elif left < 1:
+            lines.append("%s: less than a day left (%s)" % (a["name"], a["bundle_id"]))
+        elif int(left) == 1:
+            lines.append("%s: 1 day left (%s)" % (a["name"], a["bundle_id"]))
+        else:
+            lines.append("%s: %d days left (%s)" % (a["name"], left, a["bundle_id"]))
     return "\n".join(lines) or "No sideloaded apps."
 
 

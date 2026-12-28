@@ -160,6 +160,7 @@ def page(accept=""):
     them already. `accept`: the browser's Accept-Language."""
     s = state.settings()
     lang = s["language"] or language.asked(accept)
+    state.remember_language(lang)       # a command answers in it too (state.spoken_language)
     words = json.dumps(language.table(lang), ensure_ascii=False).replace("<", "\\u003c")     # never ends the script
     # The saved theme too, so warm/cocoa don't flash mist before state lands.
     scheme, colour = {"warm": ("dark", "#241a1e"), "cocoa": ("dark", "#2a1e1a")}.get(
@@ -782,7 +783,8 @@ def action(app, r, web):
                 return {"ok": True, "url": link, "paste": paste, "where": where}
             return {"ok": True, "details": made.details, "error": made.error, "lines": len(made.lines)}
         if a == "notes":
-            return {"ok": True, "notes": notes.read(catalog.client(20), update.bases()), "page": notes.PAGE}
+            return {"ok": True, "notes": notes.read(catalog.client(20), update.bases()), "page": notes.PAGE,
+                    "original": notes.ORIGINAL}
         if a == "update_dismiss":
             app.dismiss_update()
             return ok
@@ -816,9 +818,11 @@ def action(app, r, web):
         if a == "sign_out":
             app.sign_out(_s(r, "email"))
             return ok
-        if a == "forget_team":
-            app.forget_team()
-            return ok
+        if a == "change_team":
+            # From the portal its lists are read again for the team picked.
+            portal = r.get("portal") is True
+            return task("portal" if portal else "settings", "Reading your developer teams",
+                        lambda x: x.change_team(portal))
         if a == "forget_pairing":
             app.forget_pairing()
             return ok

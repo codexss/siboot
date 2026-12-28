@@ -17,7 +17,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from helpers import rmtree  # noqa: E402
-from siboot import language, state, web  # noqa: E402
+from siboot import ashell, language, state, web  # noqa: E402
 
 SIBOOT = os.path.dirname(os.path.abspath(language.__file__))
 OTHERS = [code for code in language.NAMES if code != "en"]
@@ -306,6 +306,31 @@ class Page(unittest.TestCase):
         state.save_settings(dict(state.settings(), language="xx"))
         self.assertEqual(state.settings()["language"], "")
         self.assertIn(b'<html lang="it" ', web.page("it-IT"))
+
+    def test_a_command_answers_in_the_pages_language(self):
+        self.assertEqual(state.spoken_language(), "en")
+        web.page("zh-CN,zh;q=0.9")      # Auto: the page's guess is remembered for commands
+        self.assertEqual(state.spoken_language(), "zh-Hans")
+        state.save_settings(dict(state.settings(), language="en"))
+        self.assertEqual(state.spoken_language(), "en", "Settings' choice comes first")
+        state.save_settings(dict(state.settings(), language="ja"))
+        self.assertEqual(state.spoken_language(), "ja")
+        state.save_settings(dict(state.settings(), language=""))
+        os.remove(state.path("page-language"))
+        saved = ashell.languages
+        ashell.languages = lambda: ["fr-FR", "en"]
+        try:
+            self.assertEqual(state.spoken_language(), "fr", "else this iPhone's languages")
+            ashell.languages = lambda: []
+            env = {k: os.environ.pop(k, None) for k in ("LC_ALL", "LANG")}
+            os.environ["LANG"] = "ko_KR.UTF-8"
+            try:
+                self.assertEqual(state.spoken_language(), "ko", "else the terminal's")
+            finally:
+                del os.environ["LANG"]
+                os.environ.update({k: v for k, v in env.items() if v is not None})
+        finally:
+            ashell.languages = saved
 
     def test_safaris_page_comes_in_it_too(self):
         english, italian = web.certificate_page("", "KEY"), web.certificate_page("it", "KEY")

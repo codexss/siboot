@@ -118,6 +118,26 @@ def _run(args, timeout=10, data=None):
         return None
 
 
+def languages():
+    """This iPhone's languages, most wanted first (NSLocale's
+    preferredLanguages), for a command answering in the page's language while
+    Settings leaves it on Auto and the page hasn't said (state.py). [] outside
+    a-Shell, and where the runtime won't say."""
+    if not is_ashell():
+        return []
+    try:
+        from .objc import ID, ObjC
+        o = ObjC()
+        pool = o.pool()
+        try:
+            found = o.call(ID, o.cls("NSLocale"), "preferredLanguages")
+            return [text for text in (o.text(item) for item in o.items(found)) if text]
+        finally:
+            o.drain(pool)
+    except Exception:
+        return []
+
+
 def context():
     """What runs this command, as a-Shell names it to ios_system: its window's
     identifier, or Shortcuts without one (EXTENSION, LONG_COMMAND and a

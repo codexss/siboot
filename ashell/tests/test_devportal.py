@@ -10,13 +10,14 @@ import datetime
 import os
 import plistlib
 import sys
+import threading
 import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_tools import Case  # noqa: E402
-from siboot import app as app_mod, http, web  # noqa: E402
+from siboot import app as app_mod, http, state, web  # noqa: E402
 from siboot.apple import gsa, portal  # noqa: E402
 
 UDID = "00008140-001122334455001C"
@@ -41,6 +42,10 @@ class Apple:
         self.down = False
         self.free = True
         self.left = 8
+        self.delays = {}            # call -> seconds it takes to answer
+        self.events = []            # (call, "start"/"end", when)
+        self.active = self.most = 0
+        self.lock = threading.Lock()
         self.app_ids = [self.app_id("A1", "com.example.one", "One", {"APG3427HIY": True, "push": False,
                                                                      "dataProtection": "", "inAppPurchase": True}),
                         self.app_id("A2", "com.example.two", "Two", {"gameCenter": True})]
@@ -67,14 +72,24 @@ class Apple:
         sent = plistlib.loads(body)
         for k in ("clientId", "protocolVersion", "requestId", "userLocale"):
             sent.pop(k)
-        self.asked.append((call, {k: v for k, v in sent.items() if k != "teamId"}))
-        if self.down:
-            raise http.HttpError("connection reset")
-        if call in self.refuse:
-            code, words = self.refuse[call]
-            return Answer(plistlib.dumps({"resultCode": code, "userString": words}))
-        assert call == "listTeams" or sent["teamId"] == "TEAM123456", sent
-        return Answer(plistlib.dumps(dict(getattr(self, call.split("/")[-1])(sent) or {}, resultCode=0)))
+        with self.lock:
+            self.asked.append((call, {k: v for k, v in sent.items() if k != "teamId"}))
+            self.active += 1
+            self.most = max(self.most, self.active)
+            self.events.append((call, "start", time.monotonic()))
+        try:
+            time.sleep(self.delays.get(call, 0))
+            if self.down:
+                raise http.HttpError("connection reset")
+            if call in self.refuse:
+                code, words = self.refuse[call]
+                return Answer(plistlib.dumps({"resultCode": code, "userString": words}))
+            assert call == "listTeams" or sent["teamId"] == "TEAM123456", sent
+            return Answer(plistlib.dumps(dict(getattr(self, call.split("/")[-1])(sent) or {}, resultCode=0)))
+        finally:
+            with self.lock:
+                self.active -= 1
+                self.events.append((call, "end", time.monotonic()))
 
     def last(self, *without):
         """The last thing asked that wasn't a list."""
@@ -217,11 +232,21 @@ class Lists(Portal):
         self.assertEqual(s["account"]["team_name"], "Test")
 
     def test_how_many_teams_the_apple_id_has(self):
-        self.done("portal")          # the team in use is saved, so no asking
+        self.at.free = False
+        self.done("portal")          # the team in use is saved, so no asking which
+        self.at.more_teams = [{"teamId": "TEAM654321", "name": "Other", "type": "Individual",
+                               "memberships": [{"name": "Apple Developer Program"}]}]
+        self.done("portal")          # a paid one's count is read again behind the lists
+        self.assertEqual(self.state["portal"]["teams"], 2)
+
+    def test_a_free_team_is_the_one_team_and_isnt_asked_about(self):
+        self.done("portal")          # the first load reads and saves the team
+        self.at.asked = []
         self.at.more_teams = [{"teamId": "TEAM654321", "name": "Other", "type": "Individual",
                                "memberships": [{"name": "Apple Developer Program"}]}]
         self.done("portal")
-        self.assertEqual(self.state["portal"]["teams"], 2)
+        self.assertEqual(self.state["portal"]["teams"], 1)
+        self.assertNotIn("listTeams", [call for call, _ in self.at.asked])
 
     def test_a_paid_team_has_no_weekly_limit(self):
         self.at.free = False
@@ -265,12 +290,103 @@ class Lists(Portal):
         self.assertEqual(self.names("app_ids"), ["One", "Two"])
         self.assertEqual(self.state["app_ids"][0]["capabilities"], ["App Groups", "In-App Purchase"])
 
-    def test_gone_with_the_apple_id_and_with_the_team(self):
-        for leave in ("sign_out", "forget_team"):
-            self.done("portal")
-            self.assertEqual(self.act(leave), {"ok": True})
-            s = self.siboot.snapshot()
-            self.assertEqual((s["portal"], s["app_ids"], s["certs"]), (None, None, None), leave)
+    def test_gone_with_the_apple_id(self):
+        self.done("portal")
+        self.assertEqual(self.act("sign_out"), {"ok": True})
+        s = self.siboot.snapshot()
+        self.assertEqual((s["portal"], s["app_ids"], s["certs"]), (None, None, None))
+
+
+class Cache(Portal):
+    def restarted(self):
+        """siboot started again: the cached lists show before anything is read."""
+        app = app_mod.App()
+        stand_in(app, self.at)
+        return app, app.snapshot()
+
+    def test_the_lists_show_at_once_after_a_restart(self):
+        self.done("portal")
+        _app, s = self.restarted()
+        self.assertEqual([a["identifier"] for a in s["app_ids"]], ["com.example.one", "com.example.two"])
+        self.assertEqual((s["certs"], s["portal"]["left"], s["portal"]["teams"]), ([], 8, 1))
+        self.assertEqual([g["name"] for g in s["portal"]["groups"]], ["One", "Two"])
+        self.assertEqual(len(s["portal"]["profiles"]), 2)
+        self.assertEqual(len(s["portal"]["devices"]), 2)
+
+    def test_a_change_is_kept_for_the_next_opening(self):
+        self.done("portal")
+        self.done("delete_group", id="G1")
+        _app, s = self.restarted()
+        self.assertEqual([g["name"] for g in s["portal"]["groups"]], ["Two"])
+
+    def test_a_damaged_or_another_teams_cache_is_no_cache(self):
+        self.done("portal")
+        cache = state.path("portal-cache-TEAM123456.json")
+        with open(cache, "w") as f:
+            f.write("{not json")
+        _app, s = self.restarted()
+        self.assertIsNone(s["portal"])
+        self.done("portal")                       # read again, and kept again
+        with open(state.path("team"), "w") as f:
+            f.write("OTHERTEAM1\nOther\nfree\n")
+        _app, s = self.restarted()
+        self.assertIsNone(s["portal"])            # another team's lists aren't shown
+
+    def test_a_failed_refresh_keeps_what_was_shown(self):
+        self.done("portal")
+        self.at.down = True
+        self.assertIn("lost the connection to Apple", self.refused("portal"))
+        self.assertEqual(self.names("groups"), ["One", "Two"])
+        self.at.down = False
+        self.at.refuse["ios/listProvisioningProfiles"] = (1200, "Not for free teams.")
+        self.done("portal")
+        self.assertEqual(len(self.state["portal"]["profiles"]), 2)   # the cached list stays
+        self.assertEqual(self.state["portal"]["refused"], {})
+        for call in ("listAppIds", "listProvisioningProfiles", "listAllDevelopmentCerts", "listApplicationGroups",
+                     "listDevices"):
+            self.at.refuse["ios/" + call] = (1100, "Your session has expired. Please log in.")
+        self.assertIn("session has expired", self.refused("portal"))
+        self.assertEqual(self.names("groups"), ["One", "Two"])       # still shown
+
+    def test_two_lists_at_a_time_in_batches(self):
+        self.done("portal")                       # the team is saved now
+        self.at.events, self.at.most = [], 0
+        self.at.delays = {"ios/listAppIds": 0.02, "ios/listProvisioningProfiles": 0.3}
+        self.done("portal")
+        self.assertEqual(self.at.most, 2)
+        at = {(call, what): when for call, what, when in self.at.events}
+        # The next batch waits for both of this one, not just the first done.
+        self.assertGreaterEqual(at[("ios/listAllDevelopmentCerts", "start")],
+                                at[("ios/listProvisioningProfiles", "end")] - 0.02)
+
+    def test_each_list_shows_as_it_lands(self):
+        self.done("portal")
+        self.at.app_ids.append(self.at.app_id("A3", "com.example.three", "Three", {}))
+        self.at.delays = {"ios/listProvisioningProfiles": 0.6}
+        self.act("portal")
+        self.until(lambda: len(self.siboot.snapshot()["app_ids"] or []) == 3, "the App IDs shown")
+        self.assertTrue(self.siboot.busy())       # the profiles are still being read
+        self.ended()
+        self.assertEqual(len(self.siboot.snapshot()["portal"]["profiles"]), 2)
+
+    def test_a_paid_teams_count_is_cached_and_brought_up_to_date(self):
+        self.at.free = False
+        self.done("portal")
+        _app, s = self.restarted()
+        self.assertEqual(s["portal"]["teams"], 1)             # shown from the cache
+        self.at.more_teams = [{"teamId": "TEAM654321", "name": "Other", "type": "Individual",
+                               "memberships": [{"name": "Apple Developer Program"}]}]
+        self.done("portal")
+        self.assertEqual(self.state["portal"]["teams"], 2)    # updated behind the lists
+        _app, s = self.restarted()
+        self.assertEqual(s["portal"]["teams"], 2)
+
+    def test_signing_out_takes_the_cache_with_it(self):
+        self.done("portal")
+        self.assertTrue(os.path.isfile(state.path("portal-cache-TEAM123456.json")))
+        self.assertEqual(self.act("sign_out"), {"ok": True})
+        self.assertFalse(os.path.isfile(state.path("portal-cache-TEAM123456.json")))
+        self.assertIsNone(self.siboot.snapshot()["portal"])
 
 
 class Changes(Portal):

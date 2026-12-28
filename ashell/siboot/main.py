@@ -39,7 +39,7 @@ import textwrap
 import threading
 import time
 
-from . import VERSION, ashell, held, sounds, state
+from . import VERSION, ashell, held, language, sounds, state
 from .log import line as log
 
 UPDATED = 75        # main()'s answer when siboot is to start again into a new build
@@ -98,9 +98,18 @@ BOLD, DIM, GREEN, RED, CYAN = "1", "2", "32", "31", "36"
 # Terminal lines are 34 columns at most: the smallest iPhone upright.
 COLUMNS = 34
 
+# The language a command answers in (state.spoken_language), while one runs:
+# say() looks its line up in that language's table (language.py), as the page
+# does. None while siboot serves its page: its window's own lines, and the log
+# a command prints, stay as they are.
+spoken = None
 
-def say(text=""):
-    """A line for the terminal; never fails (a closed window)."""
+
+def say(text="", as_is=False):
+    """A line for the terminal; never fails (a closed window). `as_is`: already
+    in the command's language (usage), not to be looked up again."""
+    if spoken and text and not as_is and "\x1b[" not in text:
+        text = language.translate(text, spoken)
     try:
         print(text, flush=True)
     except (OSError, ValueError):
@@ -108,7 +117,49 @@ def say(text=""):
 
 
 def style(code, text):
+    if spoken:
+        text = language.translate(text, spoken)
     return "\x1b[%sm%s\x1b[0m" % (code, text)
+
+
+def usage():
+    """USAGE in the language a command answers in: the command lines as typed,
+    what each does under it. English keeps USAGE's own two columns."""
+    if not spoken or spoken == "en":
+        return USAGE
+    lines = []
+    for command, what in (
+            ("siboot", "open siboot V"),
+            ("sibootv apps", "show your apps and their days left"),
+            ("sibootv refresh", "refresh your apps"),
+            ("sibootv refresh BUNDLE-ID", "refresh one app"),
+            ("sibootv install APP [nightly]",
+             "install SideStore, LiveContainer, LiveContainer only, Madeira, AltStore or SideInstaller"),
+            ("sibootv install FILE or LINK", "install an .ipa file or link"),
+            ("sibootv openjit APP [script]", "open an app with JIT (its bundle ID)"),
+            ("sibootv openjit lc APP [script]", "open an app inside LiveContainer with JIT (its identifier)"),
+            ("sibootv location PLACE", "set the location: a saved place, an address, or coordinates like 45, 9"),
+            ("sibootv location", "show where the location is set"),
+            ("sibootv location reset", "use this iPhone's own location again"),
+            ("sibootv places", "list your saved places"),
+            ("sibootv places add NAME PLACE", "save a place"),
+            ("sibootv places remove NAME", "remove a saved place"),
+            ("sibootv route FILE [SPEED]", "play a route from a GPX file: walk, cycle, drive or recorded"),
+            ("sibootv route from PLACE to PLACE", "play a route from one place to another: walk, cycle or drive"),
+            ("sibootv route to PLACE", "play a route to a place"),
+            ("sibootv route stop", "stop the route"),
+            ("sibootv pairing save [FOLDER]", "save the pairing file"),
+            ("sibootv pairing import FILE", "import a pairing file"),
+            ("sibootv pairing apps", "write the pairing file into your apps"),
+            ("sibootv devmode", "show Developer Mode in Settings"),
+            ("sibootv loopback", "say whether Loopback is on"),
+            ("sibootv update", "update siboot V"),
+            ("sibootv log", "print the log"),
+            ("sibootv --version", "")):
+        lines.append(command)
+        if what:
+            lines.append("  " + language.translate(what, spoken))
+    return "\n".join(lines)
 
 
 def lines(text, how=None):
@@ -323,7 +374,9 @@ class Shortcut:
         self.done = min(max(self.done + 1, int(self.TOTAL * t / (t + 30))), self.TOTAL - 1)
         self.at = now
         task = task or {}
-        self.reports = ashell.progress(self.done, self.TOTAL, one_line(task.get("status") or task.get("title") or ""))
+        said = one_line(task.get("status") or task.get("title") or "")
+        self.reports = ashell.progress(self.done, self.TOTAL,
+                                       language.translate(said, spoken) if spoken else said)
 
 
 # What runs this command (main): nobody but the user, unless main says so.
@@ -357,8 +410,12 @@ def main(argv, restarted=False, kept=None):
 
 
 def run(argv, restarted, folder):
+    global spoken
     from . import commands
     command = argv[0] if argv else None
+    # A command answers in the page's language; serving the page and printing
+    # the log don't go through say()'s lookup.
+    spoken = state.spoken_language() if command not in (None, "--version", "-V", "log") else None
     if command in ("--version", "-V"):
         say("siboot V %s" % VERSION)
         return 0
@@ -369,11 +426,11 @@ def run(argv, restarted, folder):
         return commands.run(argv, folder, task_taker(Running.load()))
     if command in ("-h", "--help", "help") or command not in known or len(argv) > known[command] or \
             (command == "openjit" and len(argv) < (3 if lc else 2)):
-        say(USAGE)
+        say(usage(), as_is=True)
         return 0 if command in ("-h", "--help", "help") else 2
     if command == "log":
         text = state.read_text("siboot.log").rstrip()
-        say(text or "siboot hasn't run yet.")
+        say(text or language.translate("siboot hasn't run yet.", state.spoken_language()))
         return 0
     running = Running.load()
     if command in ("refresh", "openjit"):
@@ -675,7 +732,7 @@ def open_jit(name, script, there):
     from . import app as app_mod
     from .device import jit
     if script is not None and script not in jit.SCRIPTS:
-        say(USAGE)
+        say(usage(), as_is=True)
         return 2
     bundle_id, shown = app_mod.jit_target(name)
     failing = "Can't open %s with JIT" % shown
@@ -694,7 +751,7 @@ def open_jit_lc(bundle_id, script, there):
     from . import lcapps
     from .device import jit
     if script is not None and script not in jit.SCRIPTS:
-        say(USAGE)
+        say(usage(), as_is=True)
         return 2
     bundle_id = bundle_id.strip()
     shown = lcapps.name_of(bundle_id)
@@ -711,7 +768,17 @@ def open_jit_lc(bundle_id, script, there):
 def typed(running, line):
     """A command typed in siboot's own window (`refresh`, `siboot refresh`…):
     done by this siboot, as one typed in another window is, and its answer
-    said here at its end. False when it's no command."""
+    said here at its end, in the page's language. False when it's no command."""
+    global spoken
+    from . import commands
+    spoken = state.spoken_language()
+    try:
+        return _typed(running, line)
+    finally:
+        spoken = None
+
+
+def _typed(running, line):
     from . import commands
     try:
         words = shlex.split(line)
@@ -720,7 +787,7 @@ def typed(running, line):
     if words[:1] == ["siboot"]:
         words = words[1:]
     if words == ["help"]:
-        say(USAGE)
+        say(usage(), as_is=True)
     elif words[:1] == ["refresh"] and len(words) < 3:
         refresh_there(running, words[1] if len(words) > 1 else None)
     elif words[:2] == ["openjit", "lc"] and len(words) in (3, 4):
@@ -736,8 +803,8 @@ def typed(running, line):
 
 def done_here(running, line):
     if not typed(running, line):
-        lines("siboot runs here: quit closes it, log prints its log, refresh refreshes your apps. help lists the "
-              "rest.")
+        say(language.translate("siboot runs here: quit closes it, log prints its log, refresh refreshes your apps. "
+                               "help lists the rest.", state.spoken_language()))
 
 
 def read_lines(read):
@@ -763,6 +830,8 @@ def serve(saved, restarted, kept, page="", steps=None):
     own view (bridge.py), closed however siboot ends but for an update, and
     the one reader of the window's lines (`serving`). `page`, `steps`:
     `open_with`'s."""
+    global spoken
+    spoken = None       # the page's window speaks for itself; a command's steps set it again (begin)
     from . import app as app_mod
     from . import bridge as bridge_mod
     from . import sidebyside, web
@@ -822,11 +891,15 @@ def serve(saved, restarted, kept, page="", steps=None):
 
 
 def begin(steps, running):
+    global spoken
     from . import commands
+    spoken = state.spoken_language()
     try:
         steps(running)
     except commands.Refused as why:
         say(str(why))
+    finally:
+        spoken = None
 
 
 def open_page(bridge, running, restarted, moved, page=""):
