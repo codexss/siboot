@@ -389,6 +389,61 @@ class Cache(Portal):
         self.assertIsNone(self.siboot.snapshot()["portal"])
 
 
+class OneList(Portal):
+    """A list's own page refreshes that list only; the portal's page, all."""
+
+    def lists_asked(self):
+        return [call for call, _ in self.at.asked if call.startswith("ios/list")]
+
+    def test_only_that_list_is_read_again(self):
+        self.done("portal")
+        self.at.groups.append({"applicationGroup": "G3", "identifier": "group.com.example.three", "name": "Three"})
+        self.at.devices = self.at.devices[:1]
+        self.at.asked = []
+        self.done("portal", part="groups")
+        self.assertEqual(self.lists_asked(), ["ios/listApplicationGroups"])
+        self.assertEqual(self.names("groups"), ["One", "Two", "Three"])
+        self.assertEqual(self.names("devices"), ["My iPhone", "Old"])   # untouched, cache and all
+        app = app_mod.App()
+        stand_in(app, self.at)
+        s = app.snapshot()
+        self.assertEqual([g["name"] for g in s["portal"]["groups"]], ["One", "Two", "Three"])
+        self.assertEqual(len(s["portal"]["devices"]), 2)
+
+    def test_the_app_ids_bring_their_room_with_them(self):
+        self.done("portal")
+        self.at.left = 7
+        self.at.asked = []
+        self.done("portal", part="app_ids")
+        self.assertEqual(self.lists_asked(), ["ios/listAppIds"])
+        self.assertEqual(self.state["portal"]["left"], 7)
+
+    def test_one_that_cant_be_read_stays_shown_and_is_said(self):
+        self.done("portal")
+        self.at.refuse["ios/listApplicationGroups"] = (1200, "Not now.")
+        self.assertEqual(self.refused("portal", part="groups"), "Not now. (Apple code 1200)")
+        self.assertEqual(self.names("groups"), ["One", "Two"])          # the cache stays
+        self.assertEqual(self.state["portal"]["refused"], {})
+        self.at.refuse.clear()
+        self.at.down = True
+        self.assertIn("lost the connection to Apple", self.refused("portal", part="devices"))
+        self.assertEqual(self.names("devices"), ["My iPhone", "Old"])
+
+    def test_one_never_read_yet_is_said_to_be_refused(self):
+        self.at.refuse["ios/listProvisioningProfiles"] = (1200, "Not for free teams.")
+        self.assertIn("Not for free teams.", self.refused("portal", part="profiles"))
+        self.assertEqual(self.state["portal"]["refused"], {"profiles": "Not for free teams. (Apple code 1200)"})
+        self.assertIsNone(self.state["portal"]["groups"])              # the others weren't read
+        self.at.refuse.clear()
+        self.done("portal", part="profiles")
+        self.assertEqual((len(self.state["portal"]["profiles"]), self.state["portal"]["refused"]), (2, {}))
+
+    def test_a_part_that_isnt_one_reads_all_of_them(self):
+        self.done("portal", part="nonsense")
+        self.assertEqual(len(self.state["portal"]["devices"]), 2)
+        self.assertEqual(len(self.lists_asked()), 5)
+
+
 class Changes(Portal):
     def setUp(self):
         super().setUp()

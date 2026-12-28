@@ -160,6 +160,15 @@ a { color: var(--accent); text-decoration: none; }
 .section-toggle { display: flex; align-items: center; justify-content: space-between; background: none; border: 0;
                   padding: 0; width: 100%; text-align: left; }
 .section-toggle .said { margin: 0 8px; flex: none; }
+/* Settings' entries (Ann's grouped layout): the section title as it was,
+   icon and name, with what's current and the chevron at the end. */
+.entry-head { gap: 8px; min-height: 44px; }
+.entry-head > .icon { flex: none; color: var(--accent); }
+.entry-title { flex: 1; min-width: 0; font-size: 17px; font-weight: 600;
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-value { flex: 0 1 auto; min-width: 0; max-width: 45%; color: var(--secondary);
+               font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-head .chev { flex: none; color: var(--muted); }
 .chev { transition: transform .35s var(--ease); }
 [aria-expanded="true"] > .chev { transform: rotate(90deg); }
 
@@ -189,7 +198,9 @@ a { color: var(--accent); text-decoration: none; }
 .appicon.big { width: 60px; height: 60px; border-radius: 15px; }
 .pick { position: relative; cursor: pointer; }
 select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-size: 13px; font-weight: 600;
-              color: var(--accent); background: var(--control); border: 0; border-radius: 999px; padding: 5px 11px;
+              field-sizing: content;
+              line-height: 1.2; text-align: center; text-align-last: center;
+              color: var(--accent); background: var(--control); border: 0; border-radius: 999px; padding: 6px 12px;
               margin-top: 4px; max-width: 100%; }
 .row > select.pick { margin-top: 0; }
 .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -230,8 +241,12 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .btns.right { justify-content: flex-end; }
 .btns .btn:not(.small) { flex: 1 1 auto; }
-.log-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.log-actions .btn.small { width: 36px; padding: 0; }
+.log-head { display: flex; align-items: center; gap: 6px; }
+.log-head .section-toggle { width: auto; flex: 1; min-width: 0; }
+.log-head .log-chev { flex: none; background: none; border: 0; padding: 6px 2px; display: flex; align-items: center; }
+.log-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.log-actions { display: flex; gap: 6px; flex: none; }
+.log-actions .btn.small { width: 36px; min-height: 36px; padding: 0; }
 .log-actions .btn.small .icon { width: 18px; height: 18px; }
 .btn.small.pill { width: auto; min-height: 30px; padding: 0 13px; border-radius: 999px; border-color: transparent;
                   background: rgb(var(--tint) / .12); color: var(--accent); font-weight: 600; }
@@ -241,29 +256,18 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .linkish:active { opacity: .6; }
 .linkish.small { font-size: 12px; text-align: left; color: var(--secondary); }
 
-/* Settings > Add to Home Screen: the icon itself is the save control —
-   long-press it and it lands in Photos; no separate save button. */
+/* Settings > Add to Home Screen: the icon as it will look on the Home
+   Screen, tinted with the main colour; the button below saves it. */
 .home-help { flex: 1 1 100%; display: flex; flex-direction: column; gap: 14px; padding: 16px;
              border: 1px solid var(--hairline); border-radius: var(--r-control);
              background: rgb(var(--tint) / .05); }
 .home-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.home-icon { position: relative; flex: none; width: 68px; height: 68px; padding: 0; border: 0;
-             border-radius: 17px; background: none; cursor: pointer;
-             -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
+.home-icon { flex: none; width: 68px; height: 68px; }
 .home-icon img { width: 68px; height: 68px; display: block; border-radius: 17px; object-fit: cover;
-                 border: 1px solid var(--hairline); pointer-events: none;
-                 box-shadow: 0 8px 20px rgb(var(--shadow) / .22);
-                 transition: transform .18s var(--ease); }
-.home-icon::after { content: ""; position: absolute; inset: -5px; border: 2px solid var(--accent);
-                    border-radius: 21px; opacity: 0; transform: scale(.94);
-                    transition: opacity .18s var(--ease), transform .18s var(--ease); pointer-events: none; }
-.home-icon.holding img { transform: scale(.93); }
-.home-icon.holding::after { opacity: 1; transform: none; }
+                 border: 1px solid var(--hairline);
+                 box-shadow: 0 8px 20px rgb(var(--shadow) / .22); }
 .home-title { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
 .home-title .strong { font-size: 17px; line-height: 1.25; }
-.home-hint { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
-             background: rgb(var(--tint) / .13); color: var(--accent); font-size: 13px; font-weight: 600; }
-.home-hint .icon { width: 14px; height: 14px; }
 .home-note { display: flex; align-items: center; gap: 7px; color: var(--secondary); font-size: 13px; }
 .home-note .icon { width: 15px; height: 15px; flex: none; color: var(--positive); }
 .home-help .btns .btn { flex: 1 1 100%; }
@@ -277,8 +281,11 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 /* Settings › Apple ID: three rows as usual; the switch button by the title
    turns the card into the account list, the one in use tinted with a check
    disc (Ann's pick). Colors follow the theme through --tint/--accent. */
-.acct-switch { flex: none; width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0; border-radius: 50%;
-               background: rgb(var(--tint) / .1); color: var(--accent); display: grid; place-items: center; padding: 0; }
+.acct-switch { flex: none; width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0;
+               background: none; color: var(--accent); display: grid; place-items: center; padding: 0; }
+/* The list's way back to the three rows, the subpages' back arrow; a wider
+   tap area than it looks, pulled into the card's padding. */
+.acct-back { flex: none; margin: -10px 0 -10px -8px; padding: 10px 2px 10px 8px; }
 .acct-switch .icon { width: 21px; height: 21px; }
 .acct-switch:active:not(:disabled) { transform: scale(.94); }
 .acct-switch:disabled { opacity: .4; }
@@ -496,6 +503,8 @@ input, textarea { scroll-margin: 88px 0 20px; }
 .popup .msg { color: var(--secondary); font-size: 15px; overflow-wrap: anywhere; }
 .popup .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .popup .actions .btn { width: 100%; }
+.popup .actions.row { flex-direction: row; }
+.popup .actions.row .btn { flex: 1 1 0; width: auto; min-width: 0; padding-left: 8px; padding-right: 8px; }
 ol.guide { margin: 0; padding: 0; list-style: none; counter-reset: g; display: flex; flex-direction: column; gap: 10px; }
 ol.guide li { counter-increment: g; display: flex; gap: 12px; font-size: 15px; }
 ol.guide li::before { content: counter(g); flex: none; width: 24px; height: 24px; border-radius: 50%;
@@ -521,9 +530,15 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
 /* The developer portal sheet (upstream's structure, Ann's colours): the team
    card first — the Apple ID on one line, the App ID room under it — then the
    five lists. Its write operations live in the same cards and rows. */
-.portal-foot { position: sticky; bottom: 4px; align-self: center; display: flex; justify-content: center; }
-.portal-foot .btn.small { width: auto; min-height: 38px; padding: 0 20px; border-radius: 999px; font-size: 14px;
-                          font-weight: 600; box-shadow: 0 8px 24px rgb(var(--shadow) / .18); }
+/* A list page's refresh button is the portal page's own (portal-actions),
+   stuck to the foot of the sheet so a long list keeps it in reach; the
+   shadow only lifts it off the rows scrolling under it. */
+.portal-foot { position: sticky; bottom: 4px; }
+.portal-foot .btn { box-shadow: 0 8px 24px rgb(var(--shadow) / .18); }
+/* While reading, the refresh button says which list: a long one wraps
+   inside the button instead of pushing it past the page. */
+.portal-actions .btn { min-width: 0; }
+.portal-actions .btn > span { min-width: 0; overflow-wrap: anywhere; }
 .portal-summary { gap: 14px; }
 .portal-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .portal-summary .mark { width: 44px; height: 44px; border-radius: 14px; flex: none; display: grid; place-items: center;
@@ -532,11 +547,13 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13
 .portal-summary .text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .portal-summary .email { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .portal-summary .team { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.portal-quota { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); }
-.portal-quota .meta { font-size: 14px; }
-.portal-quota .n { margin-left: auto; min-width: 44px; padding: 3px 12px; border-radius: 999px; text-align: center;
-                   background: rgb(var(--tint) / .12); color: var(--accent); font-size: 17px; font-weight: 700;
-                   font-variant-numeric: tabular-nums; }
+/* The App ID quota, a square badge at the end of the email row: the number
+   over its name, never squeezed by a long email (that truncates instead). */
+.portal-quota { flex: none; width: 64px; height: 64px; border-radius: 18px; padding: 4px;
+                background: rgb(var(--tint) / .12); color: var(--accent);
+                display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.portal-quota .n { font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.portal-quota .label { font-size: 11px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .portal-actions { display: flex; gap: 8px; }
 .portal-actions .btn { flex: 1 1 0; width: auto; min-height: 40px; }
 .portal-count { flex: none; min-width: 26px; height: 24px; padding: 0 8px; border-radius: 999px;
@@ -801,7 +818,6 @@ const ICONS = {
   phone: 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3zM11 18h2',
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0',
   list: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01',
-  sound: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11',
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.3 12h17.4M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z',
   palette: 'M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 2-.9 2-1.9 0-1.4-1.3-1.7-1.3-2.9 0-.9.7-1.7 1.8-1.7h2.2a3.8 3.8 0 0 0 3.8-3.8c0-3.9' +
            '-3.8-6.7-8.5-6.7zM8 12.6v.01M9.4 8.5v.01M14.2 7.8v.01',
@@ -876,6 +892,14 @@ function recordMark(present) {
 
 const card = (...kids) => h('section', {class: 'card'}, kids);
 const sectionTitle = (ic, text, extra) => h('div', {class: 'section-title'}, icon(ic), h('span', {class: 'grow'}, text), extra);
+/** A Settings entry row: the section's icon and name, current value, chevron. */
+const entryHead = (ic, title, value, open, onclick) =>
+  h('button', {class: 'section-toggle entry-head', type: 'button',
+               'aria-expanded': open ? 'true' : 'false', onclick},
+    icon(ic),
+    h('span', {class: 'entry-title'}, title),
+    value != null && value !== '' && h('span', {class: 'entry-value'}, value),
+    icon('chevron', 'chev'));
 const spinner = () => h('span', {class: 'spinner', 'aria-hidden': 'true'});
 const loadDots = () => h('span', {class: 'load-dots', 'aria-hidden': 'true'}, h('span'), h('span'), h('span'));
 const meta = (...kids) => h('p', {class: 'meta'}, kids);
@@ -884,13 +908,13 @@ const kv = (k, v) => v == null || v === '' ? null : h('div', {class: 'row', 'dat
 
 function button(label, onclick, o = {}) {
   const cls = 'btn ' + (o.primary ? 'primary' : 'secondary') + (o.small ? ' small' : '') + (o.danger ? ' danger' : '') + (o.cls ? ' ' + o.cls : '');
-  return h('button', {class: cls, type: 'button', disabled: !!o.disabled, onclick, 'data-k': o.key, 'data-sound': o.sound,
+  return h('button', {class: cls, type: 'button', disabled: !!o.disabled, onclick, 'data-k': o.key,
                       'aria-label': o.aria}, o.dots && loadDots(), o.icon && icon(o.icon), label && h('span', null, label));
 }
 const primary = (label, onclick, o = {}) => button(label, onclick, Object.assign({primary: true}, o));
 const secondary = (label, onclick, o = {}) => button(label, onclick, o);
 /** One that closes its popup, and does no more. */
-const closing = (label, onclick) => button(label, onclick, {sound: 'dismiss'});
+const closing = (label, onclick) => button(label, onclick);
 
 function bar(pct) {
   return h('div', {class: 'bar' + (pct == null ? ' indet' : '')}, h('div', {style: pct == null ? null : 'width:' + pct + '%'}));
@@ -1299,6 +1323,22 @@ async function paintTiles(main) {
   pipLogo.src = logo('SibootLogo');
   document.documentElement.classList.remove('tiling');
 }
+/** The siboot V icon tinted with the main colour in effect right now, as
+ *  base64 PNG at the picture's own size: what the Home Screen tutorial
+ *  shows, and what a long press saves, so the two are the same colour
+ *  even in the moment after the colour is changed. */
+async function tintedIcon() {
+  const art = tileArt ? await tileArt : null;
+  let img = art && (art.find(e => e && e[0] === 'SibootLogo') || [])[1];
+  if (!img) img = await new Promise((done, fail) => {
+    const i = new Image();
+    i.onload = () => done(i);
+    i.onerror = fail;
+    i.src = 'assets/SibootLogo.png';
+  });
+  const [black, pattern, to] = TILES.SibootLogo;
+  return recolored(img, black, pattern, shades[to]).split(',')[1];
+}
 
 // --------------------------------------------------------------- the model
 
@@ -1337,7 +1377,7 @@ let S = null;          // siboot's state, as api/state last sent it
 let lost = 0;          // polls in a row siboot didn't answer
 let quit = false;      // quit from this page
 const ui = {
-  route: 'install', about: false, portal: null, picker: false, advanced: false, homeHelp: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false,
+  route: 'install', about: false, portal: null, picker: false, advanced: false, homeHelp: false, iconSaving: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false, iphoneOpen: false, lookOpen: false, aboutOpen: false,
   link: '', sourceUrl: '', anisetteUrl: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
@@ -1391,6 +1431,15 @@ const APP = () => (S && S.app_name) || 'a-Shell';
 const cancelled = error => /cancelled\.$/i.test(error || '');
 const buildOf = key => (S.builds.find(b => b.key === key) || S.builds[0]);
 const taskFor = tool => (S.task && S.task.tool === tool ? S.task : null);
+/** The portal lists being read (all, or one from its page): Ann has the
+ *  status said in the refresh button alone, no task box above it. */
+const portalReading = t => !!(t && t.running && t.title === 'Reading the developer portal');
+/** The one refresh button every portal page has, the portal's own page and
+ *  Tools › Certificates included: while its lists are read it says which
+ *  stage, with the dots, in place of a task box at the top of the page. */
+const refreshButton = (t, reading, onclick) =>
+  secondary(reading ? (t.status || t.title) : 'Refresh data', onclick,
+            {icon: reading ? null : 'refresh', dots: reading, disabled: busy()});
 const appArt = key => logo(ART[key] || 'DownloadsLogo');
 
 // ---------------------------------------------------------------- talking
@@ -1439,7 +1488,7 @@ async function act(action, args, quiet) {
     const r = await fetch('api/action', {method: 'POST', headers: {'Content-Type': 'application/json'},
                                          body: JSON.stringify(Object.assign({action}, args || {}))});
     const j = await r.json();
-    if (j && j.ok === false && j.message && !quiet) { sound('error'); toast(j.message, true); }
+    if (j && j.ok === false && j.message && !quiet) { toast(j.message, true); }
     return j || {};
   } catch (e) {
     if (!quiet) toast('siboot isn’t answering.', true);
@@ -1644,37 +1693,9 @@ function pipFollow() {
 /** Its button, in the popup that waits, once it had time to open (or after it closed). */
 const offerPip = () => !!pipWanted && !inPip() && (pipSeen || Date.now() - pipSince > 4000);
 
-// ------------------------------------------------------------------ sounds
-
-/** SideInstaller's sound effects, which siboot plays (sounds.py): iOS mutes them in Silent Mode. */
-function sound(name) {
-  if (!S || !S.settings.sounds || document.hidden) return;
-  try { navigator.sendBeacon('api/sound?' + name); } catch (e) { /* no beacon */ }
-}
-document.addEventListener('click', e => {
-  // A label's tap comes again as its field's, which says what it did (`change`).
-  const el = e.target.tagName !== 'INPUT' && e.target.closest('button, a, summary, .btn');
-  if (!el || el.disabled) return;
-  sound(el.dataset.sound || (el.matches('.btn.primary') ? 'press' : el.matches('.btn') ? 'tap' : el.matches('.x') ? 'dismiss' : 'tick'));
-}, true);
-document.addEventListener('change', e => { if (e.target.type === 'checkbox') sound(e.target.checked ? 'rise' : 'fall'); }, true);
-
-/** What siboot has to say since the last poll, once: something wrong before something done, before what waits for you. */
-function soundOf(old, next) {
-  const a = [old.run, old.task || {}], b = [next.run, next.task || {}];
-  const ended = i => !b[i].running && (a[i].running || b[i].error !== a[i].error || b[i].result !== a[i].result);
-  if ([0, 1].some(i => ended(i) && b[i].error && !cancelled(b[i].error))) return 'error';
-  if ((ended(0) && a[0].running && b[0].done) || (ended(1) && b[1].result)) return 'success';
-  const asks = s => [s.question && s.question.id, s.pairing && s.pairing.code, s.mobile.connecting, s.mobile.note,
-                     s.side.run.asks, s.side.run.code];
-  return asks(next).some((v, i) => v && v !== asks(old)[i]) ? 'attention' : '';
-}
-
 /** What changed since the last poll that the page reacts to on its own. */
 function track(old, next) {
   if (!old) return;
-  const says = soundOf(old, next);
-  if (says) sound(says);
   if (JSON.stringify(old.choice) !== JSON.stringify(next.choice)) ui.versionsAsked = null;
   // A list read again (after an install, say) is read when its page next opens.
   if (old.apps && !next.apps) { delete ui.loaded.myapps; delete ui.loaded['tools/apps']; }
@@ -1919,13 +1940,24 @@ function autoload(r) {
   if (r === 'tools/entitlements') load('app_ids', !!a.email);
 }
 
+/** Quitting, or starting again: the same popup from the power button and
+ *  Settings. A restart is siboot itself starting again (main.RESTART), the
+ *  page reloading where it was; it isn't a page refresh. */
+function quitPopup() {
+  localPopup({build: () => popup({cls: 'centered', actionsCls: 'row', title: 'Quit siboot V?',
+    body: [S.location.at && h('p', {class: 'msg'}, 'This iPhone goes back to its own location.'),
+           h('p', {class: 'msg'}, 'To open it again, type sibootv in ' + APP() + '.')],
+    actions: [closing('Cancel', closeLocal),
+              secondary('Restart', async () => { closeLocal(); await act('restart'); }, {disabled: busy()}),
+              button('Quit', async () => { closeLocal(); quit = true; await act('quit'); },
+                     {danger: true, disabled: busy()})]})});
+}
+
 function topBar(backLabel, backRoute) {
   return h('div', {class: 'topbar'},
     backLabel ? h('button', {class: 'back', type: 'button', onclick: () => go(backRoute)}, icon('back'), backLabel)
       : h('button', {class: 'round', type: 'button', 'aria-label': 'Quit', disabled: busy() || quit,
-                     onclick: () => localPopup({title: 'Quit siboot V?', ok: 'Quit', danger: true,
-                       message: 'To open it again, type sibootv in ' + APP() + '.',
-                       onok: async () => { quit = true; await act('quit'); }})}, icon('power')),
+                     onclick: quitPopup}, icon('power')),
     h('button', {class: 'round', type: 'button', 'aria-label': 'About', onclick: openAbout}, icon('about')));
 }
 
@@ -2541,6 +2573,9 @@ function toolGrid() {
 function taskBox(tool) {
   const t = taskFor(tool);
   if (!t || (!t.running && !t.error && !t.result)) return null;
+  // Reading the portal lists (or the certificates) is said in the page's
+  // refresh button, which every such page has; no box at the top for it.
+  if (portalReading(t) || (tool === 'certs' && t.running && t.title === 'Reading the certificates')) return null;
   const dismiss = () => { S.task = null; render(); act('dismiss'); };
   if (t.running) {
     const stoppable = ['pairing', 'jit', 'location', 'install', 'about', 'signing'].includes(tool);
@@ -2605,7 +2640,8 @@ function appPopup(id) {
 }
 
 function certsBody() {
-  const certs = S.certs;
+  const certs = S.certs, t = taskFor('certs');
+  const reading = !!(t && t.running && t.title === 'Reading the certificates');
   const row = c => {
     const e = expiry(c.expires, true);
     return h('div', {class: 'row', 'data-k': c.serial},
@@ -2620,7 +2656,7 @@ function certsBody() {
     taskBox('certs'),
     signingCard(),
     card(sectionTitle('person', 'Apple ID certificates'),
-      h('div', {class: 'btns'}, secondary(certs ? 'Reload' : 'Load certificates', () => act('certs'), {disabled: busy()})),
+      h('div', {class: 'portal-actions'}, refreshButton(t, reading, () => act('certs'))),
       certs && (certs.length ? h('div', {class: 'rows'}, certs.map(row)) : meta('No certificates.'))),
     card(sectionTitle('file', 'From another device'),
       meta('Exported this Apple ID’s certificate on another iPhone or iPad? Import the .p12 file and siboot signs with it here ' +
@@ -3700,7 +3736,7 @@ function settingsPage() {
   }
   const wg = S.loopback.wireguard;
   return {title: 'Settings', body: settingsBody, of: [S.account, S.accounts, S.anisette, S.anisette_servers, S.device, S.downloads,
-    S.settings, S.signing, ui.pair, ui.importing, ui.log, ui.aniOpen, ui.cmdOpen, ui.dlOpen, ui.homeHelp, ui.anisetteUrl,
+    S.settings, S.signing, ui.pair, ui.importing, ui.log, ui.aniOpen, ui.cmdOpen, ui.dlOpen, ui.iphoneOpen, ui.lookOpen, ui.aboutOpen, ui.homeHelp, ui.iconSaving, ui.anisetteUrl,
     taskFor('settings'), taskFor('signing'), taskFor('about'), S.version, busy(), ui.acctList,
     wg && wg.error]};
 }
@@ -3881,11 +3917,19 @@ function colorRows(key, title) {
       h('input', {type: 'color', value: '#' + now.toLowerCase(), 'aria-label': title,
                   oninput: e => pickColor(key, digits(e.target.value))})));
 }
-function appearanceCard() {
-  return card(sectionTitle('palette', 'Appearance'), themeRow(),
+function lookCard() {
+  const lang = LANGUAGES.find(([code]) => code === S.settings.language);
+  const value = [colorMode() ? 'Custom' : THEMES[themeNow], ' · ', lang ? raw(lang[1]) : 'Auto'];
+  const head = entryHead('palette', 'Appearance and language', value, ui.lookOpen,
+    () => { ui.lookOpen = !ui.lookOpen; render(); });
+  if (!ui.lookOpen) return card(head);
+  return card(head, themeRow(),
     colorRows('main_color', 'Main color · Buttons and links'),
     colorRows('secondary_color', 'Secondary color · Page and card backgrounds'),
-    colorMode() && h('div', {class: 'btns'}, secondary('Restore theme', restoreTheme)));
+    colorMode() && h('div', {class: 'btns'}, secondary('Restore theme', restoreTheme)),
+    h('div', {class: 'rows'}, h('label', {class: 'row'}, h('span', {class: 'grow'}, 'App language'),
+      h('select', {class: 'pick', 'aria-label': 'App language', value: S.settings.language, onchange: e => pickLanguage(e.target.value)},
+        h('option', {value: ''}, 'Auto'), LANGUAGES.map(([code, name]) => h('option', {value: code, selected: code === S.settings.language}, raw(name)))))));
 }
 
 /** Every command, as `sibootv --help` has them; a tap copies the line. */
@@ -3920,10 +3964,9 @@ const COMMANDS = [
 ];
 function commandsCard() {
   const open = ui.cmdOpen;
-  const head = h('button', {class: 'section-toggle', type: 'button', 'aria-expanded': open ? 'true' : 'false',
-                            onclick: () => { ui.cmdOpen = !open; render(); }},
-    sectionTitle('terminal', 'Commands'), icon('chevron', 'chev muted'));
-  if (!open) return card(head, meta('All commands, and how Shortcuts uses them'));
+  const head = entryHead('terminal', 'Commands', null, open,
+    () => { ui.cmdOpen = !open; render(); });
+  if (!open) return card(head);
   return card(head,
     h('div', {class: 'subhead'}, 'In Shortcuts'),
     steps(['Add the “Execute Command” action from a-Shell mini.',
@@ -3970,49 +4013,44 @@ function hotspotRows() {
         h('span', {class: 'meta'}, delay + ' s'), step(1)))];
 }
 function downloadsCard() {
-  const all = S.downloads, shown = ui.dlOpen ? all : all.slice(0, 3);
-  return card(sectionTitle('file', 'Downloads'),
-    all.length ? [h('div', {class: 'rows'}, shown.map(f => h('div', {class: 'row', 'data-k': f.file},
+  const all = S.downloads;
+  const toggle = () => { ui.dlOpen = !ui.dlOpen; render(); };
+  return card(entryHead('file', 'Downloads', all.length ? raw(String(all.length)) : 'No downloads yet.',
+      ui.dlOpen, toggle),
+    ui.dlOpen && !all.length && meta('No downloads yet.'),
+    ui.dlOpen && !!all.length && h('div', {class: 'rows'}, all.map(f => h('div', {class: 'row', 'data-k': f.file},
         h('div', {class: 'grow text'}, h('div', {class: 'strong'}, raw(f.name + ' ' + f.version)),
           h('div', {class: 'meta'}, [downloadLabel(f), fmtSize(f.size)].filter(Boolean).join(' · '))),
-        secondary('Delete', () => act('delete_download', {file: f.file}), {small: true, danger: true, disabled: busy()})))),
-      all.length > 3 && h('div', {class: 'btns'}, h('button', {class: 'linkish', type: 'button',
-        'aria-expanded': ui.dlOpen ? 'true' : 'false',
-        onclick: () => { ui.dlOpen = !ui.dlOpen; render(); }},
-        ui.dlOpen ? 'Collapse' : 'Show the other ' + (all.length - 3)))]
-    : meta('No downloads yet.'));
+        secondary('Delete', () => act('delete_download', {file: f.file}), {small: true, danger: true, disabled: busy()})))));
 }
-/** Add to Home Screen, unfolded: long-pressing the icon saves it to Photos
- *  (no save button); a short tap just says so. Then the shortcut steps. */
+/** Add to Home Screen, unfolded: the icon in the main colour, a button
+ *  that saves it to Photos, then the shortcut steps. */
 function homeHelp() {
-  let timer = 0, held = false;
-  const save = async () => { const j = await act('save_icon'); if (j.message) toast(j.message, !j.ok); };
-  const stop = () => { clearTimeout(timer); iconBtn.classList.remove('holding'); };
-  const fire = () => {
-    if (held) return;
-    held = true;
-    stop();
-    save();
-    setTimeout(() => { held = false; }, 900);
+  const save = async () => {
+    if (ui.iconSaving) return;
+    ui.iconSaving = true; render();
+    try {
+      let data;
+      try { data = await tintedIcon(); }
+      catch (e) { toast("Couldn't save the file (is the iPhone full?).", true); return; }
+      const j = await act('save_icon', {data});
+      if (j.message) toast(j.message, !j.ok);
+    } finally { ui.iconSaving = false; render(); }
   };
-  const iconBtn = h('button', {class: 'home-icon', type: 'button', 'aria-label': 'Long-press to save',
-    onpointerdown: e => { e.preventDefault(); held = false; iconBtn.classList.add('holding');
-                          timer = setTimeout(fire, 550); },
-    onpointerup: stop, onpointerleave: stop, onpointercancel: stop,
-    oncontextmenu: e => { e.preventDefault(); fire(); },
-    onclick: () => { if (!held) toast('Long-press the icon to save it to Photos.'); }},
-    h('img', {src: 'assets/SibootLogo.png', alt: '', draggable: 'false'}));
   return h('div', {class: 'home-help'},
-    h('div', {class: 'home-head'}, iconBtn,
+    h('div', {class: 'home-head'},
+      h('div', {class: 'home-icon'},
+        h('img', {src: logo('SibootLogo'), alt: '', draggable: 'false'})),
       h('div', {class: 'home-title'},
-        h('div', {class: 'strong'}, 'Add to the Home Screen with a shortcut'),
-        h('span', {class: 'home-hint'}, icon('install'), 'Long-press to save'))),
-    steps(['Long-press the icon to save it to Photos.',
+        h('div', {class: 'strong'}, 'Add to the Home Screen with a shortcut'))),
+    steps(['Tap the button to save the icon to Photos.',
            'Open Shortcuts, make a new shortcut, add the “Execute Command” action (from ' + APP() +
-             '), type sibootv as the command, and turn on “Open app”.',
+             '), type sibootv as the command.',
            'Name it siboot V, tap ⓘ › Add to Home Screen, and pick the icon you just saved.']),
     h('div', {class: 'home-note'}, icon('check'), h('span', null, 'After that, tap the Home Screen icon to open siboot V.')),
-    h('div', {class: 'btns'}, secondary('Open Shortcuts', () => openLink('shortcuts://'))));
+    h('div', {class: 'btns'},
+      secondary('Save the icon to Photos', save, {icon: 'install', disabled: ui.iconSaving || busy()}),
+      secondary('Open Shortcuts', () => openLink('shortcuts://'))));
 }
 
 function settingsBody() {
@@ -4025,30 +4063,9 @@ function settingsBody() {
     if (!url) return;
     act('anisette', {url}).then(j => { if (j.ok) { ui.anisetteUrl = ''; render(); } });
   };
-  return [
-    accountCard(),
-    card(sectionTitle('seal', 'Developer portal'),
-      h('div', {class: 'rows'}, pageRow('Team details', null, () => openSettings('portal'),
-        {note: 'App IDs, profiles, certificates, app groups and devices'}))),
-    card(h('button', {class: 'section-toggle', type: 'button', 'aria-expanded': ui.aniOpen ? 'true' : 'false',
-                            onclick: () => { ui.aniOpen = !ui.aniOpen; render(); }},
-        sectionTitle('lock', 'Anisette server'), icon('chevron', 'chev muted')),
-      ui.aniOpen ? [meta('Auto tries each server in turn.'),
-        h('div', {class: 'rows'}, radio('Auto', !S.anisette, () => { ui.aniOpen = false; act('anisette', {url: ''}); }),
-          S.anisette_servers.map(u => radio(hostOf(u), S.anisette === u,
-            () => { ui.aniOpen = false; act('anisette', {url: u}); })),
-          custom && radio(hostOf(S.anisette), true, () => { ui.aniOpen = false; render(); })),
-        h('div', {class: 'linkrow'}, textInput('anisette', {type: 'url', placeholder: 'Custom server URL', value: ui.anisetteUrl,
-          inputmode: 'url', oninput: e => { ui.anisetteUrl = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') useAnisette(); }}),
-          secondary('Use', useAnisette))]
-      : h('div', {class: 'rows'}, radio(S.anisette ? hostOf(S.anisette) : 'Auto', true,
-          () => { ui.aniOpen = true; render(); })),
-      h('div', {class: 'rows'}, pageRow('Client config', Object.keys(clientSaved()).length ? 'Custom' : 'Default',
-        () => openSettings('anisette'), {note: 'What siboot tells Apple it is'}))),
-    card(sectionTitle('phone', 'iPhone'),
+  const iphoneMore = ui.iphoneOpen ? [
       h('div', {class: 'rows'},
         kv('Paired', d.paired ? raw(d.name || d.imported) || 'Yes' : 'No'),
-        kv('Connection', reachText(d)),
         d.backup && kv('Backup connection',
                        d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? d.via + ' connected' : 'Turned on') : 'Turned off'),
         S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
@@ -4063,45 +4080,67 @@ function settingsBody() {
       d.backup && meta('For where Apple is only reached through another VPN: iOS runs one VPN at a time. An install over ' +
         (d.direct ? 'the backup connection' : 'Loopback') + ' then waits while you switch to your VPN for the Apple sign-in, the ' +
         'download and the signing, and again while you switch back to Loopback to install.'),
-      h('div', {class: 'rows'}, keepaliveRow(), hotspotRows()),
-      taskBox('settings'),
       h('div', {class: 'btns'},
         d.devmode !== true && secondary('Show Developer Mode in Settings', () => act('devmode_show'), {disabled: busy() || !d.paired}),
         d.devmode === false && secondary('Turn on Developer Mode', () => localPopup({title: 'Turn on Developer Mode?', ok: 'Turn on',
           message: 'Only works without a passcode. The iPhone restarts.', onok: () => act('devmode_on')}), {disabled: busy()}),
-        secondary(ui.checking ? 'Checking connection' : 'Check connection', checkConnection, {disabled: busy() || ui.checking, dots: ui.checking}),
         d.backup && secondary(d.direct ? 'Backup connection' : 'Set up Loopback', loopbackLocal),
         d.paired && secondary('Forget pairing', () => localPopup({title: 'Forget the pairing?', ok: 'Forget', danger: true,
           message: S.self_pair ? 'siboot pairs again next time.' : 'siboot needs a pairing file imported again.',
-          onok: () => act('forget_pairing')}), {danger: true, disabled: busy()}))),
-    appearanceCard(),
-    commandsCard(),
-    card(sectionTitle('globe', 'Language'), h('div', {class: 'rows'}, h('label', {class: 'row'}, h('span', {class: 'grow'}, 'App language'),
-      h('select', {class: 'pick', 'aria-label': 'App language', value: S.settings.language, onchange: e => pickLanguage(e.target.value)},
-        h('option', {value: ''}, 'Auto'), LANGUAGES.map(([code, name]) => h('option', {value: code, selected: code === S.settings.language}, raw(name))))))),
-    card(sectionTitle('sound', 'Sounds'), h('div', {class: 'rows'}, switchRow('Sound effects', 'sounds'))),
-    downloadsCard(),
-    card(h('button', {class: 'section-toggle', type: 'button', 'aria-expanded': ui.log != null ? 'true' : 'false',
-                            onclick: () => { if (ui.log == null) loadLog(); else { ui.log = null; render(); } }},
-        sectionTitle('list', 'Log'), icon('chevron', 'chev muted')),
-      meta('Never includes passwords or codes.'),
-      ui.log != null && h('div', {class: 'log-actions'},
-        secondary('', loadLog, {small: true, icon: 'refresh', aria: 'Refresh the log'}),
-        secondary('', () => copyText(ui.log), {small: true, icon: 'shared', aria: 'Copy'}),
-        secondary('', () => localPopup({title: 'Delete the log?', ok: 'Delete', danger: true,
-          message: 'The log file is deleted. A new one starts with the next thing siboot V does.',
-          onok: async () => { const j = await act('delete_log'); if (j.ok) { ui.log = ''; render(); } }}),
-          {small: true, danger: true, icon: 'trash', aria: 'Delete'})),
-      ui.log != null && h('pre', {class: 'log'}, raw(ui.log) || 'Empty.'),
-      h('div', {class: 'rows'}, pageRow('Report a problem', null, () => openReport(), {icon: 'warn', note: 'As an issue on GitHub, with the log'}))),
-    card(sectionTitle('power', raw('siboot V ' + S.version)), taskBox('about'),
+          onok: () => act('forget_pairing')}), {danger: true, disabled: busy()}))] : [];
+  return [
+    accountCard(),
+    card(entryHead('phone', 'iPhone', null, ui.iphoneOpen,
+        () => { ui.iphoneOpen = !ui.iphoneOpen; render(); }),
+      h('div', {class: 'rows'}, kv('Connection', reachText(d))),
+      h('div', {class: 'rows'}, keepaliveRow(), hotspotRows()),
+      taskBox('settings'),
       h('div', {class: 'btns'},
+        secondary(ui.checking ? 'Checking connection' : 'Check connection', checkConnection, {disabled: busy() || ui.checking, dots: ui.checking})),
+      iphoneMore),
+    card(entryHead('seal', 'Developer portal', 'Team details', false,
+        () => openSettings('portal'))),
+    lookCard(),
+    card(entryHead('lock', 'Anisette server', S.anisette ? raw(hostOf(S.anisette)) : 'Auto', ui.aniOpen,
+        () => { ui.aniOpen = !ui.aniOpen; render(); }),
+      ui.aniOpen && [meta('Auto tries each server in turn.'),
+        h('div', {class: 'rows'}, radio('Auto', !S.anisette, () => { ui.aniOpen = false; act('anisette', {url: ''}); }),
+          S.anisette_servers.map(u => radio(hostOf(u), S.anisette === u,
+            () => { ui.aniOpen = false; act('anisette', {url: u}); })),
+          custom && radio(hostOf(S.anisette), true, () => { ui.aniOpen = false; render(); })),
+        h('div', {class: 'linkrow'}, textInput('anisette', {type: 'url', placeholder: 'Custom server URL', value: ui.anisetteUrl,
+          inputmode: 'url', oninput: e => { ui.anisetteUrl = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') useAnisette(); }}),
+          secondary('Use', useAnisette)),
+        h('div', {class: 'rows'}, pageRow('Client config', Object.keys(clientSaved()).length ? 'Custom' : 'Default',
+          () => openSettings('anisette'), {note: 'What siboot tells Apple it is'}))]),
+    commandsCard(),
+    downloadsCard(),
+    card(h('div', {class: 'log-head', 'aria-expanded': ui.log != null ? 'true' : 'false'},
+        h('button', {class: 'section-toggle entry-head', type: 'button', 'aria-expanded': ui.log != null ? 'true' : 'false',
+                            onclick: () => { if (ui.log == null) loadLog(); else { ui.log = null; render(); } }},
+          icon('list'),
+          h('span', {class: 'entry-title'}, 'Log')),
+        ui.log != null && h('div', {class: 'log-actions'},
+          secondary('', loadLog, {small: true, icon: 'refresh', aria: 'Refresh the log'}),
+          secondary('', () => copyText(ui.log), {small: true, icon: 'shared', aria: 'Copy'}),
+          secondary('', () => localPopup({title: 'Delete the log?', ok: 'Delete', danger: true,
+            message: 'The log file is deleted. A new one starts with the next thing siboot V does.',
+            onok: async () => { const j = await act('delete_log'); if (j.ok) { ui.log = ''; render(); } }}),
+            {small: true, danger: true, icon: 'trash', aria: 'Delete'})),
+        h('button', {class: 'log-chev', type: 'button', 'aria-label': 'Log',
+                            onclick: () => { if (ui.log == null) loadLog(); else { ui.log = null; render(); } }},
+          icon('chevron', 'chev muted'))),
+      ui.log != null && [meta('Never includes passwords or codes.'),
+        h('pre', {class: 'log'}, raw(ui.log) || 'Empty.'),
+        h('div', {class: 'rows'}, pageRow('Report a problem', null, () => openReport(), {icon: 'warn', note: 'As an issue on GitHub, with the log'}))]),
+    card(entryHead('power', raw('siboot V ' + S.version), null, ui.aboutOpen,
+        () => { ui.aboutOpen = !ui.aboutOpen; render(); }),
+      taskBox('about'),
+      ui.aboutOpen && h('div', {class: 'btns'},
         secondary('Check for updates', () => act('update'), {disabled: busy()}),
         secondary('Add to Home Screen', () => { ui.homeHelp = !ui.homeHelp; render(); }),
         ui.homeHelp && homeHelp(),
-        secondary('Quit siboot V', () => localPopup({title: 'Quit siboot V?', ok: 'Quit', danger: true,
-          message: (S.location.at ? 'This iPhone goes back to its own location. ' : '') + 'Type sibootv in ' + APP() + ' to open it again.',
-          onok: async () => { quit = true; await act('quit'); }}), {danger: true}))),
+        secondary('Quit siboot V', quitPopup, {danger: true, disabled: busy()}))),
   ];
 }
 
@@ -4117,7 +4156,10 @@ function accountCard() {
   if (!a.email) return card(sectionTitle('person', 'Apple ID'),
     h('p', {class: 'meta centered'}, 'Not signed in'),
     h('div', {class: 'btns'}, secondary('Sign in', () => act('account_add'), {disabled: busy()})));
-  if (ui.acctList) return card(sectionTitle('person', 'Switch Apple ID'),
+  if (ui.acctList) return card(h('div', {class: 'section-title'},
+      h('button', {class: 'back acct-back', type: 'button', 'aria-label': 'Back',
+                   onclick: () => { ui.acctList = false; render(); }}, icon('back')),
+      icon('person'), h('span', {class: 'grow ellipsis'}, 'Switch Apple ID')),
     h('div', {class: 'acct-list'}, S.accounts.map(x => {
       const on = x.email === a.email;
       return h('button', {class: 'row choice account' + (on ? ' on' : ''), type: 'button', 'data-k': x.email,
@@ -4344,20 +4386,19 @@ const appId = id => (S.app_ids || []).find(a => a.id === id);
 const portalHas = part => part === 'app_ids' || part === 'certs' ? S[part] : S.portal && S.portal[part];
 const portalRefused = part => S.portal && S.portal.refused[part];
 
-/** The refresh pill at the foot of the portal's list pages. */
-const portalRefresh = () => {
+/** A list page's refresh, at its foot: that list only. The portal's own
+ *  page refreshes all of them (portalActions). */
+const portalRefresh = part => {
   const t = taskFor('portal');
-  return h('div', {class: 'portal-foot'},
-    secondary(t && t.running ? 'Refreshing' : 'Refresh data', () => act('portal'),
-              {small: true, cls: 'pill', icon: t && t.running ? null : 'refresh', dots: !!(t && t.running), disabled: busy()}));
+  return h('div', {class: 'portal-actions portal-foot'},
+    refreshButton(t, portalReading(t), () => act('portal', {part})));
 };
 /** Refresh, in the team card; Change team beside it only when the Apple ID
  *  has another team to change to (`portal.teams`, read as the lists load). */
 const portalActions = () => {
   const t = taskFor('portal');
   return h('div', {class: 'portal-actions'},
-    secondary(t && t.running ? 'Refreshing' : 'Refresh data', () => act('portal'),
-              {icon: t && t.running ? null : 'refresh', dots: !!(t && t.running), disabled: busy()}),
+    refreshButton(t, portalReading(t), () => act('portal')),
     S.portal && S.portal.teams > 1 &&
       secondary('Change team', () => act('change_team', {portal: true}), {disabled: busy()}));
 };
@@ -4384,9 +4425,9 @@ function portalBody() {
         h('div', {class: 'grow text'},
           h('div', {class: 'email'}, a.email || 'Not signed in'),
           a.email ? h('div', {class: 'meta team'}, team)
-            : h('div', {class: 'meta break'}, 'Sign in with your Apple ID to see what Apple has for your team, and change it.'))),
-      left != null && h('div', {class: 'portal-quota'},
-        h('span', {class: 'meta'}, 'App IDs left'), h('span', {class: 'n'}, String(left))),
+            : h('div', {class: 'meta break'}, 'Sign in with your Apple ID to see what Apple has for your team, and change it.')),
+        left != null && h('div', {class: 'portal-quota'},
+          h('span', {class: 'n'}, String(left)), h('span', {class: 'label'}, 'Quota left'))),
       a.email ? portalActions()
         : h('div', {class: 'btns'}, primary('Sign in', () => act('portal'), {disabled: busy()}))),
     card(h('div', {class: 'rows'}, row('app_ids', 'App IDs', 'apps'), row('profiles', 'Provisioning profiles', 'file'),
@@ -4477,12 +4518,11 @@ function portalList(part) {
       no && h('div', {class: 'portal-empty warn'}, icon('warn'), h('span', null, 'Apple refused this list: ' + no)),
       h('div', {class: 'btns'},
         p.add && secondary(p.add[0], p.add[1], {icon: 'plus', disabled: busy() || !list}),
-        !list && !no && secondary('Load', () => act('portal'), {icon: 'refresh', disabled: busy()}),
         list && p.more && p.more(list)),
       searchField('portal/' + part, list, p.by),
       list && (list.length ? foundRows('portal/' + part, list, p.row, p.other)
         : h('div', {class: 'portal-empty'}, icon('about'), h('span', null, p.none)))),
-    portalRefresh(),
+    portalRefresh(part),
   ];
 }
 
@@ -4490,7 +4530,8 @@ function portalList(part) {
  *  are only in its profile, so they're read there, on a tap, before others are set in their place. */
 function appIdBody(id) {
   const a = appId(id), groups = portalHas('groups'), idle = !busy();
-  if (!a) return [taskBox('portal'), card(meta(S.app_ids ? 'This App ID isn’t in the list any more.' : 'The App IDs aren’t loaded.'))];
+  if (!a) return [taskBox('portal'), card(meta(S.app_ids ? 'This App ID isn’t in the list any more.' : 'The App IDs aren’t loaded.')),
+    portalRefresh('app_ids')];
   const now = a.grouped ? S.portal && S.portal.assigned[id] : [];
   const picked = new Set(ui.groups && ui.groups.id === id ? ui.groups.picked : now || []);
   const pick = g => e => {
@@ -4525,6 +4566,7 @@ function appIdBody(id) {
            h('div', {class: 'grow text'}, h('div', null, raw(g.name)), h('div', {class: 'meta break'}, g.identifier))))),
          primary('Save', () => act('set_groups', {id, groups: groups.map(g => g.identifier).filter(g => picked.has(g))}),
                  {disabled: !changed || !idle})]),
+    portalRefresh('app_ids'),
   ];
 }
 
@@ -4592,11 +4634,11 @@ async function saveFile(f) {
   if (j.ok) toast(j.message);
 }
 
-function popup({art, icon: ic, tone, title, body, actions, cls}) {
+function popup({art, icon: ic, tone, title, body, actions, cls, actionsCls}) {
   return h('div', {class: 'popup' + (cls ? ' ' + cls : '')},
     h('div', {class: 'head'}, art && h('img', {src: logo(art), alt: ''}),
       ic && icon(ic, tone || 'accent'), h('h2', null, title)),
-    body, h('div', {class: 'actions'}, actions));
+    body, h('div', {class: 'actions' + (actionsCls ? ' ' + actionsCls : '')}, actions));
 }
 
 const steps = list => list && list.length ? h('ol', {class: 'guide'}, list.map(s => h('li', null, h('span', null, s)))) : null;

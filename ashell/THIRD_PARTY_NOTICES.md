@@ -92,10 +92,10 @@ heartbeat and CoreDeviceProxy, and the personalized disk image below iOS 26.4
 SideInstaller's own releases from its GitHub releases when it installs them;
 it doesn't redistribute them.
 
-Customize, a certificate of one's own, the location, Side by Side, the reports, the
-sounds and the translations are SideInstaller's too, written again in Python
+Customize, a certificate of one's own, the location, Side by Side, the reports
+and the translations are SideInstaller's too, written again in Python
 (`customize.py`, `tweaks.py`, `owncert.py`, `location.py`, `routes.py`,
-`planner.py`, `maps.py`, `sidebyside.py`, `report.py`, `redact.py`, `sounds.py`,
+`planner.py`, `maps.py`, `sidebyside.py`, `report.py`, `redact.py`,
 `assets/lang`). SideInstaller made its Customize after
 [Feather](https://github.com/khcrysalis/Feather)'s.
 

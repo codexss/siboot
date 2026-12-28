@@ -39,10 +39,11 @@ import textwrap
 import threading
 import time
 
-from . import VERSION, ashell, held, language, sounds, state
+from . import VERSION, ashell, held, language, state
 from .log import line as log
 
 UPDATED = 75        # main()'s answer when siboot is to start again into a new build
+RESTART = 76        # ...or again as it is (the quit popup's Restart)
 
 USAGE = """siboot          open siboot V
 sibootv apps     your apps' days
@@ -825,7 +826,8 @@ def open_with(page, steps):
 
 def serve(saved, restarted, kept, page="", steps=None):
     """siboot: serves its page until it's quit (Settings › Quit siboot, quit
-    or Ctrl-C in its window) or updated (then main() answers UPDATED). What
+    or Ctrl-C in its window), updated (then main() answers UPDATED) or
+    restarted from its page (RESTART). What
     goes from one build to the next is in `kept` (launcher.py): the page's
     own view (bridge.py), closed however siboot ends but for an update, and
     the one reader of the window's lines (`serving`). `page`, `steps`:
@@ -849,6 +851,7 @@ def serve(saved, restarted, kept, page="", steps=None):
     sidebyside.sweep()
     events = queue.Queue()
     app.on_updated = lambda: events.put("updated")
+    app.on_restart = lambda: events.put("restart")
     bridge = bridge_mod.Bridge.make(kept.pop("own", None))
     try:
         server = web.Web(app, port, running.key, lambda: events.put("quit"), bridge)
@@ -866,11 +869,10 @@ def serve(saved, restarted, kept, page="", steps=None):
         open_page(bridge, running, restarted, moved=saved is None or port != saved.port, page=page)
         app.refresh_catalog()
         app.look_for_update()
-        sounds.prepare()
         if steps is not None:
             threading.Thread(target=begin, args=(steps, running), daemon=True, name="command").start()
         event = serving(running, events, kept)
-        if event == "updated":
+        if event in ("updated", "restart"):
             own = bridge.hand_over()
             if own:
                 kept["own"] = own
@@ -885,6 +887,10 @@ def serve(saved, restarted, kept, page="", steps=None):
     if event == "updated":
         say(style(GREEN, "✓") + " siboot updated; starting it.")
         return UPDATED
+    if event == "restart":
+        log("restarting")
+        say(style(GREEN, "✓") + " siboot restarting.")
+        return RESTART
     log("quit")
     say("siboot V closed. Type sibootv to open it again.")
     return 0

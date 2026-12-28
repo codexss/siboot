@@ -354,6 +354,7 @@ class App:
         self.awake = None           # lets go of what keeps a-Shell running for the install or task under way
         self.awake_again = False    # that's to be taken up once the page is in front (`seen`)
         self.on_updated = None      # set by main: siboot starts again into a new build
+        self.on_restart = None      # set by main: siboot starts again as it is
         self.headless = False       # `siboot refresh` / `openjit` with no page to answer on (main)
         self.facts = None           # the iPhone's model and iOS (RSD's ProductType, OSVersion), once connected
         self.listed = None          # `listing`'s last answer, and what it was made from
@@ -3034,6 +3035,16 @@ class App:
 
         threading.Thread(target=restart, daemon=True).start()
         return "Updated to %s. siboot starts again; this page reloads by itself." % version
+
+    def restart_siboot(self):
+        """The quit popup's Restart: siboot starts again as it is, the way
+        it does into a new build after an update (main.RESTART)."""
+        if self.working():
+            raise Failure(BUSY)
+        if not self.on_restart:
+            raise Failure("siboot can't restart from here.")
+        log("restart from the page")
+        threading.Thread(target=lambda: (time.sleep(0.3), self.on_restart()), daemon=True).start()
 
     def open_app(self, url):
         """Hands an app's URL to iOS (a-Shell's `openurl`): whether it opened."""

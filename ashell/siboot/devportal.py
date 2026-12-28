@@ -247,14 +247,17 @@ class Developer:
             time.sleep(0.02)
         return got
 
-    def load(self):
-        """All of them, two at a time, each shown and kept as it lands. A
-        list Apple refuses this team is said in its place, with the others
+    def load(self, part=None):
+        """All of them, two at a time, each shown and kept as it lands; or
+        just `part`, from that list's own page, the others left as shown.
+        A list Apple refuses this team is said in its place, with the others
         shown; one already shown from the cache stays shown. How many teams
         the Apple ID has: a free one has the one, and isn't asked; a paid
         one's is read after the lists, so the cached count shows meanwhile
         and is brought up to date behind the page."""
         p, team = self._signed_in()
+        if part in PARTS:
+            return self._load_one(part, p, team)
         account = p.account
         with self.app.lock:
             shown = self.app.i["portal"] or {}
@@ -291,6 +294,28 @@ class Developer:
         self._keep(refused={part: str(e) for part, e in refused.items() if not had[part]},
                    assigned={}, teams=teams)
         self._write_cache(account, team.id)
+        return ""
+
+    def _load_one(self, part, p, team):
+        """One list read again from its own page: shown and kept, the other
+        lists and the cache's copy of them untouched. One that can't be
+        read stays as shown and the error is said; a list never read yet
+        is said to be refused, as in a full load."""
+        self.app.status("Reading the %s" % PARTS[part])
+        with self.app.lock:
+            shown = self.app.i["portal"] or {}
+            had = (self.app.i[part] if part in ("app_ids", "certs") else shown.get(part)) is not None
+        try:
+            self._show(part, self._fetch(part, p, team), p.account, team)
+        except portal.PortalError as e:
+            if not had and not isinstance(e, portal.Lost):
+                log("portal: the %s: %s" % (PARTS[part], e))
+                with self.app.lock:
+                    refused = dict((self.app.i["portal"] or {}).get("refused") or {})
+                refused[part] = str(e)
+                self._keep(refused=refused)
+                self._write_cache(p.account, team.id)
+            raise
         return ""
 
     def _again(self, part, p, team):

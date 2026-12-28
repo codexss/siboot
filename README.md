@@ -62,7 +62,7 @@ SideInstaller's tools:
   [your own certificate](ashell#signing-with-your-own-certificate) to sign with, your team in
   [Apple's developer portal](ashell#developer-portal) (App IDs, provisioning profiles, app groups,
   devices), the anisette server and what siboot tells Apple about its device, siboot's colors, its
-  language (ten of them) and sounds, and a problem report that fills in a GitHub issue.
+  language (ten of them), and a problem report that fills in a GitHub issue.
 - **Shortcuts:** what the tools do, as [commands](ashell#other-commands-in-a-shortcut).
 
 And because it's open source, you don't have to take my word for any of it: everything it does is in

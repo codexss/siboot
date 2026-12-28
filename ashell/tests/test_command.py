@@ -374,8 +374,9 @@ class Serving(Case):
         kept = {} if kept is None else kept
         typed = kept.setdefault("lines", queue.Queue())
         self.patch(app_mod.App, "refresh_catalog", lambda app: self.started(app))
-        self.started = (lambda app: app.on_updated()) if ends == "updated" else lambda app: None
-        for line in [] if ends == "updated" else ends if isinstance(ends, list) else [ends]:
+        self.started = ((lambda app: app.on_updated()) if ends == "updated"
+                        else (lambda app: app.on_restart()) if ends == "restart" else lambda app: None)
+        for line in [] if ends in ("updated", "restart") else ends if isinstance(ends, list) else [ends]:
             typed.put(line)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -417,6 +418,13 @@ class Serving(Case):
         third = View(shown=True)
         self.start(third, restarted=True, saved=saved)
         self.assertEqual(third.log, [("load", "http://127.0.0.1:50123/%s/" % saved.key), ("closed",)])
+
+    def test_a_restart_keeps_the_view(self):
+        first = View()
+        code, said, kept = self.start(first, ends="restart")
+        self.assertEqual((code, first.log[-1]), (main.RESTART, ("handed over",)))
+        self.assertIn("siboot restarting.", said)
+        self.assertIs(kept["own"]["view"], first)
 
     def test_an_update_from_a_build_that_used_the_browser(self):
         self.start(View())
@@ -501,6 +509,7 @@ class Launcher(unittest.TestCase):
                     if isinstance(build, Exception):
                         raise build
                     module.UPDATED = 75
+                    module.RESTART = 76
                     module.main = lambda argv, restarted, kept: starts.append(restarted) or build(kept)
         sys.meta_path.insert(0, Finder)
         try:
@@ -524,6 +533,8 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.run_builds(updated, lambda kept: kept.pop("own") and 0), (0, [False, True]))
         self.assertEqual(closed, [1])
         self.assertEqual(self.run_builds(lambda kept: 3), (3, [False]))
+        # A restart starts it again too, as it is.
+        self.assertEqual(self.run_builds(lambda kept: 76, lambda kept: 0), (0, [False, True]))
 
 
 if __name__ == "__main__":

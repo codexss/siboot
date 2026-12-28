@@ -44,7 +44,7 @@ from socketserver import TCPServer
 
 from . import app as app_mod
 from . import ashell, awake, bridge as bridge_mod, catalog, devicekind, devportal, language, location, maps, notes, owncert, routes
-from . import photos, sounds, state, update
+from . import photos, state, update
 from .apple import anisette
 from .device import wireguard
 from . import log as log_mod
@@ -313,10 +313,6 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/use":
             self._body(1 << 10)
             return self._json({})
-        if route == "/api/sound":
-            self._body(1 << 10)
-            self._send(204)
-            return sounds.play(query)
         body = self._body(ACTION_MOST)
         if body is None:
             return
@@ -750,7 +746,10 @@ def action(app, r, web):
                 return task("jit", "JIT for %s" % name, lambda x: x.enable_jit_lc(bid, script))
             return task("jit", "JIT for %s" % name, lambda x: x.enable_jit(bid, name, script))
         if a == "portal":
-            return task("portal", "Reading the developer portal", lambda x: x.developer.load())
+            # A list's own page sends its part and only that list is read
+            # again; the portal's page sends none and all of them are.
+            part = _s(r, "part") if _s(r, "part") in devportal.PARTS else None
+            return task("portal", "Reading the developer portal", lambda x: x.developer.load(part))
         if a in devportal.CHANGES:
             title, fields = devportal.CHANGES[a]
             sent = [_strings(r, k) if k == "groups" else _s(r, k) for k in fields]
@@ -851,7 +850,7 @@ def action(app, r, web):
             # where Photos can't be used (photos.py).
             path = os.path.join(state.exports(), "siboot V 图标.png")
             with open(path, "wb") as f:
-                f.write(pkgutil.get_data(__package__, "assets/SibootLogo.png"))
+                f.write(icon_png(_s(r, "data")))
             saved = photos.save(path)
             if saved == "saved":
                 return {"ok": True, "message": "Icon saved to Photos."}
@@ -899,6 +898,9 @@ def action(app, r, web):
             log("quit from the page")
             threading.Thread(target=lambda: (time.sleep(0.3), web.quit()), daemon=True).start()
             return ok
+        if a == "restart":
+            app.restart_siboot()
+            return ok
         return {"ok": False, "message": "siboot doesn't know “%s”." % a}
     except Exception as e:
         return {"ok": False, "message": app_mod.words(e)}
@@ -909,6 +911,20 @@ def _decoded(data):
         return base64.b64decode(data, validate=True)
     except (binascii.Error, ValueError):
         raise app_mod.Failure("The file wasn't received whole.")
+
+
+def icon_png(data):
+    """The Home Screen icon to save: the page sends it tinted with the main
+    colour in effect, as base64 PNG at the picture's own size, so what's
+    saved is the colour on show. No data (an older page) keeps the
+    picture as it comes."""
+    if not data:
+        return pkgutil.get_data(__package__, "assets/SibootLogo.png")
+    png = _decoded(data)
+    if (len(png) > 1000000 or not png.startswith(b"\x89PNG\r\n\x1a\n") or png[12:16] != b"IHDR"
+            or (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")) != (216, 216)):
+        raise app_mod.Failure("The file wasn't received whole.")
+    return png
 
 
 def save_file(name, data):

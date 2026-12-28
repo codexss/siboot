@@ -91,12 +91,11 @@ def read_text(name, default=""):
 # certificate installs sign with (owncert; "": the Apple ID), and where the
 # loopback finds this iPhone ("": session.LOOPBACK), for a LocalDevVPN whose
 # addresses were changed, and the email of the Apple ID in use
-# (apple/accounts.py; "": the first), and the sound effects (sounds.py), and
-# the page's language (language.py; "": the iPhone's).
+# (apple/accounts.py; "": the first), and the page's language (language.py; "": the iPhone's).
 DEFAULTS = {"jit_scripts": {}, "theme": "mist", "keepalive": True,
             "pause_for_vpn": False, "main_color": "", "secondary_color": "",
             "auto_hotspot": False, "hotspot_delay": 5, "anisette_client": {},
-            "signing_certificate": "", "device_ip": "", "apple_id": "", "sounds": False,
+            "signing_certificate": "", "device_ip": "", "apple_id": "",
             "side_app": "", "language": ""}
 
 _settings_lock = threading.Lock()

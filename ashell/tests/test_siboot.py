@@ -808,6 +808,14 @@ class Page(unittest.TestCase):
         self.assertEqual((kept["bundle_id"], bundle.peek(kept["path"]).id), ("com.SideStore.SideStore",) * 2)
         self.assertFalse(os.path.exists(os.path.join(catalog.downloads_dir(), "Custom.part")))
 
+    def test_the_saved_icon_is_the_tinted_one_the_page_sent(self):
+        original = web.icon_png("")
+        self.assertEqual(web.icon_png(base64.b64encode(original).decode()), original)
+        with self.assertRaises(app_mod.Failure):
+            web.icon_png(base64.b64encode(b"not a png").decode())
+        with self.assertRaises(app_mod.Failure):
+            web.icon_png("not base64!")
+
     def test_sidestores_certificate_link_answers_with_a_page(self):
         status, _, page = self.request("GET", "/%s/certificate?data=nothing" % self.key)
         self.assertEqual(status, 200)

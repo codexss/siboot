@@ -421,12 +421,6 @@ in its language's table as it draws it
 [`siboot/assets/lang`](siboot/assets/lang)); one that isn't there stays English. So
 do the log, the reports, the release notes, the terminal and what Shortcuts gets.
 
-### Sounds
-
-Taps, switches, a finished install and an error have SideInstaller's sounds, drawn
-in code ([`siboot/sounds.py`](siboot/sounds.py)). Silent Mode mutes them, and
-Settings › **Sounds** turns them off.
-
 ### Report a problem
 
 Settings › **Report a problem** opens an issue on GitHub that's filled in
@@ -480,7 +474,7 @@ rootshell build never had is written from SideInstaller's: Customize
 certificate (`owncert.py`), the location (`location.py`, `routes.py`,
 `planner.py`, `maps.py`, `device/dvt.py`), Side by Side (`sidebyside.py`,
 `pairing/trust.py`), the reports (`report.py`, `redact.py`), the release notes
-(`notes.py`), the sounds (`sounds.py`) and the commands for Shortcuts
+(`notes.py`) and the commands for Shortcuts
 (`commands.py`). It needs nothing but Python's standard library and
 `cryptography`, both of which a-Shell ships (`cryptography` 3.4.8, built
 without Rust: only what that version has is used).
@@ -810,7 +804,7 @@ cd ashell && python3 -c "import sys; sys.path.insert(0, '.'); from siboot import
 
 - **2.6.0** (December 2026), what SideInstaller had and siboot didn't.
   - siboot's page [full screen](#the-app), as BariStore shows its store, in
-    [ten languages](#languages) and with [sounds](#sounds).
+    [ten languages](#languages).
   - [Customize](#customize),
     [your own certificate](#signing-with-your-own-certificate),
     [several Apple IDs](#several-apple-ids), [Location](#location),
@@ -843,7 +837,7 @@ cd ashell && python3 -c "import sys; sys.path.insert(0, '.'); from siboot import
   IDs), of the iPhone (its location service, and another iPhone's lockdownd for
   Side by Side) and of a-Shell (Shortcuts' two actions). Edited apps' load commands
   were run by a Mac's own dyld, the packages' zstd reader checked against the real
-  zstd, the sounds against SideInstaller's, sample for sample, and the map, its
+  zstd and the map, its
   search and the routes with a few requests to their servers. On a Mac with Python
   3.15 and `cryptography` 3.4.8: 646 tests pass, none skipped (on 3.12, all but the
   few that need 3.13). Not yet run on an iPhone: a tweaked app, a location, an
