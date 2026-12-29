@@ -1554,7 +1554,7 @@ class App:
         gs, account = apple
         with gs.anisette_lock:
             a = gs.anisette
-            identifier, adi_pb, server = a.keychain_id, a.adi_pb, a.server
+            identifier, adi_pb, server, serial = a.keychain_id, a.adi_pb, a.server, a.serial
         if not adi_pb:
             return None
         servers = anisette.same_kind(server)
@@ -1564,7 +1564,8 @@ class App:
             log("handoff: no .p12 for the sign-in: %s" % e)
             return None
         return handoff.SignIn(account.email, account.adsid, team.id, account.xcode_token,
-                              account.xcode_expiry_ms // 1000, data, cert.machine_id, identifier, adi_pb, servers)
+                              account.xcode_expiry_ms // 1000, data, cert.machine_id, identifier, adi_pb, servers,
+                              serial)
 
     def context(self, apple, team):
         with self.lock:
@@ -1720,6 +1721,15 @@ class App:
             os.remove(part)
             raise Failure("That link isn't an IPA.")
         return self.set_custom(part, origin)
+
+    def clear_custom(self):
+        """取消已选包：回到自定义 .ipa、没选包状态。只取消选择，
+        已下载文件留在原地，下次还能从已下载安装。"""
+        with self.lock:
+            self.i["custom"] = None
+            self.i["choice"] = {"build": catalog.CUSTOM, "channel": catalog.STABLE, "version": None}
+            if not self.i["run"]["running"]:
+                self.i["run"] = self._run(catalog.CUSTOM)
 
     def custom_kept(self, filename):
         """A kept download picked again (Install › Choose an IPA › From

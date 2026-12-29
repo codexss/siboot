@@ -1,7 +1,8 @@
 """Apple sign-in from end to end (gsa.login and gsa.resume), over real HTTP
 and WebSockets, against stand-ins on local ports for anisette v3 servers and
 for GrandSlam: the identity Apple refuses with -29004 and what replaces it,
-the saved sign-in's own identity kept meanwhile, the client reported through
+the saved sign-in's own identity kept meanwhile, the serial number identities
+are made and sign in with (SideInstaller 2.7.3), the client reported through
 each server, which servers are tried and in what order, and what sign-in says
 when Apple, an anisette server or the internet can't be reached (SideInstaller
 2.7.0); what a client config set by hand changes of it. Then a connection lost
@@ -35,6 +36,7 @@ SIERRA = "<iMac11,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.ak
 JKCOXSON = "<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 PC = "<PC> <Windows;6.2(0,0);9200> <com.apple.AuthKitWin/1 (com.apple.iCloud/7021)>"
 KEY = bytes(range(32))
+SERIAL = "X-Apple-I-SRL-NO"
 
 
 class GrandSlam:
@@ -48,6 +50,13 @@ class GrandSlam:
         self.headers, self.cpds = [], []        # of each request; of each sign-in and token request
         self.sessions, self.lock = {}, threading.Lock()
         self.bad_client = "<macOS;"         # Apple's edge answers these with HTTP 503
+        self.turned_down = None             # (HTTP status, error number) for a provisioning request with a serial number
+        self.asked_with = []                # the serial number of each provisioning request, or None
+
+    def provisioning(self, serial):
+        """(HTTP status, error number) for one of the two requests."""
+        self.asked_with.append(serial)
+        return self.turned_down if serial and self.turned_down else (200, 0)
 
     def request(self, r, client, app):
         device = r["cpd"]["X-Mme-Device-Id"]
@@ -144,10 +153,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "X-Apple-I-MD-RINFO": "17106176"})
         if self.refused_at_the_edge():
             return None
-        if self.path == "/start":
-            return self.plist({"Response": {"spim": "spim", "Status": {"ec": 0}}})
-        if self.path == "/finish":
-            return self.plist({"Response": {"ptm": "ptm", "tk": "tk", "Status": {"ec": 0}}})
+        if self.path in ("/start", "/finish"):
+            status, ec = self.server.apple.provisioning(self.headers.get(SERIAL))
+            if status != 200:
+                return self.answer(status, b"<html>No</html>", "text/html")
+            if ec:
+                return self.plist({"Response": {"Status": {"ec": ec, "em": "No."}}})
+            given = {"spim": "spim"} if self.path == "/start" else {"ptm": "ptm", "tk": "tk"}
+            return self.plist({"Response": dict(given, Status={"ec": 0})})
         if self.path == "/gs":
             return self.plist({"Response": self.server.apple.request(
                 plistlib.loads(body)["Request"], self.headers.get("X-Mme-Client-Info"),
@@ -431,6 +444,153 @@ class SignIn(Case):
             a.apple()
 
 
+class SerialNumber(Case):
+    """New identities are made with `anisette.SERIAL`, and each signs in with
+    what it was made with."""
+
+    def made(self):
+        """The serial number of each identity made, or None: Apple is asked twice for one."""
+        return self.apple.asked_with[::2]
+
+    def start(self, refuse=lambda n: False, **kw):
+        self.apple = GrandSlam(refuse)
+        self.serve(self.apple, **kw)
+        return self.apple
+
+    def signed_in_with(self):
+        """The serial numbers of the sign-in and token requests since the last time asked."""
+        out = {cpd.get(SERIAL) for cpd in self.apple.cpds}
+        self.apple.cpds.clear()
+        return out
+
+    def earlier(self):
+        """An identity as siboot 2.6.0 left it: its file, and what's in it."""
+        a = anisette.Anisette.for_claim(self.servers[0].url, {"client_info": SIERRA, "user_agent": ""},
+                                        anisette.CURRENT_MAC)
+        data = plistlib.dumps({"keychain_identifier": a.keychain_id, "adi_pb": b"adi"}, fmt=plistlib.FMT_XML)
+        with open(a.state_path(), "wb") as f:
+            f.write(data)
+        self.servers[0].minted.append(a.keychain_id)
+        return a.state_path(), data
+
+    def test_it_is_no_real_macs(self):
+        self.assertEqual((anisette.SERIAL, len(anisette.SERIAL)), ("C02000000000", 12))
+        self.assertFalse(anisette.SERIAL[3].isalpha())
+
+    def test_an_identity_signs_in_with_the_one_it_was_made_with(self):
+        apple = self.start()
+        gs, account = self.login()
+        self.assertEqual(apple.asked_with, [anisette.SERIAL] * 2, "both provisioning requests")
+        self.assertEqual(self.signed_in_with(), {anisette.SERIAL})
+        # The second factor and the developer services get it too.
+        self.assertEqual(dict(gs.headers().pairs())[SERIAL], anisette.SERIAL)
+        with open(gs.anisette.state_path(), "rb") as f:
+            self.assertEqual(plistlib.load(f)["serial_number"], anisette.SERIAL)
+        # The next sign-in, and a token renewed later, with the one on the disk.
+        self.login()
+        self.assertEqual(self.signed_in_with(), {anisette.SERIAL})
+        account.xcode_expiry_ms = 0
+        account.save()
+        gsa.resume()
+        self.assertEqual(self.signed_in_with(), {anisette.SERIAL})
+        self.assertEqual(len(apple.asked_with), 2, "no other was made")
+
+    def test_one_from_before_goes_on_without(self):
+        apple = self.start()
+        path, data = self.earlier()
+        _, account = self.login()
+        account.xcode_expiry_ms = 0
+        account.save()
+        gsa.resume()
+        self.assertEqual(self.signed_in_with(), {None})
+        self.assertEqual(apple.asked_with, [], "nobody signed in is asked for a new code")
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), data)
+
+    def test_after_two_refusals_they_are_made_without(self):
+        self.start(refuse=lambda n: n <= 3)
+        gs, _ = self.login()
+        self.assertEqual(self.made(), [anisette.SERIAL, anisette.SERIAL, None, None])
+        self.assertEqual(self.apple.cpds[-1].get(SERIAL), None)
+        self.assertNotIn(SERIAL, dict(gs.headers().pairs()))
+        with open(gs.anisette.state_path(), "rb") as f:
+            self.assertNotIn("serial_number", plistlib.load(f))
+
+    def test_a_refusal_of_one_made_without_doesnt_count(self):
+        self.start(refuse=lambda n: n <= 2)
+        self.earlier()
+        self.login()
+        self.assertEqual(self.made(), [anisette.SERIAL, anisette.SERIAL])
+        self.assertEqual(self.apple.cpds[-1].get(SERIAL), anisette.SERIAL)
+
+    def test_each_server_starts_with_it(self):
+        self.start(refuse=lambda n: True)
+        with self.assertRaises(gsa.Mismatch):
+            self.login()
+        self.assertEqual(self.made(), ([anisette.SERIAL] * 2 + [None] * (gsa.IDENTITIES - 2)) * 2)
+
+    def test_one_apple_wont_make_with_it_is_made_without(self):
+        for turned_down in ((200, -29004), (403, 0), (503, 0)):
+            with self.subTest(turned_down):
+                self.setUp()
+                apple = self.start(refuse=lambda n: n <= 2)
+                apple.turned_down = turned_down
+                self.login()
+                # The first request is refused with it, then both are asked without. That may have been a passing
+                # error, so the second identity is tried with it again; the third isn't.
+                self.assertEqual(apple.asked_with, [anisette.SERIAL, None, None] * 2 + [None, None])
+                self.assertEqual(self.signed_in_with(), {None})
+                self.assertEqual(len(self.servers[0].minted), 3)
+
+    def test_throttling_isnt_about_the_serial_number(self):
+        apple = self.start()
+        apple.turned_down = (429, 0)
+        with self.assertRaises(gsa.Stop):
+            self.login()
+        self.assertEqual(set(apple.asked_with), {anisette.SERIAL})
+
+    def test_nor_is_an_anisette_servers_own_failure(self):
+        apple = self.start(infos=(SIERRA,), broken=[(0, "provisioning")])
+        with self.assertRaises(gsa.AnisetteFailed):
+            self.login()
+        self.assertEqual(apple.asked_with, [])
+
+    def test_one_set_by_hand_is_the_only_one_sent(self):
+        anisette.configure({"customSerialNumber": "MINE"})
+        apple = self.start(refuse=lambda n: n <= 3)
+        gs, _ = self.login()
+        self.assertEqual((set(apple.asked_with), self.signed_in_with()), ({"MINE"}, {"MINE"}))
+        self.assertEqual(gs.anisette.serial, "")
+        # Nor is it dropped behind the user's back when Apple won't make one with it.
+        self.setUp()
+        anisette.configure({"customSerialNumber": "MINE"})
+        apple = self.start(infos=(SIERRA,))
+        apple.turned_down = (200, -29004)
+        with self.assertRaises(gsa.LoginError) as caught:
+            self.login()
+        self.assertEqual(set(apple.asked_with), {"MINE"})
+        self.assertIn("Apple refused the sign-in identity (-29004 No.)", str(caught.exception))
+        self.assertIn("Reset it in Settings › Client config", str(caught.exception))
+
+    def test_typing_it_by_hand_is_another_device(self):
+        # As in 2.6.0, where it was the way past -29004: whoever did it stays signed in.
+        fields = {"customSerialNumber": anisette.SERIAL}
+        self.assertTrue(anisette.configure(fields))
+        self.assertEqual(anisette.client_config(), fields)
+        self.assertFalse(anisette.configure(fields))
+
+    def test_the_hand_over_names_it(self):
+        self.start()
+        self.patch(app_mod.p12, "pkcs12", lambda *a: b"p12")
+        cert, team = mock.Mock(machine_id="M"), portal.Team("TEAM", "Me", "", True)
+        a = app_mod.App()
+        self.assertEqual(a.sign_in_handoff(self.login(), team, cert).anisette_serial, anisette.SERIAL)
+        self.setUp()
+        self.start()
+        self.earlier()
+        self.assertEqual(a.sign_in_handoff(self.login(), team, cert).anisette_serial, "")
+
+
 MINE = "<iMac20,1> <Mac OS X;15.1;24B83> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 DEVICE = "1B4E28BA-2FA1-11D2-883F-0016D3CCA427"
 CONFIG = {"clientInfo": MINE, "userAgent": "mine/1.0", "customDeviceID": DEVICE, "customLocalUserID": "LU",
@@ -451,11 +611,11 @@ class ClientConfig(Case):
         self.assertTrue(gs.anisette.state_path().endswith("-%s.plist" % kind))
         for cpd in apple.cpds:
             self.assertEqual(set(cpd), {"bootstrap", "icscrec", "loc", "pbe", "prkgen", "svct", "X-Mme-Device-Id",
-                                        "X-Apple-I-MD", "X-Apple-I-MD-M"})
-            self.assertEqual(cpd["loc"], "en_US")
+                                        "X-Apple-I-MD", "X-Apple-I-MD-M", SERIAL})
+            self.assertEqual((cpd["loc"], cpd[SERIAL]), ("en_US", anisette.SERIAL))
         for h in apple.headers:
             self.assertEqual(h["X-Xcode-Version"], "14.2 (14C18)")
-            self.assertFalse({"X-Apple-I-Srl-No", "X-Apple-I-Md-Rinfo", "X-Apple-Locale", "X-Apple-I-Timezone"}
+            self.assertFalse({"X-Apple-I-Md-Rinfo", "X-Apple-Locale", "X-Apple-I-Timezone"}
                              & {k.title() for k in h}, h)
 
     def test_each_field_is_sent(self):
@@ -599,7 +759,8 @@ class ClientConfig(Case):
             a.anisette_server_info()
 
     def test_sidestore_gets_it_with_the_identity(self):
-        prefs = {"customAnisetteClientInfo": SIERRA.replace("10.12.6", "15.0"), "menuAnisetteURL": anisette.MAC[0]}
+        prefs = {"customAnisetteClientInfo": SIERRA.replace("10.12.6", "15.0"), "menuAnisetteURL": anisette.MAC[0],
+                 "firstLaunch": True}
         kept = dict(prefs)
         handoff.sidestore_anisette(prefs)
         self.assertEqual(prefs["customAnisetteClientInfo"], kept["customAnisetteClientInfo"])
@@ -608,6 +769,11 @@ class ClientConfig(Case):
         self.assertEqual({k: v for k, v in prefs.items() if k.startswith("customAnisette")}, {
             "customAnisetteClientInfo": MINE, "customAnisetteUserAgent": anisette.CURRENT_MAC_USER_AGENT,
             "customAnisetteDeviceID": DEVICE, "customAnisetteLocale": "it_IT"})
+        # Its serial number is the config's where that has one, in a new SideStore too.
+        anisette.configure({"customSerialNumber": "MINE"})
+        new = {}
+        self.assertNotIn(anisette.SERIAL, " ".join(handoff.sidestore_anisette(new)))
+        self.assertEqual(new["customAnisetteSerialNumber"], "MINE")
 
 
 class Servers(unittest.TestCase):

@@ -661,6 +661,9 @@ def action(app, r, web):
         if a == "answer":
             value = r.get("value")
             return {"ok": app.answer(_index(r, "id") or 0, value)}
+        if a == "custom_clear":
+            app.clear_custom()
+            return ok
         if a == "custom_kept":
             return {"ok": True, "message": app.custom_kept(_s(r, "file"))}
         if a == "custom_file":              # a command's: `siboot install FILE`

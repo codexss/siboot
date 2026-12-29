@@ -26,9 +26,11 @@ URL_BAG = "https://gsa.apple.com/grandslam/GsService2/lookup"
 # other requests are read without one, so they're sent as before.
 APP_NAME = "siboot"
 # How many anisette identities a sign-in offers Apple through one server
-# before it gives up on -29004. Apple took 27 of 326 new ones on 2026-12-25
-# (every second one the day before), so twenty on each of two servers all fail
-# about once in 30 sign-ins. Each takes 3 to 4 seconds.
+# before it gives up on -29004. Apple takes the first since they're made with a
+# serial number (anisette.SERIAL). This is for when it stops taking that one:
+# it took 27 of 326 made without on 2026-12-25 (every second one the day
+# before), so twenty on each of two servers all fail about once in 30 sign-ins.
+# Each takes 3 to 4 seconds.
 IDENTITIES = 20
 # The anisette server list SideStore and iloader read.
 SERVER_LIST = "https://servers.sidestore.io/servers.json"
@@ -69,8 +71,9 @@ class IdentityRefused(LoginError):
 
 class Mismatch(IdentityRefused):
     """-29004, "possible environment mismatch": since December 2026 Apple
-    refuses most new anisette identities at the first request, before it looks
-    at the account, and each new one has the same small chance (`IDENTITIES`,
+    refuses most new anisette identities made without a serial number at the
+    first request, before it looks at the account. siboot makes them with one
+    (anisette.SERIAL) and offers another for each refused (`IDENTITIES`,
     `login_through`). What's left after several."""
 
     def __str__(self):
@@ -397,6 +400,8 @@ def _other(f, *args):
         raise
     except anisette.AnisetteError as e:
         raise AnisetteFailed(str(e)) from e
+    except anisette.NotMade as e:
+        raise IdentityRefused(str(e)) from e
     except Exception as e:
         raise _gsa_failure(e) from e
 

@@ -217,6 +217,9 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
               margin-top: 4px; max-width: 100%; }
 .row > select.pick { margin-top: 0; }
 .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.pickrow { display: flex; gap: 8px; }
+.pickrow > .field { flex: 1 1 0; min-width: 0; padding: 10px 12px; gap: 8px; }
+.pickrow .grow { min-width: 0; overflow-wrap: break-word; }
 
 .menu { border-radius: 14px; background: var(--raised); border: 1px solid var(--hairline2); overflow: hidden;
         box-shadow: 0 14px 36px rgb(var(--shadow) / .18); transform-origin: top center; }
@@ -2086,7 +2089,7 @@ function appCard() {
   const kids = [sectionTitle('install', 'Install'),
                 appPicker(S.builds, b, ui, 'picker', key => choose(key, S.choice.channel), running)];
   if (b.key === 'custom') kids.push(importControl());
-  else if (!busy() && (S.customizable || []).includes(b.key)) kids.push(packageRow(b));
+  else if (!busy() && (S.customizable || []).includes(b.key)) kids.push(packageRow(b), cancelSelection());
   if (taskFor('install')) kids.push(taskBox('install'));
   return card(kids);
 }
@@ -2115,6 +2118,19 @@ const customizeBtn = (key, name) => h('button', {class: 'customize-btn' + (S.cus
     go('install/customize');
   }}, h('span', {class: 'disc'}, icon('sliders')));
 
+/** 取消已选包：包卡没了、下拉变回自定义 .ipa、选包入口回来。只取消选择，不删已下载文件。 */
+function cancelSelection() {
+  return secondary('Cancel selection', () => {
+    dismissRun();
+    S.custom = null;
+    ui.keptOpen = false;
+    if (ui.route === 'tools/side') { S.side.app = 'custom'; side('choose', {app: 'custom'}); }
+    else S.choice = {build: 'custom', channel: 'stable', version: null};
+    render();
+    act('custom_clear');
+  }, {danger: true, disabled: busy() || !!ui.upload, key: 'cancel-selection'});
+}
+
 function importControl() {
   const c = S.custom, up = ui.upload;
   const getLink = () => {
@@ -2123,18 +2139,23 @@ function importControl() {
     act('custom_link', {url});
   };
   const file = h('input', {type: 'file', onchange: e => { upload(e.target.files[0]); e.target.value = ''; }});
-  return [
-    c && h('div', {class: 'field', 'data-k': 'picked'}, icon('file', 'accent'), h('div', {class: 'grow text'},
+  const picked = c && h('div', {class: 'field', 'data-k': 'picked'}, icon('file', 'accent'), h('div', {class: 'grow text'},
       h('div', {class: 'packname'}, h('span', {class: 'strong ellipsis'}, raw(c.name + (c.version ? ' ' + c.version : ''))),
         h('span', {class: 'badge'}, 'Package')),
       h('div', {class: 'meta ellipsis'}, [c.bundle_id, fmtSize(c.size)].filter(Boolean).join(' · ')),
       c.recognized && h('div', {class: 'meta'}, 'Set up as ' + buildOf(c.recognized).name)),
-      c && !ui.upload && !busy() && (S.customizable || []).includes('custom') && customizeBtn('custom', c.name)),
-    h('label', {class: 'field pick', 'data-k': 'choose'}, file, icon(c ? 'refresh' : 'file', 'muted'),
-      h('span', {class: 'grow'}, up ? 'Sending ' + up.name : c ? 'Choose an IPA file' : 'Choose an IPA'),
-      up && h('span', {class: 'meta'}, up.pct + '%')),
+      c && !ui.upload && !busy() && (S.customizable || []).includes('custom') && customizeBtn('custom', c.name));
+  // 选好包：选包按钮和链接行全隐藏，只留包卡和取消选择。链接获取中还没选上，不提前隐藏。
+  if (c && !up) return [picked, cancelSelection()];
+  return [
+    picked,
+    h('div', {class: 'pickrow'},
+      h('label', {class: 'field pick', 'data-k': 'choose'}, file, icon('file', 'muted'),
+        h('span', {class: 'grow'}, up ? 'Sending ' + up.name : 'Choose an IPA file'),
+        up && h('span', {class: 'meta'}, up.pct + '%')),
+      !up && keptButton()),
     up && bar(up.pct),
-    ...keptPicker(),
+    !up && ui.keptOpen && keptList(),
     h('div', {class: 'or'}, 'or'),
     h('div', {class: 'linkrow'},
       textInput('link', {type: 'url', placeholder: 'Paste a download link', value: ui.link, inputmode: 'url', enterkeyhint: 'go',
@@ -2143,21 +2164,22 @@ function importControl() {
   ];
 }
 /** A download already here, picked again instead of fetching it anew. */
-function keptPicker() {
-  const files = S.downloads || [];
-  if (!files.length) return [];
-  return [
-    h('button', {class: 'field pick', type: 'button', 'data-k': 'kept',
+function keptButton() {
+  if (!(S.downloads || []).length) return null;
+  return h('button', {class: 'field pick', type: 'button', 'data-k': 'kept',
                  'aria-expanded': ui.keptOpen ? 'true' : 'false',
                  onclick: () => { ui.keptOpen = !ui.keptOpen; render(); }},
-      icon('install', 'muted'), h('span', {class: 'grow'}, 'Choose from downloads'),
-      icon('chevron', 'chev muted')),
-    ui.keptOpen && h('div', {class: 'rows'}, files.map(f => h('div', {class: 'row', 'data-k': f.file},
+      icon('install', 'muted'), h('span', {class: 'grow'}, 'Install from downloads'),
+      icon('chevron', 'chev muted'));
+}
+function keptList() {
+  const files = S.downloads || [];
+  if (!files.length) return null;
+  return h('div', {class: 'rows'}, files.map(f => h('div', {class: 'row', 'data-k': f.file},
       h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, raw(f.name + (f.version ? ' ' + f.version : ''))),
         h('div', {class: 'meta'}, [downloadLabel(f), fmtSize(f.size)].filter(Boolean).join(' · '))),
       secondary('Choose', async () => { const j = await act('custom_kept', {file: f.file});
-        if (j && j.ok) { ui.keptOpen = false; render(); } }, {small: true, disabled: busy()})))),
-  ];
+        if (j && j.ok) { ui.keptOpen = false; render(); } }, {small: true, disabled: busy()}))));
 }
 
 function upload(file) {
@@ -2251,7 +2273,7 @@ function progressCard(r) {
                 : h('div', {class: 'progress-actions'},
                     !ui.runPopup && !stopped && (r.error || stepsLeft(r.done)) &&
                       h('button', {class: 'linkish', type: 'button', onclick: () => { ui.runPopup = true; render(); }},
-                        r.error ? 'Details' : 'What’s left'),
+                        r.error ? 'Details' : 'Installation details'),
                     h('button', {class: 'x', type: 'button', 'aria-label': 'Close', onclick: dismissRun}, icon('close')))),
     h('ol', {class: 'steps'}, r.steps.map(s => h('li', {class: 'step ' + s.state, 'data-k': s.key}, stepMark(s.state), h('span', null, s.title)))),
     r.running && h('div', {class: 'status'}, meta(r.status || 'Working'), bar(r.progress)),
@@ -4246,7 +4268,7 @@ function removeSigning(c) {
 const CLIENT = [
   ['person', 'Client', [['clientInfo', 'Client info'], ['userAgent', 'User agent']]],
   ['phone', 'Device', [['customDeviceID', 'Device ID', 'Made by siboot V'], ['customLocalUserID', 'Local user ID', 'Made by siboot V'],
-    ['customSerialNumber', 'Serial number', 'Not sent'], ['customRoutingInfo', 'Routing info', 'The server’s']]],
+    ['customSerialNumber', 'Serial number', 'C02000000000'], ['customRoutingInfo', 'Routing info', 'The server’s']]],
   ['sliders', 'Locale and Xcode', [['customLocale', 'Locale', 'en_US'], ['customTimeZone', 'Time zone', 'Not sent'],
     ['customXcodeVersion', 'Xcode version']]],
 ];

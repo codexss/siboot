@@ -11,10 +11,12 @@ message for others, so sign-in reports a current Mac first. An identity is
 provisioned under the client info it signs in with, so each (server,
 client info) pair keeps its own identity.
 
-Since about 2026-12-20 Apple refuses roughly half of all new identities at
-the first sign-in request (-29004, "possible environment mismatch"), before it
-looks at the account, and never takes one it has refused: sign-in offers it
-another (`Anisette.replace`, gsa.login; SideInstaller 2.7.0)."""
+Since about 2026-12-20 Apple refuses most new identities made without a
+serial number at the first sign-in request (-29004, "possible environment
+mismatch"), before it looks at the account, and never takes one it has
+refused. So new ones are made with one (`SERIAL`; SideInstaller 2.7.3), and
+sign-in offers Apple another when it refuses one all the same
+(`Anisette.replace`, gsa.login; SideInstaller 2.7.0)."""
 
 import base64
 import hashlib
@@ -44,6 +46,19 @@ AKD_USER_AGENT = "akd/1.0 CFNetwork/808.1.4"
 CURRENT_MAC_CLIENT_INFO = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 CURRENT_MAC_USER_AGENT = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
 XCODE_VERSION = "14.2 (14C18)"
+# The serial number a new identity is made with (X-Apple-I-SRL-NO in both
+# provisioning requests), unless one is set by hand. On 2026-12-28 Apple took
+# 55 of 55 made with it and 6 of 116 made without; sent at sign-in only, it
+# changes nothing. An identity signs in with the one it was made with
+# (`Anisette.serial`), as in iLoader and SideStore, since Apple can refuse one
+# that signs in as another device than it was made as (-22410): one from siboot
+# 2.6.0 or older has none and goes on without. It's no real Mac's: the fourth
+# character of a 12-character one is always a letter.
+SERIAL = "C02000000000"
+# How many identities with it Apple may refuse in one sign-in through a server,
+# or refuse to make, before the next are made without: every sideloader sends
+# the same one, so Apple can stop taking it, and the old odds are better then.
+SERIAL_TRIES = 2
 # Stock client infos of anisette-v3-server/omnisette: every public server
 # that still hands them out runs Apple's Android library.
 STOCK_CLIENTS = ("<MacBookPro13,2> <macOS;13.1;22C65>", "<MacBookPro15,1> <Mac OS X;10.15.2;19C57>")
@@ -62,7 +77,9 @@ CLIENT_FIELDS = {"clientInfo": "X-Mme-Client-Info", "userAgent": "User-Agent",
 DEVICE_FIELDS = ("clientInfo", "customDeviceID", "customLocalUserID", "customSerialNumber")
 # Those siboot sends only when they're set.
 EXTRA_FIELDS = ("customLocalUserID", "customSerialNumber", "customRoutingInfo", "customLocale", "customTimeZone")
-# siboot's own values, where it has one for every server.
+# siboot's own values, where it has one for every server. Not `SERIAL`: only
+# identities made since 2.6.1 have it, and who typed it by hand has it as
+# another device's, whose sign-in would be lost if it counted as none.
 OWN = {"clientInfo": CURRENT_MAC_CLIENT_INFO, "userAgent": CURRENT_MAC_USER_AGENT, "customXcodeVersion": XCODE_VERSION}
 # What else a config file may call them, as SideStore reads it.
 OTHER_NAMES = {"clientInfo": ("client_info",), "userAgent": ("user_agent",),
@@ -81,6 +98,19 @@ class AnisetteError(RuntimeError):
     def __init__(self, message, reached=True):
         super().__init__(message)
         self.reached = reached
+
+
+class NotMade(RuntimeError):
+    """Apple's own error number (and words) to a provisioning request."""
+
+
+def turned_down(e):
+    """Whether it's Apple that turned down a provisioning request: with an
+    error number, or an HTTP error, as its edge gives a client it blocks
+    (gsa.GrandSlam.plist_post). Not 429, which is about how often it's asked."""
+    text = str(e)
+    return isinstance(e, NotMade) or (not isinstance(e, AnisetteError) and text.startswith("HTTP ")
+                                      and not text.startswith("HTTP 429"))
 
 
 def same_kind(server):
@@ -261,8 +291,8 @@ class Anisette:
         self.server, self.home = server, home
         self.info = info
         self.config = client_config()
-        self.keychain_id = os.urandom(16)
-        self.adi_pb = None
+        self.serial_refusals = 0    # of identities with `SERIAL`, or to make one
+        self._new()
         self.earlier = False        # the one on the disk, from an earlier sign-in
         self.held = False           # a new one isn't written over it yet (`replace`)
         try:
@@ -270,6 +300,7 @@ class Anisette:
                 d = plistlib.load(f)
             if len(d["keychain_identifier"]) == 16 and d["adi_pb"]:
                 self.keychain_id, self.adi_pb = bytes(d["keychain_identifier"]), bytes(d["adi_pb"])
+                self.serial = d["serial_number"] if isinstance(d.get("serial_number"), str) else ""
                 self.earlier = True
         except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException):
             pass
@@ -287,6 +318,17 @@ class Anisette:
         kind = hashlib.sha256("\n".join(device).encode()).hexdigest()[:8]
         return state.path(os.path.join(self.home, "anisette-%s-%s.plist" % (host, kind)))
 
+    def _new(self):
+        """Another identity, not provisioned yet. `serial`: the serial number
+        it's made with and keeps, "" for none or the one set by hand."""
+        ours = "customSerialNumber" not in self.config and self.serial_refusals < SERIAL_TRIES
+        self.keychain_id, self.adi_pb, self.serial = os.urandom(16), None, SERIAL if ours else ""
+
+    def sent(self):
+        """The client config with this identity's serial number: what Apple is
+        told both to make it and to sign in with it."""
+        return dict(self.config, customSerialNumber=self.serial) if self.serial else self.config
+
     def device_id(self):
         return self.config.get("customDeviceID") or str(uuid.UUID(bytes=self.keychain_id))
 
@@ -295,7 +337,8 @@ class Anisette:
 
     def forget(self):
         """Gives this identity up: the next headers come from a new one."""
-        self.keychain_id, self.adi_pb, self.earlier = os.urandom(16), None, False
+        self._new()
+        self.earlier = False
         if self.held:
             return          # what's on the disk is another
         try:
@@ -309,6 +352,8 @@ class Anisette:
         `keep`, one from an earlier sign-in stays on the disk, since the token
         saved with that sign-in belongs to it, until the new one has signed in
         (`signed_in`)."""
+        if self.serial:
+            self.serial_refusals += 1
         if self.earlier and keep:
             self.held = True
         self.forget()
@@ -324,6 +369,8 @@ class Anisette:
         d = {"keychain_identifier": self.keychain_id}
         if self.adi_pb:
             d["adi_pb"] = self.adi_pb
+        if self.serial:
+            d["serial_number"] = self.serial
         try:
             state.write_private(self.state_path(), plistlib.dumps(d, fmt=plistlib.FMT_XML))
         except OSError:
@@ -342,7 +389,7 @@ class Anisette:
             reply = self._get_headers(client, body)
             if reply.get("result") == "Headers":
                 return Headers(str(reply.get("X-Apple-I-MD-M") or ""), str(reply.get("X-Apple-I-MD") or ""),
-                               str(reply.get("X-Apple-I-MD-RINFO") or "17106176"), self.device_id(), self.config)
+                               str(reply.get("X-Apple-I-MD-RINFO") or "17106176"), self.device_id(), self.sent())
             message = str(reply.get("message") or json.dumps(reply))
             log("anisette: %s get_headers: %s" % (self.server, message))
             if "-45061" in message:
@@ -373,6 +420,19 @@ class Anisette:
         raise AnisetteError("%s: no answer" % self.server)
 
     def _provision(self, gs):
+        try:
+            self._make(gs)
+        except RuntimeError as e:
+            if not self.serial or not turned_down(e):
+                raise
+            # Counts once, as it may be a passing error: Apple refuses most
+            # made without, and then the next is made with one again.
+            log("anisette: Apple turned down a new identity with a serial number (%s); making it without" % e)
+            self.serial_refusals += 1
+            self.keychain_id, self.serial = os.urandom(16), ""
+            self._make(gs)
+
+    def _make(self, gs):
         start, finish = gs.url("midStartProvisioning"), gs.url("midFinishProvisioning")
         # https -> wss; a custom server on the local network may be http -> ws.
         ws_url = "ws" + self.server[len("http"):] + "/v3/provisioning_session"
@@ -381,7 +441,15 @@ class Anisette:
         except http.HttpError as e:
             raise AnisetteError("anisette provisioning socket: %s" % e) from e
         extra = {"X-Apple-I-MD-LU": self.local_user(), "X-Mme-Device-Id": self.device_id()}
-        extra.update(extra_headers(self.config))
+        extra.update(extra_headers(self.sent()))
+
+        def apple(url, request):
+            r = gs.plist_post(url, {"Header": {}, "Request": request}, extra)
+            status = r.get("Status")
+            if isinstance(status, dict) and isinstance(status.get("ec"), int) and status["ec"]:
+                raise NotMade("%d %s" % (status["ec"], status.get("em") or ""))
+            return r
+
         try:
             while True:
                 try:
@@ -398,15 +466,16 @@ class Anisette:
                 if result == "GiveIdentifier":
                     reply = {"identifier": base64.b64encode(self.keychain_id).decode()}
                 elif result == "GiveStartProvisioningData":
-                    r = gs.plist_post(start, {"Header": {}, "Request": {}}, extra)
+                    r = apple(start, {})
                     reply = {"spim": str(r.get("spim") or "")}
                 elif result == "GiveEndProvisioningData":
-                    r = gs.plist_post(finish, {"Header": {}, "Request": {"cpim": str(m.get("cpim") or "")}}, extra)
+                    r = apple(finish, {"cpim": str(m.get("cpim") or "")})
                     reply = {"ptm": str(r.get("ptm") or ""), "tk": str(r.get("tk") or "")}
                 elif result == "ProvisioningSuccess":
                     self.adi_pb = base64.b64decode(m.get("adi_pb") or "")
                     self._save()
-                    log("anisette: provisioned with %s" % self.server)
+                    log("anisette: provisioned with %s%s" % (
+                        self.server, "" if "customSerialNumber" in self.sent() else ", without a serial number"))
                     return
                 else:
                     raise AnisetteError("anisette provisioning failed: %s %s" % (result, m.get("message") or ""))

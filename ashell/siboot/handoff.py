@@ -19,7 +19,7 @@ file, loading the lockdown one below iOS 26.4:
   `Documents/SideStore`): `ALTPairingFile.mobiledevicepairing` for older
   builds, `PairingFile_RemoteRP.plist` with `isPairingReset` off and
   `activePairingProtocol` set for nightlies from 20 September 2026 on; its
-  anisette settings set the way its users get past Apple's 503s; and
+  anisette settings set the way its users get past Apple's 503s and -29004; and
   `Account.sideconf`, the signing certificate, for builds that import it
   without asking for a password.
 * AltStore Classic 2.3.1+: `Documents/ALTPairingFile.plist`.
@@ -87,14 +87,15 @@ class SignIn:
     certificate's machine id), the Apple Account, the developer-portal token
     (`token_expires` unix seconds, 0 when Apple stated none), and the
     anisette identity it was issued to, with the server the identity is from
-    first, then the others of its kind."""
+    first, then the others of its kind, and the serial number it was made with
+    ("" for none)."""
 
     def __init__(self, email, adsid, team, token, token_expires, p12, p12_password, anisette_identifier,
-                 anisette_adi_pb, anisette_servers):
+                 anisette_adi_pb, anisette_servers, anisette_serial=""):
         self.email, self.adsid, self.team, self.token, self.token_expires = email, adsid, team, token, token_expires
         self.p12, self.p12_password = p12, p12_password
         self.anisette_identifier, self.anisette_adi_pb = anisette_identifier, anisette_adi_pb
-        self.anisette_servers = anisette_servers
+        self.anisette_servers, self.anisette_serial = anisette_servers, anisette_serial
 
 
 class Handed:
@@ -223,9 +224,10 @@ def update_plist(afc, path, edit):
     write_checked(afc, path, plistlib.dumps(d, fmt=plistlib.FMT_BINARY))
 
 
-def sidestore_anisette(prefs):
-    """Sets SideStore's anisette the way its users get past Apple's -80046 and
-    503s; what changed, for the log."""
+def sidestore_anisette(prefs, sign_in=None):
+    """Sets SideStore's anisette the way its users get past Apple's -80046,
+    -29004 and 503s; what changed, for the log. `sign_in`: the one it's given
+    the anisette identity of (`account_config`), if any."""
     changes = []
     if prefs.get("useOnDeviceAnisette") is not False:
         prefs["useOnDeviceAnisette"] = False
@@ -244,6 +246,16 @@ def sidestore_anisette(prefs):
         prefs["customAnisetteUserAgent"] = SIDESTORE_USER_AGENT
         if not mine:
             changes.append("client info macOS 26.6, spelled “Mac OS X”")
+    if not prefs.get("customAnisetteSerialNumber") and "customSerialNumber" not in mine:
+        # SideStore has to sign in with the serial number its identity was made
+        # with. One that's given none makes its own, which needs
+        # `anisette.SERIAL`; but one opened before (`firstLaunch`) may be signed
+        # in with an identity made without, so it's left alone. A new one signs
+        # out when it first starts.
+        serial = sign_in.anisette_serial if sign_in else "" if "firstLaunch" in prefs else anisette.SERIAL
+        if serial:
+            prefs["customAnisetteSerialNumber"] = serial
+            changes.append("serial number %s" % serial)
     if mine:
         # The identity it gets was made with siboot's client config, and it has the same fields.
         for k, v in mine.items():
@@ -360,13 +372,14 @@ def hand_over(session, build, bundle_id, record, signed, sign_in=None):
             # the loopback (below iOS 26.4) or it's the only one.
             protocol = "lockdown" if lockdown_xml and (flow.lockdown_works() or not remote_xml) else "rppairing"
             prefs = vended(_preferences(home, bundle_id), whole)
+            given = sign_in if sign_in is not None and not signed.executable_contains(PROMPTING_IMPORTER) else None
             if prefs:
                 changed = []
 
                 def edit(p):
                     p["isPairingReset"] = False
                     p["activePairingProtocol"] = protocol
-                    changed.extend(sidestore_anisette(p))
+                    changed.extend(sidestore_anisette(p, given))
 
                 try:
                     update_plist(afc, prefs, edit)
@@ -375,10 +388,10 @@ def hand_over(session, build, bundle_id, record, signed, sign_in=None):
                 except services.ServiceError as e:
                     handed.notes.append("Couldn't set SideStore's anisette server (%s). If its sign-in fails, pick "
                                         "“SideStore (New)” in its settings." % e)
-            if sign_in is not None and not signed.executable_contains(PROMPTING_IMPORTER):
+            if given is not None:
                 try:
                     write_checked(afc, vended(docs + "Account.sideconf", whole) or "/Account.sideconf",
-                                  account_config(sign_in).encode())
+                                  account_config(given).encode())
                     handed.certificate = True
                 except services.ServiceError as e:
                     handed.notes.append("Couldn't give SideStore the certificate (%s). It signs itself at its first "
