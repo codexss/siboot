@@ -107,6 +107,9 @@ a { color: var(--accent); text-decoration: none; }
 #view.enter.push > .slot { animation-name: push-in; animation-delay: calc(var(--i) * 25ms); }
 #view.enter.pop > .slot { animation-name: pop-in; animation-delay: calc(var(--i) * 25ms); }
 #view.enter .tool-tile { animation: tile-in .55s var(--ease) both; animation-delay: calc(var(--t) * 40ms + 80ms); }
+/* Ann: the reminder/requirement card at the top fades in where it
+   stands on a page coming in too -- no rise, no slide. */
+#view.enter > .slot.note-slot { animation-name: fade; }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 @keyframes push-in { from { opacity: 0; transform: translateX(40px); } }
 @keyframes pop-in { from { opacity: 0; transform: translateX(-40px); } }
@@ -154,7 +157,7 @@ a { color: var(--accent); text-decoration: none; }
 .card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 20px;
         display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 /* The update card unfolds from no height when it arrives mid-page. */
-.card.update-card { overflow: hidden; }
+.card.update-card, .card.note-card { overflow: hidden; }
 .card > p:not([class]) { font-size: 16px; }
 .section-title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
 .section-title .icon { color: var(--accent); }
@@ -695,6 +698,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 
 @media (prefers-reduced-motion: reduce) {
   #view.enter > .slot, #view.enter .tool-tile, .center { animation-name: fade !important; animation-delay: 0s !important; }
+  #view.enter > .slot.note-slot { animation: none !important; }
   .popup { animation-name: fade; }
   .spinner, .log-actions .btn.spinning .icon { animation-duration: 2.4s; }
   .reconnect-dots span, .load-dots span { animation: none; opacity: .55; }
@@ -1057,11 +1061,17 @@ function columnar(el) {
   return cs.display === 'block' || (cs.display.includes('flex') && cs.flexDirection === 'column');
 }
 
-/** The update card, arriving after the page is already up, unfolds where it
- *  stands: its height grows from nothing as it fades in, and what is below
- *  slides down with it. Nothing flies in from anywhere. */
+/** The update card and Ann's reminder/requirement cards, arriving after
+ *  the page is already up, unfold where they stand: height grows from
+ *  nothing as they fade in, and what is below slides down with that
+ *  height. Nothing rises, flies in, or glides on its own. Reduced
+ *  motion: the update card only fades; a reminder card is simply there. */
 function expandUpdate(n) {
-  if (reduced) { n.animate([{opacity: 0}, {opacity: 1}], {duration: 350, easing: EASE}); return; }
+  if (reduced) {
+    if (!n.classList.contains('note-card'))
+      n.animate([{opacity: 0}, {opacity: 1}], {duration: 350, easing: EASE});
+    return;
+  }
   const p = n.parentElement;
   if (!p) return;
   const s = getComputedStyle(n);
@@ -1086,7 +1096,8 @@ function expandUpdate(n) {
 
 /** A new element fades in: rising in a column, popping in a step's mark. */
 function enter(n) {
-  if (n.nodeType === 1 && n.classList.contains('update-card')) { expandUpdate(n); return; }
+  if (n.nodeType === 1 && (n.classList.contains('update-card') ||
+      n.classList.contains('note-card'))) { expandUpdate(n); return; }
   if (reduced || n.nodeType !== 1 || !n.parentElement) return;
   const p = n.parentElement;
   let frames;
@@ -1111,7 +1122,7 @@ function leave(n) {
      borderTopWidth: s.borderTopWidth, borderBottomWidth: s.borderBottomWidth, marginBottom: s.marginBottom},
     {height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', borderTopWidth: '0px', borderBottomWidth: '0px',
      marginBottom: -gap + 'px'},
-  ], {duration: 300, easing: EASE, fill: 'forwards'});
+  ], {duration: n.classList.contains('note-card') ? 350 : 300, easing: EASE, fill: 'forwards'});
   a.onfinish = () => n.remove();
 }
 
@@ -1129,11 +1140,13 @@ function measure(root) {
 /** After a patch, what moved glides from where it was. */
 function flip(at) {
   if (!at) return;
-  // While the update card unfolds, it and everything below it are already
-  // moving with its growing height; gliding them too would fly the card in
-  // from above (its empty slot measured as nowhere) and double the slide.
-  const banner = document.querySelector('.update-card');
-  const unfolding = banner && banner._expanding ? banner.getBoundingClientRect().top : null;
+  // While the update card or a reminder/requirement card unfolds (or a
+  // reminder card folds away), it and everything below it are already
+  // moving with its changing height; gliding them too would fly the card
+  // in from above (its empty slot measured as nowhere) and double the slide.
+  const banner = Array.from(document.querySelectorAll('.update-card, .note-card'))
+    .find(el => el._expanding || el._leaving);
+  const unfolding = banner ? banner.getBoundingClientRect().top : null;
   const moved = [];
   for (const [el] of at) {
     if (!el.isConnected || el._leaving) continue;
@@ -1519,16 +1532,20 @@ const HOTSPOT_SHORTCUT = 'https://www.icloud.com/shortcuts/cac6c05dab5d404c9f403
 /** Ann's requirement/reminder card: icon and words, then its buttons
  *  centred across the whole card, then anything extra (the hotspot
  *  switch) full width below them. */
-const noteCard = (ic, tone, title, text, buttons, extra, close) => card(h('div', {class: 'req note'},
-  h('div', {class: 'req-head'}, icon(ic, tone), h('div', {class: 'text'},
-    h('div', {class: 'strong'}, title), meta(text)),
-    close && h('button', {class: 'x req-close', type: 'button', 'aria-label': 'Never show again',
-      onclick: close}, icon('close'))),
-  h('div', {class: 'btns'}, buttons), extra));
+const noteCard = (ic, tone, title, text, buttons, extra, close) => {
+  const el = card(h('div', {class: 'req note'},
+    h('div', {class: 'req-head'}, icon(ic, tone), h('div', {class: 'text'},
+      h('div', {class: 'strong'}, title), meta(text)),
+      close && h('button', {class: 'x req-close', type: 'button', 'aria-label': 'Never show again',
+        onclick: close}, icon('close'))),
+    h('div', {class: 'btns'}, buttons), extra));
+  el.classList.add('note-card');   // fades in and out in place (expandUpdate/leave)
+  return el;
+};
 /** Ann: the hotspot tip's never-show, offered only with the automatic
  *  switch on (the × on the install card). Saved as the Turn on hotspot tip
- *  setting, so it holds across restarts and state changes, on the
- *  global reminder too; the switch under Settings › iPhone's automatic
+ *  setting, so it holds across restarts and state changes; the
+ *  switch under Settings › iPhone's automatic
  *  hotspot switch brings it back. */
 const hotspotTipOff = () => (S.settings || {}).hotspot_tip === false;
 function neverHotspotTip() {
@@ -1566,18 +1583,22 @@ async function turnOnHotspot() {
 }
 
 // Ann: the same card as the install page's requirement cards, under
-// every page's big title and above its content (the requirement card
-// sits in the same place on Install), for the six states that need something done — title and
-// explanation are the ? help's own words — and for apps expiring soon,
-// from the local install records. One at a time, nothing stacks: a bad
-// connection wins over expiring apps, because refreshing needs the
-// connection first; once that card is understood, the expiry card shows.
-// Gone when the state is good, and “I understand” closes it for this
-// state only: another state shows again, and a restart (fresh ui) shows
-// it again. The hotspot state alone has a never-show (its install card's
-// ×, saved as the Turn on hotspot tip setting), and this card honours it too.
-// On Install, where a requirement card already
-// says the same state, this one stays away so the two never repeat.
+// each page's header and above its content (the requirement card sits
+// in the same place on Install). The six connection states that need
+// something done — title and explanation are the ? help's own words —
+// show on the Install page only, where installing and refreshing
+// happen. Apps expiring soon, from the local install records, show
+// on every page except My apps (its “Refresh now” goes there, and the
+// list itself already says it). One at a time, nothing stacks: on
+// Install a bad connection wins over expiring apps, because
+// refreshing needs the connection first; once that card is
+// understood, the expiry card shows. Gone when the state is good,
+// and “I understand” closes it for this state only: another state
+// shows again, and a restart (fresh ui) shows it again. The hotspot
+// state alone has a never-show (its install card's ×, saved as the
+// Turn on hotspot tip setting), and this card honours it too. Where
+// a requirement card already says the same state, this one stays
+// away so the two never repeat.
 const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['hotspot', 'warning'],
   'Loopback needs Airplane Mode': ['airplane', 'warning'], 'Loopback is off': ['link', 'warning'],
   'Loopback not connected': ['wifi', 'warning'], 'Check pairing file': ['warn', 'negative']};
@@ -1591,7 +1612,7 @@ const NOTE_JUMP = {'Pair first': ['Go pair', () => go('tools/pairing')],
 const expiringApps = () => (S.installed || [])
   .filter(a => a.expires && a.expires <= Date.now() / 1000 + 2 * 86400).length;
 function statusNote() {
-  if (!S || S.run.running) return null;
+  if (!S || S.run.running || ui.route === 'myapps') return null;
   const [title, , help] = reachStatus(S.device);
   // A definite new state ends the dismissal; the in-between checking
   // state doesn't, so a flicker through it can't bring the card back.
@@ -1599,11 +1620,20 @@ function statusNote() {
   const soon = expiringApps();
   if (!soon) ui.expiryDismissed = 0;
   const note = (look, head, text, ...buttons) => noteCard(look[0], look[1], head, text, buttons);
+  const expiryNote = () => !soon || soon <= ui.expiryDismissed ? null
+    : note(['clock', 'warning'], 'Apps expiring soon',
+        soon === 1 ? "1 app expires within 2 days or has expired, and then won't open. Refresh it in My apps."
+                   : soon + " apps expire within 2 days or have expired, and then won't open. Refresh them in My apps.",
+        secondary('Refresh now', () => go('myapps'), {small: true}),
+        secondary('I understand', () => { ui.expiryDismissed = soon; render(); }, {small: true}));
+  // Ann: connection states are Install's alone; everywhere else only
+  // the expiry card shows, whatever the connection is doing.
+  if (ui.route !== 'install') return expiryNote();
   const look = title === 'Direct needs hotspot' && hotspotTipOff() ? null : NOTE_LOOK[title];
   if (look) {
     // On Install the requirement card already says it, and the expiry
     // card waits behind it too: one card at a time.
-    if (ui.route === 'install' && requirement()) return null;
+    if (requirement()) return null;
     if (ui.noteDismissed !== title) {
       const jump = NOTE_JUMP[title];
       return note(look, title, help,
@@ -1611,16 +1641,10 @@ function statusNote() {
         secondary('I understand', () => { ui.noteDismissed = title; render(); }, {small: true}));
     }
   }
-  // While the connection is still being checked the expiry card waits,
-  // so it can't flash up and be replaced by a connection card.
-  if (title === 'Checking connection' || !soon || soon <= ui.expiryDismissed) return null;
-  // My apps already says it in its header, with the refresh buttons.
-  if (ui.route === 'myapps') return null;
-  return note(['clock', 'warning'], 'Apps expiring soon',
-    soon === 1 ? "1 app expires within 2 days or has expired, and then won't open. Refresh it in My apps."
-               : soon + " apps expire within 2 days or have expired, and then won't open. Refresh them in My apps.",
-    secondary('Refresh now', () => go('myapps'), {small: true}),
-    secondary('I understand', () => { ui.expiryDismissed = soon; render(); }, {small: true}));
+  // While the connection is still being checked the expiry card waits
+  // on Install, so it can't flash up and be replaced by a connection card.
+  if (title === 'Checking connection') return null;
+  return expiryNote();
 }
 
 const busy = () => !!(S && (S.run.running || (S.task && S.task.running)));
@@ -2008,7 +2032,8 @@ const slots = {};
 
 function skeleton(names, dir) {
   for (const k of Object.keys(slots)) delete slots[k];
-  view.replaceChildren(...names.map((n, i) => (slots[n] = h('div', {class: 'slot', style: '--i:' + i}))));
+  view.replaceChildren(...names.map((n, i) => (slots[n] =
+    h('div', {class: 'slot' + (n === 'note' || n === 'req' ? ' note-slot' : ''), style: '--i:' + i}))));
   view.className = '';
   if (!ui.slid && (!reduced || dir)) {
     view.getBoundingClientRect();
@@ -2045,9 +2070,14 @@ function render() {
     built = r;
     if (!withinPortal) ui.search = {};
     if (r !== 'settings' && !ui.about) ui.acctList = false;
+    // Ann: every page carries the note slot under its header/title —
+    // expiry shows everywhere — except My apps, where “Refresh now”
+    // lands and the list already says it. Connection cards are
+    // Install's alone (statusNote), beside its requirement card.
     if (r === 'install') skeleton(['top', 'header', 'note', 'req', 'update', 'app', 'surface', 'advanced', 'footer'], dir);
     else if (r === 'tools') skeleton(['top', 'title', 'note', 'grid'], dir);
     else if (r === 'settings') skeleton(['top', 'header', 'note', 'update', 'body', 'footer'], dir);
+    else if (r === 'myapps') skeleton(['top', 'header', 'body'], dir);
     else skeleton(['top', 'header', 'note', 'body'], dir);
   }
   // The portal's lists are cached: shown as they are, read again behind
@@ -2068,8 +2098,6 @@ function render() {
   const J = JSON.stringify;
   const jobs = [];
   const fill = (name, sig, build) => jobs.push([slots[name], sig, build]);
-  fill('note', J([S.device.paired, S.device.reach, S.device.direct, S.device.mobile,
-                  S.self_pair, S.run.running, r, ui.noteDismissed, expiringApps(), ui.expiryDismissed, (S.settings || {}).hotspot_tip]), statusNote);
   if (r === 'install') {
     fill('top', 'top' + busy(), topBar);
     fill('header', J([S.device, S.self_pair]), installHeader);
@@ -2138,6 +2166,10 @@ function render() {
                     S.suggested, S.catalog, S.on_iphone, S.updates, S.refreshing, ui.appId, [...ui.caps], S.lc_apps, S.jit_on, ui.search]),
          TOOL_BODIES[tool.id]);
   }
+  // The note slot every page but My apps carries (see skeleton):
+  // expiry everywhere, connection states on Install alone.
+  if (slots.note) fill('note', J([S.device.paired, S.device.reach, S.device.direct, S.device.mobile,
+                    S.self_pair, S.run.running, r, ui.noteDismissed, expiringApps(), ui.expiryDismissed, (S.settings || {}).hotspot_tip]), statusNote);
   const dirty = jobs.filter(([el, sig]) => el._sig !== sig);
   if (dirty.length) {
     const at = entering ? null : measure(view);
@@ -2394,7 +2426,13 @@ function requirement() {
   const d = S.device;
   const note = (ic, tone, title, text, buttons, extra, close) => noteCard(ic, tone, title, text, buttons, extra, close);
   const again = secondary('Check again', () => act('check', {backup: true}, true), {small: true, icon: 'refresh'});
-  if (!S.self_pair && !d.paired) {
+  if (!d.paired) {
+    // Ann: unpaired, pairing is the only prompt. The Join Wi-Fi /
+    // Turn on Loopback / Couldn't connect cards below wait until
+    // paired — with self-pairing the “Pair first” reminder card
+    // says it, and a Loopback card must not cover it just because
+    // the backend state already reads loopback/network/failed.
+    if (S.self_pair) return null;
     return note('warn', 'negative', 'Import a pairing file',
       'iOS ' + S.this_ios + ' can’t pair with itself, so siboot V connects with a pairing file made on a computer. ' + PAIRING_FILE +
       (S.to_27 ? ' Or update to iOS 27 in Settings › General › Software Update: this iPhone then pairs with itself, with no computer.' : ''),
@@ -2406,7 +2444,7 @@ function requirement() {
     // Settings › iPhone); a Loopback pairing still just needs Wi-Fi,
     // so it keeps the old words and no hotspot controls. Its second
     // button is “I understand”, closing the card for this state as
-    // the reminder card on the other pages does (the same dismissal
+    // the reminder card does (the same dismissal
     // record: gone for this run, back when the state changes) — not
     // Check again, which the Loopback card below keeps.
     if (d.direct) {

@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import unittest
+import unittest.mock
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -817,7 +818,7 @@ class Page(unittest.TestCase):
         self.assertIn("knobSwitch('Turn Personal Hotspot on automatically', !!(S.settings || {}).auto_hotspot,", page)
         self.assertIn("(S.settings || {}).auto_hotspot, (S.settings || {}).hotspot_tip]), requirement)", page)
         # “I understand” on the hotspot card writes the same dismissal
-        # the global reminder uses, the card stays away while it holds,
+        # the reminder card uses, the card stays away while it holds,
         # and the req slot rebuilds when it changes; Join Wi-Fi keeps
         # Check again.
         self.assertIn("secondary('I understand', () => { ui.noteDismissed = 'Direct needs hotspot'; render(); }", page)
@@ -827,7 +828,7 @@ class Page(unittest.TestCase):
         # it back; saved as the Turn on hotspot tip setting (default on, the
         # switch right below the automatic one in Settings › iPhone), so
         # the card stays gone across restarts and state changes, and the
-        # global reminder honours it too. Off, no ×.
+        # reminder card honours it too. Off, no ×.
         self.assertIn("(S.settings || {}).auto_hotspot ? neverHotspotTip : null", page)
         self.assertIn("class: 'x req-close'", page)
         self.assertIn("primary('Never show again', () => { closeLocal(); saveSetting({hotspot_tip: false}); })", page)
@@ -841,13 +842,15 @@ class Page(unittest.TestCase):
         self.assertIn("note('wifi', 'warning', 'Join Wi-Fi',", page)
         self.assertIn("'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again])", page)
 
-    def test_the_status_note_card_is_on_every_page(self):
-        # Ann: a reminder card like the install page's requirement cards
-        # at the top of every page for the six states that need something
-        # done, one at a time, gone when the state is good. “I understand”
+    def test_connection_notes_only_on_install_expiry_everywhere(self):
+        # Ann: a reminder card like the install page's requirement
+        # cards. The six connection states that need something done
+        # show on the Install page only; apps expiring soon show on
+        # every page except My apps (where “Refresh now” lands). One
+        # at a time, gone when the state is good. “I understand”
         # closes it for that state only — another state shows again, a
-        # restart shows it again, and there is no never-show. On Install
-        # it stays away where a requirement card already says the state.
+        # restart shows it again, and there is no never-show. It stays
+        # away where a requirement card already says the state.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         for title in ("Pair first", "Direct needs hotspot", "Loopback needs Airplane Mode",
@@ -858,7 +861,20 @@ class Page(unittest.TestCase):
         self.assertIn("noteDismissed: null", page)
         self.assertIn("ui.noteDismissed = title; render();", page)
         self.assertIn("secondary('I understand'", page)
-        self.assertIn("if (ui.route === 'install' && requirement()) return null;", page)
+        self.assertIn("if (!S || S.run.running || ui.route === 'myapps') return null;", page)
+        self.assertIn("if (ui.route !== 'install') return expiryNote();", page)
+        self.assertIn("if (requirement()) return null;", page)
+        # Ann: unpaired, pairing is the only prompt — requirement()
+        # returns before its Join Wi-Fi / Turn on Loopback / Couldn't
+        # connect cards (self-pairing leaves it to the “Pair first”
+        # reminder), so a Loopback card can't cover the pairing one
+        # when the backend state already reads loopback.
+        self.assertIn("if (!d.paired) {\n", page)
+        self.assertIn("if (S.self_pair) return null;", page)
+        self.assertNotIn("if (!S.self_pair && !d.paired)", page)
+        req = page.split("function requirement()")[1].split("function surface()")[0]
+        self.assertLess(req.index("if (!d.paired)"), req.index("d.reach === 'network'"))
+        self.assertLess(req.index("if (!d.paired)"), req.index("d.reach === 'loopback'"))
         # Jump buttons where the state can be fixed in siboot V; the
         # hotspot / Airplane Mode / Wi-Fi states have none.
         self.assertIn("'Pair first': ['Go pair', () => go('tools/pairing')]", page)
@@ -873,16 +889,18 @@ class Page(unittest.TestCase):
         self.assertIn("secondary('Refresh now', () => go('myapps')", page)
         self.assertIn("ui.expiryDismissed = soon; render();", page)
         self.assertIn("expiringApps(), ui.expiryDismissed", page)
-        # Ann: the card sits under the page's big title and above its
-        # content on every page — Install's requirement card in the
-        # same place — never above the title pushing it down. An
-        # empty slot takes no room, so no card leaves the title put.
+        # Ann: every page's skeleton carries the note slot under its
+        # header/title — expiry everywhere — except My apps, whose
+        # skeleton has no note slot at all. Install keeps the
+        # requirement card in the same place, right after it. The
+        # slot is filled once, generically, wherever it exists.
         self.assertIn("['top', 'header', 'note', 'req', 'update', 'app'", page)
         self.assertIn("['top', 'title', 'note', 'grid']", page)
         self.assertIn("['top', 'header', 'note', 'update', 'body', 'footer']", page)
-        self.assertIn("['top', 'header', 'note', 'body']", page)
+        self.assertIn("else if (r === 'myapps') skeleton(['top', 'header', 'body'], dir);", page)
+        self.assertIn("else skeleton(['top', 'header', 'note', 'body'], dir);", page)
         self.assertNotIn("'top', 'note'", page)
-        self.assertIn("fill('note', J([S.device.paired, S.device.reach", page)
+        self.assertIn("if (slots.note) fill('note', J([S.device.paired, S.device.reach", page)
         # Ann: My apps' automatic-refresh shortcut link is her current
         # one (non-Wi-Fi opens Personal Hotspot first); the Control
         # Hotspot shortcut link is a different one and stays.
@@ -946,7 +964,7 @@ class Page(unittest.TestCase):
         self.assertIn("function expandUpdate(n)", page)
         self.assertIn("{height: '0px', opacity: 0", page)
         self.assertIn("], {duration: 350, easing: EASE});", page)
-        self.assertIn("if (reduced) { n.animate([{opacity: 0}, {opacity: 1}]", page)
+        self.assertIn("if (!n.classList.contains('note-card'))\n      n.animate([{opacity: 0}, {opacity: 1}]", page)
         self.assertIn("el.contains(banner)", page)
         self.assertIn("transform: 'translateY(10px)'", page)   # generic enter() as it was
         self.assertIn("n.animate(frames, {duration: 380, easing: EASE});", page)
@@ -957,6 +975,50 @@ class Page(unittest.TestCase):
         self.assertIn("const hideBtns = t && (t.running || (!t.error && t.result));", page)
         self.assertIn("!hideBtns && h('div', {class: 'btns right'}", page)
         self.assertEqual(page.count("updateBanner)"), 2)
+
+    def test_the_top_note_card_fades_in_and_out_in_place(self):
+        # Ann: the reminder/requirement card at the top came in
+        # disjointedly -- it rose 10px while everything below glided
+        # down on its own 440ms FLIP. It now unfolds where it stands
+        # (height + fade, 350ms, like the update card), folds away
+        # fading over the same 350ms, and FLIP leaves it and what is
+        # below alone while it moves. On a page coming in its slot
+        # only fades (no rise/slide cascade); reduced motion shows
+        # and hides it at once. The generic rise stays for other things.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("el.classList.add('note-card')", page)
+        self.assertIn("n.classList.contains('update-card') ||\n      n.classList.contains('note-card')", page)
+        self.assertIn(".card.update-card, .card.note-card { overflow: hidden; }", page)
+        self.assertIn("duration: n.classList.contains('note-card') ? 350 : 300", page)
+        self.assertIn("document.querySelectorAll('.update-card, .note-card')", page)
+        self.assertIn(".find(el => el._expanding || el._leaving)", page)
+        self.assertIn("#view.enter > .slot.note-slot { animation-name: fade; }", page)
+        self.assertIn("n === 'note' || n === 'req' ? ' note-slot' : ''", page)
+        self.assertIn("#view.enter > .slot.note-slot { animation: none !important; }", page)
+        # Reduced motion: leave() removes at once before any animation,
+        # and expandUpdate returns without animating a note card.
+        self.assertIn("if (reduced || n.nodeType !== 1 || !p || !n.offsetHeight", page)
+
+    def test_a_route_code_never_shows_on_the_page(self):
+        # Ann: tapping Pair again with Loopback off showed the raw
+        # code "no_vpn" on the page. check_route (pair again, tools,
+        # install connect) and loopback_first (install step 1) now
+        # raise route_message's ready sentence, not the code.
+        a = app_mod.App()
+        with unittest.mock.patch.object(app_mod.session_mod, "route",
+                                        lambda: app_mod.session_mod.NO_VPN):
+            with self.assertRaises(app_mod.session_mod.NoRoute) as cm:
+                a.check_route()
+        self.assertIn("Loopback isn't on", str(cm.exception))
+        self.assertNotIn("no_vpn", str(cm.exception))
+        with unittest.mock.patch.object(
+                app_mod.session_mod, "route",
+                lambda: app_mod.session_mod.MOBILE_DATA_WIREGUARD):
+            with self.assertRaises(app_mod.Failure) as cm:
+                a.loopback_first("livecontainer", {})
+        self.assertIn("mobile data", str(cm.exception))
+        self.assertNotIn("mobile_data_wireguard", str(cm.exception))
 
     def test_the_apple_id_email_is_masked_where_shown(self):
         # Ann: after signing in, the email on the Settings Apple ID card is
@@ -2012,12 +2074,12 @@ class MobileDataMode(unittest.TestCase):
         siboot, stages = self.install()
         run = siboot.snapshot()["run"]
         self.assertEqual(stages, [])
-        self.assertEqual(run["error"], app_mod.session_mod.MOBILE_DATA_WIREGUARD)
+        self.assertEqual(run["error"], app_mod.session_mod.route_message(app_mod.session_mod.MOBILE_DATA_WIREGUARD))
         self.assertEqual(run["guide"]["title"], "Join Wi-Fi")
         self.assertEqual(self.dials, [])
         # A tool started by a tap: not offered either; the route check says why.
         self.task(siboot, lambda a: a.device())
-        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.MOBILE_DATA_WIREGUARD)
+        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.route_message(app_mod.session_mod.MOBILE_DATA_WIREGUARD))
         self.assertIn("Mobile Data Mode: not offered for Reading the iPhone: WireGuard stops in Airplane Mode.",
                       self.logged)
 
@@ -2033,7 +2095,7 @@ class MobileDataMode(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertIsNone(siboot.snapshot()["task"])
-        self.assertTrue(any(app_mod.session_mod.NO_VPN in line for line in lines), lines)
+        self.assertTrue(any("Loopback isn't on" in line for line in lines), lines)
         self.assertTrue(siboot.spawn_task("apps", "Reading the iPhone", lambda a: a.device()))
         for _ in range(200):
             q = siboot.snapshot()["question"]
@@ -2113,7 +2175,7 @@ class MobileDataMode(unittest.TestCase):
         siboot = app_mod.App()
         siboot.headless = True
         self.assertEqual(self.task(siboot, lambda a: a.device_for_tool()), [])
-        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.MOBILE_DATA)
+        self.assertEqual(siboot.snapshot()["task"]["error"], app_mod.session_mod.route_message(app_mod.session_mod.MOBILE_DATA))
 
     def test_pairing_needs_wifi(self):
         siboot = app_mod.App()

@@ -870,7 +870,7 @@ class App:
     def check_route(self):
         why = self.note_route(session_mod.route())
         if why:
-            raise session_mod.NoRoute(why)
+            raise session_mod.NoRoute(session_mod.route_message(why) or why)
 
     def check_loopback(self):
         """Turn on Loopback's Check again: one quick try, then the whole
@@ -2035,7 +2035,7 @@ class App:
                 self.wait_for_loopback("Install cancelled.")
                 self.set_step("network", ACTIVE)
                 continue
-            raise Failure(why, route_guide(why))
+            raise Failure(session_mod.route_message(why) or why, route_guide(why))
 
     def install_run(self, c, custom):
         build = c["build"]
