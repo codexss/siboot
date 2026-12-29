@@ -523,6 +523,8 @@
  "Inject into extensions too": "Tiêm cả vào tiện ích mở rộng",
  "Install": "Cài ứng dụng",
  "Install %@": "Cài đặt %@",
+ "Install LC+SS combined": "Cài đặt LC+SS kết hợp",
+ "Install LC+SS combined %@": "Cài đặt LC+SS kết hợp %@",
  "Install an IPA": "Cài một IPA",
  "Install an IPA file or a download link": "Cài đặt tệp IPA hoặc liên kết tải xuống",
  "Install an app, or its nightly build": "Cài đặt một ứng dụng hoặc bản nightly của nó",
@@ -1619,5 +1621,8 @@
  "Tap “Get Shortcut” to add it.": "Chạm “Nhận phím tắt” để thêm.",
  "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "Quay lại siboot V và chạm lại “Turn on Personal Hotspot”.",
  "Add shortcut": "Thêm phím tắt",
- "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Bật Điểm truy cập cá nhân cần phím tắt này, và nó chưa được thêm."
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Bật Điểm truy cập cá nhân cần phím tắt này, và nó chưa được thêm.",
+ "Turn on hotspot tip": "Mẹo bật điểm phát sóng",
+ "Never show again": "Không hiển thị nữa",
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” đang bật. Đóng lại thì mẹo này sẽ không hiển thị nữa. Để hiện lại, dùng công tắc “Mẹo bật điểm phát sóng” trong Cài đặt › iPhone, bên dưới “Turn Personal Hotspot on automatically”."
 }

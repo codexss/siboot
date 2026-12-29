@@ -523,6 +523,8 @@
  "Inject into extensions too": "Injetar também nas extensões",
  "Install": "Instalar",
  "Install %@": "Instalar %@",
+ "Install LC+SS combined": "Instalar LC+SS combinado",
+ "Install LC+SS combined %@": "Instalar LC+SS combinado %@",
  "Install an IPA": "Instalar um IPA",
  "Install an IPA file or a download link": "Instalar um arquivo IPA ou um link de download",
  "Install an app, or its nightly build": "Instalar um app ou sua versão nightly",
@@ -1619,5 +1621,8 @@
  "Tap “Get Shortcut” to add it.": "Toque em “Obter Atalho” para adicioná-lo.",
  "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "Volte ao siboot V e toque novamente em “Turn on Personal Hotspot”.",
  "Add shortcut": "Adicionar atalho",
- "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Ativar o Acesso Pessoal precisa deste atalho, que ainda não foi adicionado."
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Ativar o Acesso Pessoal precisa deste atalho, que ainda não foi adicionado.",
+ "Turn on hotspot tip": "Dica para ativar o ponto de acesso",
+ "Never show again": "Nunca mostrar de novo",
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” está ativado. Feche isto e a dica nunca mais aparecerá. Para trazê-la de volta, use o interruptor “Dica para ativar o ponto de acesso” em Ajustes › iPhone, abaixo de “Turn Personal Hotspot on automatically”."
 }

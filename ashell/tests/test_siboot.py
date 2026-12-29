@@ -774,9 +774,10 @@ class Page(unittest.TestCase):
         # left them right of centre). With a direct pairing file the
         # no-network card is “Direct needs hotspot”: a primary button
         # running the Control Hotspot shortcut by hand (not opening
-        # offers its download), Check again, and the automatic switch
-        # linked to Settings. A Loopback pairing keeps Join Wi-Fi and
-        # no hotspot controls.
+        # offers its download), “I understand” closing the card for
+        # this state on the reminder card's own dismissal record, and
+        # the automatic switch linked to Settings. A Loopback pairing
+        # keeps Join Wi-Fi, Check again, and no hotspot controls.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertIn("class: 'req note'", page)
@@ -797,6 +798,13 @@ class Page(unittest.TestCase):
         # automatic path does; the shortcut URL lives there.
         self.assertIn("act('hotspot_on', null, true)", page)
         self.assertNotIn("act('open_url', {url: 'shortcuts://", page)
+        # Ann: check for the bridge every half second, by hand and
+        # automatically alike (both share _hotspot_shortcut), keeping
+        # the same total waits: 30 seconds opened, 5 not opened.
+        with open(os.path.join(helpers.ROOT, "siboot", "app.py"), encoding="utf-8") as f:
+            app = f.read()
+        self.assertIn("for _ in range(60 if opened else 10):", app)
+        self.assertIn("time.sleep(0.5)", app)
         # No bridge in time says the shortcut is missing, how to add
         # it in three steps, and offers the download link; automatic
         # failure merges the same words into the waiting popup (the
@@ -807,8 +815,31 @@ class Page(unittest.TestCase):
         self.assertIn("primary('Add shortcut', () => openLink(HOTSPOT_SHORTCUT))", page)
         self.assertNotIn("Get the Control Hotspot shortcut", page)
         self.assertIn("knobSwitch('Turn Personal Hotspot on automatically', !!(S.settings || {}).auto_hotspot,", page)
-        self.assertIn("(S.settings || {}).auto_hotspot]), requirement)", page)
+        self.assertIn("(S.settings || {}).auto_hotspot, (S.settings || {}).hotspot_tip]), requirement)", page)
+        # “I understand” on the hotspot card writes the same dismissal
+        # the global reminder uses, the card stays away while it holds,
+        # and the req slot rebuilds when it changes; Join Wi-Fi keeps
+        # Check again.
+        self.assertIn("secondary('I understand', () => { ui.noteDismissed = 'Direct needs hotspot'; render(); }", page)
+        self.assertIn("ui.importing, ui.noteDismissed, (S.settings || {}).auto_hotspot, (S.settings || {}).hotspot_tip]), requirement)", page)
+        # Ann: with the automatic switch on, the hotspot card's top-right
+        # × offers never-show behind a confirmation saying where to bring
+        # it back; saved as the Turn on hotspot tip setting (default on, the
+        # switch right below the automatic one in Settings › iPhone), so
+        # the card stays gone across restarts and state changes, and the
+        # global reminder honours it too. Off, no ×.
+        self.assertIn("(S.settings || {}).auto_hotspot ? neverHotspotTip : null", page)
+        self.assertIn("class: 'x req-close'", page)
+        self.assertIn("primary('Never show again', () => { closeLocal(); saveSetting({hotspot_tip: false}); })", page)
+        self.assertIn("if (hotspotTipOff() || ui.noteDismissed === 'Direct needs hotspot') return null;", page)
+        self.assertIn("title === 'Direct needs hotspot' && hotspotTipOff() ? null : NOTE_LOOK[title]", page)
+        self.assertIn("switchNoteRow('Turn on hotspot tip', null, 'hotspot_tip')", page)
+        self.assertIn("(S.settings || {}).hotspot_tip]), statusNote)", page)
+        self.assertIn("(S.settings || {}).hotspot_tip]), requirement)", page)
+        with open(os.path.join(helpers.ROOT, "siboot", "state.py"), encoding="utf-8") as f:
+            self.assertIn('"hotspot_tip": True', f.read())
         self.assertIn("note('wifi', 'warning', 'Join Wi-Fi',", page)
+        self.assertIn("'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again])", page)
 
     def test_the_status_note_card_is_on_every_page(self):
         # Ann: a reminder card like the install page's requirement cards
@@ -886,8 +917,13 @@ class Page(unittest.TestCase):
             page = f.read()
         self.assertIn("if (c && !up) return [picked, cancelSelection()];", page)
         self.assertIn("class: 'pickrow'", page)
+        # Ann: the pick buttons' icon and label sit centered as one group.
+        self.assertIn(".pickrow > .field { flex: 1 1 0; min-width: 0; padding: 10px 12px; gap: 8px; justify-content: center; }", page)
+        self.assertIn(".pickrow .grow { flex: 0 1 auto;", page)
         self.assertIn("'Local IPA'", page)
         self.assertIn("'Downloaded'", page)
+        # Ann: only the combined build's big button says LC+SS二合一.
+        self.assertIn("b.key === 'livecontainer' ? 'Install LC+SS combined'", page)
         self.assertNotIn("'Choose from downloads'", page)
         self.assertIn("kids.push(packageRow(b), cancelSelection())", page)
         self.assertIn("act('custom_clear')", page)

@@ -523,6 +523,8 @@
  "Inject into extensions too": "Uzantılara da enjekte et",
  "Install": "Yükle",
  "Install %@": "%@ yükle",
+ "Install LC+SS combined": "LC+SS birleşik sürümü yükle",
+ "Install LC+SS combined %@": "LC+SS birleşik sürüm %@ yükle",
  "Install an IPA": "Bir IPA yükle",
  "Install an IPA file or a download link": "Bir IPA dosyası ya da indirme bağlantısı yükle",
  "Install an app, or its nightly build": "Bir uygulama ya da nightly sürümünü yükle",
@@ -1619,5 +1621,8 @@
  "Tap “Get Shortcut” to add it.": "Eklemek için “Kısayolu Al”a dokunun.",
  "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "siboot V’ye dönüp “Turn on Personal Hotspot”a yeniden dokunun.",
  "Add shortcut": "Kısayol ekle",
- "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Kişisel Erişim Noktasını açmak bu kısayolu gerektirir ve henüz eklenmedi."
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Kişisel Erişim Noktasını açmak bu kısayolu gerektirir ve henüz eklenmedi.",
+ "Turn on hotspot tip": "Kişisel Erişim Noktasını açma ipucu",
+ "Never show again": "Bir daha gösterme",
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” açık. Bunu kapatırsanız ipucu bir daha gösterilmez. Geri getirmek için Ayarlar › iPhone içinde, “Turn Personal Hotspot on automatically” altındaki “Kişisel Erişim Noktasını açma ipucu” düğmesini kullanın."
 }

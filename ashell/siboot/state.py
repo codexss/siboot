@@ -94,7 +94,7 @@ def read_text(name, default=""):
 # (apple/accounts.py; "": the first), and the page's language (language.py; "": the iPhone's).
 DEFAULTS = {"jit_scripts": {}, "theme": "mist", "keepalive": True,
             "pause_for_vpn": False, "main_color": "", "secondary_color": "",
-            "auto_hotspot": False, "hotspot_delay": 5, "anisette_client": {},
+            "auto_hotspot": False, "hotspot_tip": True, "hotspot_delay": 5, "anisette_client": {},
             "signing_certificate": "", "device_ip": "", "apple_id": "",
             "side_app": "", "language": ""}
 

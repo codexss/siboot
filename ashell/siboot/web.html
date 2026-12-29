@@ -226,8 +226,8 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .row > select.pick { margin-top: 0; }
 .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .pickrow { display: flex; gap: 8px; }
-.pickrow > .field { flex: 1 1 0; min-width: 0; padding: 10px 12px; gap: 8px; }
-.pickrow .grow { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pickrow > .field { flex: 1 1 0; min-width: 0; padding: 10px 12px; gap: 8px; justify-content: center; }
+.pickrow .grow { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .menu { border-radius: 14px; background: var(--raised); border: 1px solid var(--hairline2); overflow: hidden;
         box-shadow: 0 14px 36px rgb(var(--shadow) / .18); transform-origin: top center; }
@@ -392,6 +392,10 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 .hotspot-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px;
                   align-self: stretch; min-width: 0; }
 .hotspot-switch > span { min-width: 0; overflow-wrap: anywhere; }
+/* Ann: the hotspot card's never-show ×, top right, only while the
+   automatic switch is on; 44 tap area pulled into the card's padding
+   so it doesn't push the title down. */
+.req-close { width: 44px; height: 44px; place-items: center; flex: none; margin: -10px -10px 0 auto; }
 
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .step { position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 15px;
@@ -1508,10 +1512,26 @@ const HOTSPOT_SHORTCUT = 'https://www.icloud.com/shortcuts/cac6c05dab5d404c9f403
 /** Ann's requirement/reminder card: icon and words, then its buttons
  *  centred across the whole card, then anything extra (the hotspot
  *  switch) full width below them. */
-const noteCard = (ic, tone, title, text, buttons, extra) => card(h('div', {class: 'req note'},
+const noteCard = (ic, tone, title, text, buttons, extra, close) => card(h('div', {class: 'req note'},
   h('div', {class: 'req-head'}, icon(ic, tone), h('div', {class: 'text'},
-    h('div', {class: 'strong'}, title), meta(text))),
+    h('div', {class: 'strong'}, title), meta(text)),
+    close && h('button', {class: 'x req-close', type: 'button', 'aria-label': 'Never show again',
+      onclick: close}, icon('close'))),
   h('div', {class: 'btns'}, buttons), extra));
+/** Ann: the hotspot tip's never-show, offered only with the automatic
+ *  switch on (the × on the install card). Saved as the Turn on hotspot tip
+ *  setting, so it holds across restarts and state changes, on the
+ *  global reminder too; the switch under Settings › iPhone's automatic
+ *  hotspot switch brings it back. */
+const hotspotTipOff = () => (S.settings || {}).hotspot_tip === false;
+function neverHotspotTip() {
+  localPopup({build: () => popup({icon: 'hotspot', tone: 'warning', title: 'Never show again',
+    body: h('p', {class: 'msg'}, 'Turn Personal Hotspot on automatically is on. ' +
+      'Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch ' +
+      'in Settings › iPhone, below Turn Personal Hotspot on automatically.'),
+    actions: [primary('Never show again', () => { closeLocal(); saveSetting({hotspot_tip: false}); }),
+              closing('Cancel', closeLocal)]})});
+}
 /** The hotspot card's button: the same Control Hotspot shortcut the
  *  automatic switch runs, by hand, waiting for the bridge address
  *  as the automatic path does. No address means the shortcut
@@ -1547,7 +1567,9 @@ async function turnOnHotspot() {
 // connection first; once that card is understood, the expiry card shows.
 // Gone when the state is good, and “I understand” closes it for this
 // state only: another state shows again, and a restart (fresh ui) shows
-// it again. No never-show. On Install, where a requirement card already
+// it again. The hotspot state alone has a never-show (its install card's
+// ×, saved as the Turn on hotspot tip setting), and this card honours it too.
+// On Install, where a requirement card already
 // says the same state, this one stays away so the two never repeat.
 const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['hotspot', 'warning'],
   'Loopback needs Airplane Mode': ['airplane', 'warning'], 'Loopback is off': ['link', 'warning'],
@@ -1570,7 +1592,7 @@ function statusNote() {
   const soon = expiringApps();
   if (!soon) ui.expiryDismissed = 0;
   const note = (look, head, text, ...buttons) => noteCard(look[0], look[1], head, text, buttons);
-  const look = NOTE_LOOK[title];
+  const look = title === 'Direct needs hotspot' && hotspotTipOff() ? null : NOTE_LOOK[title];
   if (look) {
     // On Install the requirement card already says it, and the expiry
     // card waits behind it too: one card at a time.
@@ -2040,13 +2062,13 @@ function render() {
   const jobs = [];
   const fill = (name, sig, build) => jobs.push([slots[name], sig, build]);
   fill('note', J([S.device.paired, S.device.reach, S.device.direct, S.device.mobile,
-                  S.self_pair, S.run.running, r, ui.noteDismissed, expiringApps(), ui.expiryDismissed]), statusNote);
+                  S.self_pair, S.run.running, r, ui.noteDismissed, expiringApps(), ui.expiryDismissed, (S.settings || {}).hotspot_tip]), statusNote);
   if (r === 'install') {
     fill('top', 'top' + busy(), topBar);
     fill('header', J([S.device, S.self_pair]), installHeader);
     fill('update', J([S.update, S.update && taskFor('about'), S.update && busy()]), updateBanner);
     fill('app', J([S.choice, S.builds, S.custom, S.customized, S.customizable, S.run.running, taskFor('install'), ui.picker, ui.upload, busy(), ui.keptOpen, S.downloads]), appCard);
-    fill('req', J([S.device, S.self_pair, S.run.running, busy(), ui.importing, (S.settings || {}).auto_hotspot]), requirement);
+    fill('req', J([S.device, S.self_pair, S.run.running, busy(), ui.importing, ui.noteDismissed, (S.settings || {}).auto_hotspot, (S.settings || {}).hotspot_tip]), requirement);
     fill('surface', J([S.run, S.choice, S.custom, busy(), !!ui.upload, S.builds, ui.runPopup, signedWith()]), surface);
     fill('advanced', J([ui.advanced, S.choice, S.customized, S.versions, S.builds, S.run.running]), advanced);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, 'By FrizzleM · siboot V maintained by vaeann'));
@@ -2363,7 +2385,7 @@ function sendFile(url, file, shown) {
 function requirement() {
   if (S.run.running) return null;
   const d = S.device;
-  const note = (ic, tone, title, text, buttons, extra) => noteCard(ic, tone, title, text, buttons, extra);
+  const note = (ic, tone, title, text, buttons, extra, close) => noteCard(ic, tone, title, text, buttons, extra, close);
   const again = secondary('Check again', () => act('check', {backup: true}, true), {small: true, icon: 'refresh'});
   if (!S.self_pair && !d.paired) {
     return note('warn', 'negative', 'Import a pairing file',
@@ -2375,15 +2397,24 @@ function requirement() {
     // Ann: with a direct pairing file this card is about the hotspot,
     // with its button and the automatic switch (the same setting as
     // Settings › iPhone); a Loopback pairing still just needs Wi-Fi,
-    // so it keeps the old words and no hotspot controls.
-    if (d.direct) return note('hotspot', 'warning', 'Direct needs hotspot',
+    // so it keeps the old words and no hotspot controls. Its second
+    // button is “I understand”, closing the card for this state as
+    // the reminder card on the other pages does (the same dismissal
+    // record: gone for this run, back when the state changes) — not
+    // Check again, which the Loopback card below keeps.
+    if (d.direct) {
+      if (hotspotTipOff() || ui.noteDismissed === 'Direct needs hotspot') return null;
+      return note('hotspot', 'warning', 'Direct needs hotspot',
       'Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. ' +
       'Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” ' +
       'and it opens when needed.',
-      [primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi', disabled: ui.hotspotTurning}), again],
+      [primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi', disabled: ui.hotspotTurning}),
+       secondary('I understand', () => { ui.noteDismissed = 'Direct needs hotspot'; render(); }, {small: true})],
       h('div', {class: 'hotspot-switch'}, h('span', null, 'Turn Personal Hotspot on automatically'),
         knobSwitch('Turn Personal Hotspot on automatically', !!(S.settings || {}).auto_hotspot,
-                   v => saveSetting({auto_hotspot: v}))));
+                   v => saveSetting({auto_hotspot: v}))),
+      (S.settings || {}).auto_hotspot ? neverHotspotTip : null);
+    }
     return note('wifi', 'warning', 'Join Wi-Fi',
       'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again]);
   }
@@ -2442,7 +2473,10 @@ function installButton() {
   const custom = b.key === 'custom';
   const name = custom ? (S.custom ? S.custom.name : 'an IPA') : b.short;
   const again = S.run.done && S.run.build === b.key && !c.version;
-  const label = again ? 'Reinstall' : 'Install ' + name + (c.version ? ' ' + c.version.version : '');
+  // Ann: the combined build's button says LC+SS二合一, not SS + LiveContainer.
+  const label = again ? 'Reinstall'
+    : b.key === 'livecontainer' ? 'Install LC+SS combined' + (c.version ? ' ' + c.version.version : '')
+    : 'Install ' + name + (c.version ? ' ' + c.version.version : '');
   const other = b.key === 'livecontainer' ? 'livecontainer-only' : b.key === 'livecontainer-only' ? 'livecontainer' : null;
   const covering = other && (S.installed || []).some(e => e.build === other);
   const go = () => covering
@@ -4181,6 +4215,7 @@ function hotspotRows() {
             onclick: () => openLink(HOTSPOT_SHORTCUT)},
             'Control Hotspot')))),
       knobSwitch('Turn Personal Hotspot on automatically', on, v => saveSetting({auto_hotspot: v}))),
+    switchNoteRow('Turn on hotspot tip', null, 'hotspot_tip'),
     on && h('div', {class: 'row', 'data-k': 'hotspot_delay'},
       h('span', {class: 'grow'}, 'Wait before turning it on'),
       h('div', {class: 'progress-actions'}, step(-1),

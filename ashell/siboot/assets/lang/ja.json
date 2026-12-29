@@ -523,6 +523,8 @@
  "Inject into extensions too": "拡張機能にも注入",
  "Install": "インストール",
  "Install %@": "%@ をインストール",
+ "Install LC+SS combined": "LC+SS統合版をインストール",
+ "Install LC+SS combined %@": "LC+SS統合版 %@ をインストール",
  "Install an IPA": "IPA をインストール",
  "Install an IPA file or a download link": "IPA ファイルまたはダウンロードリンクをインストール",
  "Install an app, or its nightly build": "アプリ、またはその nightly 版をインストール",
@@ -1619,5 +1621,8 @@
  "Tap “Get Shortcut” to add it.": "「ショートカットを入手」をタップして追加します。",
  "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "siboot V に戻り、「Turn on Personal Hotspot」をもう一度タップします。",
  "Add shortcut": "ショートカットを追加",
- "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "インターネット共有をオンにするにはこのショートカットが必要ですが、まだ追加されていません。"
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "インターネット共有をオンにするにはこのショートカットが必要ですが、まだ追加されていません。",
+ "Turn on hotspot tip": "ホットスポットをオンにするヒント",
+ "Never show again": "今後表示しない",
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "「Turn Personal Hotspot on automatically」がオンです。閉じるとこのヒントは二度と表示されません。戻すには、設定 › iPhone で「Turn Personal Hotspot on automatically」の下にある「ホットスポットをオンにするヒント」スイッチを使ってください。"
 }

@@ -1130,17 +1130,18 @@ class App:
         openurl can report not opened while the shortcut still ran and
         the hotspot came on (seen on device, and the page switching
         away and back too fast to catch): an address appearing is the
-        proof, not the report. Wait 30 seconds when it opened, only
-        5 when it reports not opened, so a truly missing shortcut
-        falls back sooner (Ann: 10 felt sluggish)."""
+        proof, not the report. Check every half second (Ann: once a
+        second felt slow to notice). Wait 30 seconds when it opened,
+        only 5 when it reports not opened, so a truly missing
+        shortcut falls back sooner (Ann: 10 felt sluggish)."""
         opened = self.open_app("shortcuts://run-shortcut?name=%E6%8E%A7%E5%88%B6%E7%83%AD%E7%82%B9")
-        for _ in range(30 if opened else 5):
+        for _ in range(60 if opened else 10):
             self.check_cancel()
             ways = session_mod.direct_endpoints()
             if ways:
                 log("device: %s is there now; connecting with no VPN" % netinfo.network_name(ways[0].iface))
                 return ways
-            time.sleep(1.0)
+            time.sleep(0.5)
         return []
 
     def turn_on_hotspot(self):
