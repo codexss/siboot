@@ -1,7 +1,7 @@
 """One pairing run in a-Shell: announce siboot as a pairable host through
 the ways a-Shell has (announcer.py; BariStore's docs/pairing.md) and wait for
 Settings to connect. The code is made when the iPhone asks for it (after
-"Pair with siboot" and the passcode), as Open Minis and rootshell did, and
+"Pair with siboot V" and the passcode), as Open Minis and rootshell did, and
 shown in the page's Picture in Picture over Settings: a-Shell posts no
 notifications, and the Picture in Picture is also what keeps a-Shell running
 behind Settings. Up to five tries, each with a new code."""
@@ -31,7 +31,7 @@ LOCAL_NETWORK = "%s may not use the local network: turn it on in Settings › Pr
     ashell.app_name()
 
 
-# iOS 27 is the first to list a pairable host (Pair with siboot) in Settings;
+# iOS 27 is the first to list a pairable host (Pair with siboot V) in Settings;
 # below it a pairing file made on a computer is imported (imported.py).
 SELF_PAIRING_IOS = (27, 0)
 # From iOS 26.4 on lockdownd hangs up on the loopback (device/lockdown.py).
@@ -86,7 +86,7 @@ def ask_local_network():
 
 
 def can_self_pair():
-    """Whether Settings lists Pair with siboot on this iPhone: iOS 27 and
+    """Whether Settings lists Pair with siboot V on this iPhone: iOS 27 and
     later. When iOS can't be told, yes, as before there was an import."""
     v = ashell.ios_version()
     return v is None or v >= SELF_PAIRING_IOS

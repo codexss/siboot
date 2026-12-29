@@ -60,7 +60,7 @@ def details(app):
         ("Signs with", "an imported certificate" if owncert.chosen() else "a free Apple ID" if account["free"] else
          "a paid Apple ID" if account["free"] is False else "no Apple ID yet"),
         # A custom server can be someone's own.
-        ("Anisette", "Auto" if not server else urllib.parse.urlsplit(server).hostname
+        ("Anisette", "Auto rotate" if not server else urllib.parse.urlsplit(server).hostname
          if server in anisette.SERVERS else "custom server")) if v]
 
 

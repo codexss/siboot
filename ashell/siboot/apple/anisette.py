@@ -121,13 +121,13 @@ def same_kind(server):
 
 def chosen():
     """The server picked under Settings › Anisette server, if any: sign-in
-    then uses only it ("Auto" tries them all)."""
+    then uses only it ("Auto rotate" tries them all)."""
     url = state.read_text("anisette-choice").strip().rstrip("/")
     return url if url.startswith(("https://", "http://")) else None
 
 
 def choose(url):
-    """Picks `url`, or Auto for ""."""
+    """Picks `url`, or Auto rotate for ""."""
     url = url.strip().rstrip("/")
     if not url:
         try:

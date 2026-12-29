@@ -733,6 +733,24 @@ class Page(unittest.TestCase):
         # The disc stays 52px; the chevrons sit smaller inside it.
         self.assertIn("#collapse-all .icon { width: 19px; height: 19px;", page)
 
+    def test_an_unfolded_entry_title_keeps_the_folded_margins(self):
+        # Ann: unfolding a Settings entry moved its title down -- the
+        # folded card pads 8 at the top and 16 at the sides (margin -4),
+        # the unfolded one fell back to the card's 20 all round. The
+        # unfolded title now keeps the folded margins, so it stays put;
+        # only the foot under the content keeps 20, and a folded entry
+        # still ends 8 under its row. The log card, the same shape,
+        # follows the same rule. (The Version choice and Customize
+        # folds already pad the same folded and unfolded.)
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn(".card:has(> .entry-head),\n"
+                      ".card:has(> .log-head) { padding: 8px 16px 20px; margin-block: -4px; }", page)
+        self.assertIn('.card:has(> .entry-head[aria-expanded="false"]),\n'
+                      '.card:has(> .log-head[aria-expanded="false"]) { padding-bottom: 8px; }', page)
+        self.assertNotIn('.card:has(> .entry-head[aria-expanded="false"]),\n'
+                         '.card:has(> .log-head[aria-expanded="false"]) { padding: 8px 16px;', page)
+
     def test_the_connection_state_has_a_help_mark(self):
         # Ann: a ? after the short connection state opens what it means,
         # one explanation per state, closed with Got it. The folded entry
@@ -870,6 +888,65 @@ class Page(unittest.TestCase):
         self.assertIn("## Lucide", notices)
         self.assertIn("badge-check", notices)
         self.assertIn("ISC License", notices)
+
+    def test_anisette_auto_is_called_auto_rotate(self):
+        # Ann: the Anisette server choice is “Auto rotate” (自动轮换),
+        # not plain “Auto” — that word stays for the language picker.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("entryHead('lock', 'Anisette server', S.anisette ? raw(hostOf(S.anisette)) : 'Auto rotate'", page)
+        self.assertIn("meta('Auto rotate tries each server in turn.')", page)
+        self.assertIn("radio('Auto rotate', !S.anisette", page)
+        self.assertIn("h('option', {value: ''}, 'Auto')", page)
+
+    def test_the_log_entry_is_the_running_log(self):
+        # Ann: the Settings log row reads 运行日志 with 查看运行记录
+        # on the right while folded; unfolded, the refresh/copy/
+        # delete icons take that side instead.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("h('span', {class: 'entry-title'}, 'Running log')", page)
+        self.assertIn("ui.log == null && h('span', {class: 'entry-value'}, 'View run history')", page)
+        self.assertIn("'aria-label': 'Running log'", page)
+        self.assertNotIn("h('span', {class: 'entry-title'}, 'Log')", page)
+
+    def test_downloaded_ipas_say_how_many_files(self):
+        # Ann: the Downloaded IPAs row's right side read as a bare
+        # number and felt empty; it says “N 个文件” instead (one
+        # file its own wording, like “1 app” / “%@ apps”).
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("all.length ? (all.length === 1 ? '1 file' : all.length + ' files')", page)
+        self.assertNotIn("raw(String(all.length))", page)
+        with open(os.path.join(helpers.ROOT, "siboot", "assets", "lang", "zh-Hans.json"),
+                  encoding="utf-8") as f:
+            zh = json.load(f)
+        self.assertEqual(zh["1 file"], "1 个文件")
+        self.assertEqual(zh["%@ files"], "%@ 个文件")
+
+    def test_pairing_guides_name_pair_with_siboot_v(self):
+        # Ann: Settings lists “Pair with siboot V” (Side by Side:
+        # “Pair with siboot V (Side by Side)”), so every guide —
+        # Picture in Picture included — says that, never the old
+        # name without the V. The Lockdown record row's missing
+        # state reads 不支持免回环.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("L('Tap Pair with siboot V', 34)", page)
+        self.assertIn("Tap “Pair with siboot V (Side by Side)”", page)
+        self.assertIn("If “Pair with siboot V (Side by Side)” isn’t there", page)
+        self.assertNotIn("Pair with siboot (Side by Side)", page)
+        self.assertNotIn("Pair with siboot again", page)
+        self.assertNotIn("Pair with siboot at", page)
+        self.assertIn("'Connects with no VPN', 'Direct connection not supported'", page)
+        self.assertNotIn("No direct connection", page)
+        with open(os.path.join(helpers.ROOT, "siboot", "assets", "lang", "zh-Hans.json"),
+                  encoding="utf-8") as f:
+            zh = f.read()
+        self.assertIn('"Direct connection not supported": "不支持免回环"', zh)
+        self.assertNotIn("不能免回环直连", zh)
+        self.assertNotIn("Pair with siboot”", zh)
+        self.assertNotIn("Pair with siboot (Side by Side)", zh)
 
     def test_connection_notes_only_on_install_expiry_everywhere(self):
         # Ann: a reminder card like the install page's requirement
@@ -1096,7 +1173,9 @@ class Page(unittest.TestCase):
         for shown in ("kv('Team ID', teamValue(a.team))",
                       "kv('Account type', a.free == null",
                       "teamValue(x.team)];",
-                      "teamValue(a.team), raw(')')];",
+                      # Ann: the portal head reads 免费 · 团队号 --
+                      # no team name, no parentheses round the ID.
+                      "a.free == null ? null : raw(' · '), teamValue(a.team)];",
                       "teamValue(p.team_id)",
                       "teamValue(S.account.team)",
                       "teamValue(c.team_id)"):
@@ -1105,21 +1184,24 @@ class Page(unittest.TestCase):
             with open(os.path.join(helpers.ROOT, "siboot", name), encoding="utf-8") as f:
                 self.assertIn("masked_team(", f.read())
 
-    def test_a_masked_value_taps_shown_and_long_presses_copied(self):
+    def test_a_masked_value_taps_shown_and_long_press_selects(self):
         # Ann: a masked team ID (and the email likewise) -- a tap shows
-        # it whole, another tap masks it again, a long press copies it
-        # whole. The tap must not reach the row under it (tapping the
-        # email in the switch list must not switch accounts), and the
-        # pointer handlers must survive a redraw (EVENTS), or a kept
-        # element would copy the account it first showed.
+        # it whole, another tap masks it again. No long-press copy: a
+        # long press selects the text the usual way, so selection stays
+        # on and its release must not count as a tap. The tap must not
+        # reach the row under it (tapping the email in the switch list
+        # must not switch accounts), and the pointer handlers must
+        # survive a redraw (EVENTS).
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertIn("function maskedValue(full, masked) {", page)
         self.assertIn("el.textContent = shown ? full : masked;", page)
-        self.assertIn("timer = setTimeout(() => { held = true; copyText(full); }, 500);", page)
+        self.assertIn("timer = setTimeout(() => { held = true; }, 500);", page)
+        self.assertNotIn("copyText(full)", page)
+        self.assertIn("-webkit-user-select: text; user-select: text;", page)
         self.assertIn("if (held) { held = false; return; }", page)
         self.assertIn("onclick: e => { e.stopPropagation(); e.preventDefault();", page)
-        self.assertIn("'pointerdown', 'pointerup', 'pointercancel', 'pointerleave', 'contextmenu'", page)
+        self.assertIn("'pointerdown', 'pointerup', 'pointercancel', 'pointerleave']", page)
         self.assertIn("const emailValue = email => maskedValue(String(email || ''), maskedEmail(email));", page)
         self.assertIn("const teamValue = team => maskedValue(String(team || '').trim(), maskedTeam(team));", page)
         # No masked value is drawn as plain text any more: the only

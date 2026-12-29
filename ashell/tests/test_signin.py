@@ -398,7 +398,7 @@ class SignIn(Case):
         anisette.choose(self.servers[0].url)
         with self.assertRaises(gsa.AnisetteFailed) as caught:
             self.login()
-        self.assertIn("Pick Auto in Settings › Anisette server", str(caught.exception))
+        self.assertIn("Pick Auto rotate in Settings › Anisette server", str(caught.exception))
         self.assertIn("“127.0.0.1:%d”" % self.servers[0].server_address[1], str(caught.exception))
 
     def test_what_says_most_is_shown(self):

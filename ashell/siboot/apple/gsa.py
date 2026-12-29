@@ -1067,7 +1067,7 @@ def login(email, password, ask, status, store_client, home=""):
         raise Other("no anisette server siboot V can sign in through")
     if isinstance(shown, AnisetteFailed):
         raise AnisetteFailed(
-            "“%s” didn't work (%s). Pick Auto in Settings › Anisette server, and siboot V tries the others too."
+            "“%s” didn't work (%s). Pick Auto rotate in Settings › Anisette server, and siboot V tries the others too."
             % (host_of(anisette.chosen()), shown) if anisette.chosen() else
             "No anisette server worked, and sign-in needs one (%s). Try again later." % shown)
     if _says(shown) == 1 and anisette.client_config():

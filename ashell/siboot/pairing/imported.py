@@ -1,5 +1,5 @@
 """A pairing file made on a computer, imported from Files: what an iPhone
-that can't pair with itself (below iOS 27: Settings has no Pair with siboot
+that can't pair with itself (below iOS 27: Settings has no Pair with siboot V
 there) connects with, and on any iOS the way to connect with no VPN, as
 SideInstaller imports one (Engine.importPairingFile, PairingFileKind). It may
 hold either record, or both, as iLoader's (Manage Pairing File, Export) does:

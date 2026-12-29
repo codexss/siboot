@@ -131,10 +131,11 @@ a { color: var(--accent); text-decoration: none; }
 .note .linkish { display: inline; font-size: inherit; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Ann: a masked email/team ID -- a tap shows it whole, another tap masks
-   it again, a long press copies it whole. The padding is the tap area,
-   pulled back by the margin so the row doesn't grow. */
+   it again. No long-press copy: a long press selects the text the usual
+   way, so selection stays on. The padding is the tap area, pulled back
+   by the margin so the row doesn't grow. */
 .masked-value { cursor: pointer; padding: 6px 2px; margin: -6px -2px; border-radius: 6px;
-                -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+                -webkit-user-select: text; user-select: text; }
 .masked-value:active { opacity: .6; }
 .masked-value:focus-visible { outline: 2px solid rgb(var(--tint) / .55); outline-offset: 1px; }
 
@@ -182,9 +183,14 @@ a { color: var(--accent); text-decoration: none; }
 .entry-head .chev { flex: none; color: var(--muted); }
 /* A folded entry is one row, not a whole card's worth of padding: the row
    keeps its 44 tap height, the card around it and the gap to the next
-   shrink. Unfolded, the card is as it was. */
+   shrink. Ann: unfolded, the title keeps the folded entry's top and side
+   margins (and the card its -4 block margin), so the title does not move
+   when the card opens; only the content below gets the usual 20 at the
+   card's foot. */
+.card:has(> .entry-head),
+.card:has(> .log-head) { padding: 8px 16px 20px; margin-block: -4px; }
 .card:has(> .entry-head[aria-expanded="false"]),
-.card:has(> .log-head[aria-expanded="false"]) { padding: 8px 16px; margin-block: -4px; }
+.card:has(> .log-head[aria-expanded="false"]) { padding-bottom: 8px; }
 /* Settings › iPhone, unfolded: status, switches, device IP and buttons,
    each its own group with the same spacing between them. */
 .iphone-more { display: flex; flex-direction: column; gap: 16px; }
@@ -729,7 +735,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 // ------------------------------------------------------------------ pieces
 
 const SVG = 'http://www.w3.org/2000/svg';
-const EVENTS = ['click', 'input', 'change', 'keydown', 'error', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave', 'contextmenu'];
+const EVENTS = ['click', 'input', 'change', 'keydown', 'error', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave'];
 
 // siboot writes its texts in English, here and in Python, and each is looked up as it's drawn: in WORDS, where page()
 // (web.py) puts the table of the page's language (language.py says what its keys are). One that isn't there stays English.
@@ -755,7 +761,9 @@ const maskedTeam = team => {
 };
 
 /** A masked value as shown (Ann): a tap shows it whole, another tap
- *  masks it again, a long press copies it whole ("Copied"). It stops
+ *  masks it again. No long-press copy -- a long press selects the text
+ *  the usual way; the timer only keeps that long press's release from
+ *  counting as a tap and masking it again under the selection. It stops
  *  the tap reaching the row under it, so tapping the email in the
  *  switch list doesn't switch accounts. Shown whole only in place:
  *  the next redraw masks it again. */
@@ -770,12 +778,11 @@ function maskedValue(full, masked) {
   const letGo = e => { e.stopPropagation(); clearTimeout(timer); };
   return h('span', {class: 'masked-value', role: 'button', tabindex: '0', 'aria-label': 'Show', 'aria-pressed': 'false',
     onclick: e => { e.stopPropagation(); e.preventDefault();
-                    if (held) { held = false; return; }      // the long press already copied it
+                    if (held) { held = false; return; }      // a long press selecting text, not a tap
                     toggle(e.currentTarget); },
     onpointerdown: e => { e.stopPropagation(); held = false; clearTimeout(timer);
-                          timer = setTimeout(() => { held = true; copyText(full); }, 500); },
+                          timer = setTimeout(() => { held = true; }, 500); },
     onpointerup: letGo, onpointercancel: letGo, onpointerleave: letGo,
-    oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); },
     onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault(); e.stopPropagation(); toggle(e.currentTarget); } }},
     raw(masked));
@@ -1862,14 +1869,14 @@ function pipFace() {
     const code = S && S.pairing && S.pairing.code;
     if (code) return [L('Pairing code', 28, PIP_SOFT, 600), L(code.slice(0, 3) + ' ' + code.slice(3), 112)];
     if (S && S.pairing && S.pairing.left) {
-      return [L('That code didn’t match', 44, PIP_BAD), L('Tap Pair with siboot again for a new one.', 26, '#f3f6fb', 500)];
+      return [L('That code didn’t match', 44, PIP_BAD), L('Tap Pair with siboot V again for a new one.', 26, '#f3f6fb', 500)];
     }
     if (S && !S.pairing) {
       return S.device.paired ? [L('✓ Paired', 76, PIP_GOOD), L('Go back to ' + APP() + '.', 26, PIP_SOFT, 500)]
                              : [L('Not paired', 56, PIP_BAD), L('See siboot V for why.', 26, PIP_SOFT, 500)];
     }
     return [L('Settings › Privacy & Security', 28, '#f3f6fb', 600), L('› Developer Mode', 28, '#f3f6fb', 600),
-            L('Tap Pair with siboot', 34)];
+            L('Tap Pair with siboot V', 34)];
   }
   if (pipWanted === 'certs') {
     if (S && S.task && S.task.tool === 'certs') return [L('SideStore answered', 44), L('Go back to ' + APP() + '.', 26, PIP_SOFT, 500)];
@@ -3125,7 +3132,7 @@ function recordRows(d) {
     h('span', {class: 'v'}, present ? yes : no,
       h('span', {class: 'record-mark ' + (present ? 'on' : 'off')}, recordMark(present))));
   return [row('Lockdown record', records.lockdown,
-              'Connects with no VPN', 'No direct connection'),
+              'Connects with no VPN', 'Direct connection not supported'),
           row('RemotePairing record', records.remote,
               'Connects through the VPN', 'No VPN connection')];
 }
@@ -3982,11 +3989,11 @@ function sideAsks(r) {
   return card(h('div', {class: 'strong'}, code ? 'Type this into the prompt on their iPhone' : r.left ? 'That code didn’t match'
       : 'Pair their iPhone in Settings'),
     code ? h('div', {class: 'bigcode', 'data-k': 'code', 'aria-label': 'Code ' + code.split('').join(' ')}, code.slice(0, 3) + ' ' + code.slice(3))
-      : [meta(r.left ? 'Tap “Pair with siboot (Side by Side)” on their iPhone again: siboot V shows a new code.'
+      : [meta(r.left ? 'Tap “Pair with siboot V (Side by Side)” on their iPhone again: siboot V shows a new code.'
                      : 'Their iPhone won’t ask by itself. Pairing starts from its Settings.'),
-         !r.left && steps(['On their iPhone, open Settings › Privacy & Security › Developer Mode.', 'Tap “Pair with siboot (Side by Side)”.',
+         !r.left && steps(['On their iPhone, open Settings › Privacy & Security › Developer Mode.', 'Tap “Pair with siboot V (Side by Side)”.',
                            'Enter their iPhone’s passcode if it asks for it.', 'Type the code that appears here into the prompt on their iPhone.'])],
-    r.unseen && !code && h('p', {class: 'error'}, 'Nothing yet. If “Pair with siboot” isn’t there, tap Cancel, answer Yes, and type their ' +
+    r.unseen && !code && h('p', {class: 'error'}, 'Nothing yet. If “Pair with siboot V (Side by Side)” isn’t there, tap Cancel, answer Yes, and type their ' +
                                                   'iPhone’s IP address: siboot V then goes straight to it.'));
 }
 
@@ -4324,7 +4331,8 @@ function hotspotRows() {
 function downloadsCard() {
   const all = S.downloads;
   const toggle = () => { ui.dlOpen = !ui.dlOpen; render(); };
-  return card(entryHead('file', 'Downloaded IPAs', all.length ? raw(String(all.length)) : 'No downloads yet.',
+  return card(entryHead('file', 'Downloaded IPAs',
+      all.length ? (all.length === 1 ? '1 file' : all.length + ' files') : 'No downloads yet.',
       ui.dlOpen, toggle),
     ui.dlOpen && !all.length && meta('No downloads yet.'),
     ui.dlOpen && !!all.length && h('div', {class: 'rows'}, all.map(f => h('div', {class: 'row', 'data-k': f.file},
@@ -4411,10 +4419,10 @@ function settingsBody() {
     card(entryHead('seal', 'Developer portal', 'Team details', false,
         () => openSettings('portal'))),
     lookCard(),
-    card(entryHead('lock', 'Anisette server', S.anisette ? raw(hostOf(S.anisette)) : 'Auto', ui.aniOpen,
+    card(entryHead('lock', 'Anisette server', S.anisette ? raw(hostOf(S.anisette)) : 'Auto rotate', ui.aniOpen,
         () => { ui.aniOpen = !ui.aniOpen; render(); }),
-      ui.aniOpen && [meta('Auto tries each server in turn.'),
-        h('div', {class: 'rows'}, radio('Auto', !S.anisette, () => { ui.aniOpen = false; act('anisette', {url: ''}); }),
+      ui.aniOpen && [meta('Auto rotate tries each server in turn.'),
+        h('div', {class: 'rows'}, radio('Auto rotate', !S.anisette, () => { ui.aniOpen = false; act('anisette', {url: ''}); }),
           S.anisette_servers.map(u => radio(hostOf(u), S.anisette === u,
             () => { ui.aniOpen = false; act('anisette', {url: u}); })),
           custom && radio(hostOf(S.anisette), true, () => { ui.aniOpen = false; render(); })),
@@ -4429,7 +4437,8 @@ function settingsBody() {
         h('button', {class: 'section-toggle entry-head', type: 'button', 'aria-expanded': ui.log != null ? 'true' : 'false',
                             onclick: () => { if (ui.log == null) loadLog(); else { ui.log = null; render(); } }},
           icon('list'),
-          h('span', {class: 'entry-title'}, 'Log')),
+          h('span', {class: 'entry-title'}, 'Running log'),
+          ui.log == null && h('span', {class: 'entry-value'}, 'View run history')),
         ui.log != null && h('div', {class: 'log-actions'},
           secondary('', () => loadLog(true), {small: true, icon: 'refresh', aria: 'Refresh the log',
             disabled: ui.logLoading, cls: ui.logLoading ? 'spinning' : ''}),
@@ -4438,7 +4447,7 @@ function settingsBody() {
             message: 'The log file is deleted. A new one starts with the next thing siboot V does.',
             onok: async () => { const j = await act('delete_log'); if (j.ok) { ui.log = ''; render(); } }}),
             {small: true, danger: true, icon: 'trash', aria: 'Delete'})),
-        h('button', {class: 'log-chev', type: 'button', 'aria-label': 'Log',
+        h('button', {class: 'log-chev', type: 'button', 'aria-label': 'Running log',
                             onclick: () => { if (ui.log == null) loadLog(); else { ui.log = null; render(); } }},
           icon('chevron', 'chev muted'))),
       ui.log != null && [meta('Never includes passwords or codes.'),
@@ -4726,7 +4735,7 @@ function portalBody() {
   };
   const team = !a.team ? 'Team not chosen yet'
     : [(a.free == null ? '' : a.free ? 'Free' : 'Paid'),
-       raw((a.free == null ? '' : ' · ') + (a.team_name ? a.team_name + ' (' : '(')), teamValue(a.team), raw(')')];
+       a.free == null ? null : raw(' · '), teamValue(a.team)];
   const left = S.portal && S.portal.left;
   return [
     taskBox('portal'),
@@ -5121,16 +5130,16 @@ function pairingPopup() {
   return popup({art: 'PairingLogo', title: code ? 'Enter this code in Settings' : left ? 'That code didn’t match' : 'Waiting for Settings',
     body: code ? [h('div', {class: 'bigcode', 'aria-label': 'Code ' + code.split('').join(' ')}, code.slice(0, 3) + ' ' + code.slice(3)),
                   h('p', {class: 'msg'}, 'It’s in the Picture in Picture too.')]
-               : [steps(left ? ['In Settings, tap Pair with siboot again.',
+               : [steps(left ? ['In Settings, tap Pair with siboot V again.',
                                 'Type the new 6-digit code siboot V shows you. It isn’t your iPhone’s passcode, and the old code no longer works.']
-                             : ['Open Settings › Privacy & Security › Developer Mode.', 'Tap Pair with siboot at the bottom.',
+                             : ['Open Settings › Privacy & Security › Developer Mode.', 'Tap Pair with siboot V at the bottom.',
                                 'Enter your passcode, then the code shown here.']),
                   h('div', {class: 'dotline'}, spinner(), status || 'Waiting'),
                   // iOS stops a-Shell once its Picture in Picture is closed: Settings then has nothing to show.
                   stopped ? h('p', {class: 'error'}, 'iOS stopped ' + APP() + ' for ' + away + ' while you were away, so ' +
                                 'Settings couldn’t find siboot V. Keep the Picture in Picture open, then open Developer Mode again.')
                           : show && h('p', {class: 'msg'}, 'The Picture in Picture keeps siboot V running while you’re in Settings.'),
-                  notes(['No Pair with siboot? Go back from Developer Mode and open it again.',
+                  notes(['No Pair with siboot V? Go back from Developer Mode and open it again.',
                          'Wi-Fi on, and ' + APP() + ' on in Settings › Privacy & Security › Local Network.',
                          'Still nothing: restart the iPhone, then pair again.'])],
     actions: [show, closing('Cancel', () => { stopPip(); act(S.run.running ? 'cancel' : 'cancel_task'); })]});

@@ -1,5 +1,5 @@
 """One pairing: announce siboot as a pairable host, wait for the device to
-tap "Pair with siboot", run pair-setup, save the pairing file.
+tap "Pair with siboot V", run pair-setup, save the pairing file.
 
 What every rule here is for (each one was a failure on BariStore's owner's iPhone
 before it was a rule; PAIRING.md tells the whole story):
@@ -20,7 +20,7 @@ before it was a rule; PAIRING.md tells the whole story):
 * a-Shell must keep running while Settings is in front: that is the page's
   job (a silent sound and Picture in Picture, PAIRING.md); a second that took
   much longer than a second is reported as a suspension (`on_suspend`, for
-  the page to say why "Pair with siboot" didn't show).
+  the page to say why "Pair with siboot V" didn't show).
 * Every socket made again after a suspension, and when they stop working: iOS
   takes a suspended app's sockets (the listener then shows readable and
   accepts nothing, and the sends fail). The same name, on the same port

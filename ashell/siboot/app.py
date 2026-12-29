@@ -28,7 +28,7 @@ PENDING, ACTIVE, WAITING, DONE, FAILED = "pending", "active", "waiting", "done",
 
 DEVMODE_OFF = "Developer Mode is off."
 NO_DEVICE = "This iPhone isn't paired yet. Pair it in Tools › Pairing."
-# Below iOS 27 Settings has no Pair with siboot: a pairing file made on a
+# Below iOS 27 Settings has no Pair with siboot V: a pairing file made on a
 # computer is imported instead (pairing/imported.py), as SideInstaller asks.
 NEEDS_PAIRING_FILE = ("iOS %s can't pair with itself: that needs iOS 27. Import a pairing file made on a computer "
                       "in Tools › Pairing.")
@@ -1320,7 +1320,7 @@ class App:
         self.pairing_network()
         go = self.ask("pairing", "Pair this iPhone", button="Start pairing", steps=[
             "Tap Start pairing, then open Settings › Privacy & Security › Developer Mode.",
-            "Tap Pair with siboot at the bottom.",
+            "Tap Pair with siboot V at the bottom.",
             "Enter your passcode, then siboot V's code.",
             "Come back to %s." % ashell.app_name()], notes=[
             "No Developer Mode in Settings? It appears once pairing starts.",
