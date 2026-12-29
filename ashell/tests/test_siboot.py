@@ -883,6 +883,12 @@ class Page(unittest.TestCase):
         self.assertIn("['top', 'header', 'note', 'body']", page)
         self.assertNotIn("'top', 'note'", page)
         self.assertIn("fill('note', J([S.device.paired, S.device.reach", page)
+        # Ann: My apps' automatic-refresh shortcut link is her current
+        # one (non-Wi-Fi opens Personal Hotspot first); the Control
+        # Hotspot shortcut link is a different one and stays.
+        self.assertIn("https://www.icloud.com/shortcuts/47d65a28218c49b68eaa25b7608d1531", page)
+        self.assertNotIn("c5b13623ff974713be8de1ac61e1d1bd", page)
+        self.assertIn("https://www.icloud.com/shortcuts/cac6c05dab5d404c9f403784f61b96bb", page)
 
     def test_about_and_the_portal_are_full_screen_pages(self):
         # Ann: About and the developer portal are full-screen pages like
@@ -954,12 +960,14 @@ class Page(unittest.TestCase):
 
     def test_the_apple_id_email_is_masked_where_shown(self):
         # Ann: after signing in, the email on the Settings Apple ID card is
-        # masked (`ab***@gmail.com`), and so is every other place that
+        # masked (`ab****@gmail.com`, one star per character hidden), and
+        # so is every other place that
         # shows it: the switch list, the portal head, sign-out, the own
         # certificate row, Side by Side, the sign-in popup's fixed account.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertIn("const maskedEmail = email => {", page)
+        self.assertIn("'*'.repeat(Math.max(local.length - 2, 0))", page)
         for shown in ("kv('Apple ID', maskedEmail(a.email))",
                       "h('div', {class: 'strong ellipsis'}, maskedEmail(x.email))",
                       "h('div', {class: 'email'}, a.email ? maskedEmail(a.email) : 'Not signed in')",

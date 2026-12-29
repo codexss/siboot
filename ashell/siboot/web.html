@@ -728,10 +728,11 @@ const LANG = document.documentElement.lang, LOCALE = LANG === 'en' ? 'en-GB' : L
 /** What isn't siboot's own text, an app's name say: drawn as it is. */
 const raw = text => text == null || text === '' ? null : {raw: String(text)};
 
-/** An Apple ID as shown: its first two characters, then ***, then the domain (`ab***@gmail.com`). */
+/** An Apple ID as shown: its first two characters, one star per character hidden, then the domain (`ab****@gmail.com`). */
 const maskedEmail = email => {
   const text = String(email || ''), at = text.lastIndexOf('@');
-  return at < 0 ? text.slice(0, 2) + '***' : text.slice(0, Math.min(2, at)) + '***' + text.slice(at);
+  const local = at < 0 ? text : text.slice(0, at);
+  return local.slice(0, 2) + '*'.repeat(Math.max(local.length - 2, 0)) + (at < 0 ? '' : text.slice(at));
 };
 
 const straight = text => text.replace(/’/g, "'");
@@ -2790,7 +2791,7 @@ function myAppsHeader() {
 
 /** Under the count: Ann's ready-made shortcut, which runs sibootv refresh on a schedule. */
 function refreshShortcut() {
-  const url = 'https://www.icloud.com/shortcuts/c5b13623ff974713be8de1ac61e1d1bd';
+  const url = 'https://www.icloud.com/shortcuts/47d65a28218c49b68eaa25b7608d1531';
   return h('p', {class: 'note'}, mix('You can use %@ to refresh automatically.',
     h('a', {href: url, onclick: e => { e.preventDefault(); openLink(url); }}, 'this shortcut')));
 }

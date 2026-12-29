@@ -20,9 +20,13 @@ def mask_apple_id(text):
 
 
 def masked_email(text):
-    """An Apple ID as shown on the page: `ab***@gmail.com`."""
+    """An Apple ID as shown on the page: `ab****@gmail.com`, one star per
+    character hidden."""
     local, at, domain = text.strip().rpartition("@")
-    return "%s***@%s" % (local[:2], domain) if at else text.strip()[:2] + "***"
+    if at:
+        return "%s%s@%s" % (local[:2], "*" * max(len(local) - 2, 0), domain)
+    text = text.strip()
+    return text[:2] + "*" * max(len(text) - 2, 0)
 
 
 def mask_udid(udid):
