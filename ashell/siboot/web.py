@@ -889,6 +889,8 @@ def action(app, r, web):
             return ok
         if a == "update":
             return task("about", "Checking for updates", lambda x: x.update_siboot())
+        if a == "hotspot_on":
+            return {"ok": app.turn_on_hotspot()}
         if a == "open_url":
             url = _s(r, "url")
             if not url.startswith(OPENABLE):

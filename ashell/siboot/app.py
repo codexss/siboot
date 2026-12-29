@@ -1118,20 +1118,46 @@ class App:
                                 max(0, min(10, state.settings()["hotspot_delay"]))):
             log("device: the hotspot countdown was cancelled; the manual popup instead")
             return [], False
-        # openurl can report not opened while the shortcut still ran and
-        # the hotspot came on (seen on device): an address appearing is
-        # the proof, not the report. Wait a shorter spell then, so a
-        # truly missing shortcut still falls back to the popup.
+        ways = self._hotspot_shortcut()
+        if ways:
+            return ways, False
+        log("device: no hotspot bridge after turning it on automatically; the manual popup instead")
+        return [], True
+
+    def _hotspot_shortcut(self):
+        """Run the Control Hotspot shortcut and wait for a bridge
+        address to dial from: those addresses, or [] when none came.
+        openurl can report not opened while the shortcut still ran and
+        the hotspot came on (seen on device, and the page switching
+        away and back too fast to catch): an address appearing is the
+        proof, not the report. Wait 30 seconds when it opened, only
+        5 when it reports not opened, so a truly missing shortcut
+        falls back sooner (Ann: 10 felt sluggish)."""
         opened = self.open_app("shortcuts://run-shortcut?name=%E6%8E%A7%E5%88%B6%E7%83%AD%E7%82%B9")
-        for _ in range(30 if opened else 10):
+        for _ in range(30 if opened else 5):
             self.check_cancel()
             ways = session_mod.direct_endpoints()
             if ways:
                 log("device: %s is there now; connecting with no VPN" % netinfo.network_name(ways[0].iface))
-                return ways, False
+                return ways
             time.sleep(1.0)
-        log("device: no hotspot bridge after turning it on automatically; the manual popup instead")
-        return [], True
+        return []
+
+    def turn_on_hotspot(self):
+        """The hotspot card's button, by hand: the same shortcut and
+        the same wait as turning it on automatically, no countdown.
+        Whether a bridge address came -- the page says the shortcut
+        is missing only when none did."""
+        if session_mod.direct_endpoints():
+            self.check_network(backup=True)
+            return True
+        log("device: turning Personal Hotspot on from the hotspot card")
+        ways = self._hotspot_shortcut()
+        if ways:
+            self.check_network(backup=True)
+            return True
+        log("device: no hotspot bridge after turning it on from the card")
+        return False
 
     def _wait_hotspot(self):
         """On mobile data alone with no hotspot bridge yet: turning it on

@@ -1459,7 +1459,7 @@ const ui = {
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, logLoading: false, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
   search: {}, history: null, unsaved: null, page: '', groups: null, draft: {}, client: null, asking: false, slid: false,
-  custom: null, open: {}, tweak: null, pair: null, checking: false, acctList: false, noteDismissed: null, expiryDismissed: 0,
+  custom: null, open: {}, tweak: null, pair: null, checking: false, hotspotTurning: false, acctList: false, noteDismissed: null, expiryDismissed: 0,
   // Tools › Location: what's typed in its search, what that found, and which way its map shows
   place: {text: '', asking: false, found: null, match: null, way: 0},
   // Tools › Side by Side: its app picker, the address typed, what it knows of the network
@@ -1513,19 +1513,29 @@ const noteCard = (ic, tone, title, text, buttons, extra) => card(h('div', {class
     h('div', {class: 'strong'}, title), meta(text))),
   h('div', {class: 'btns'}, buttons), extra));
 /** The hotspot card's button: the same Control Hotspot shortcut the
- *  automatic switch runs, by hand. It not opening means the shortcut
- *  isn't there (or Shortcuts didn't come up): say so, with the same
+ *  automatic switch runs, by hand, waiting for the bridge address
+ *  as the automatic path does. No address means the shortcut
+ *  isn't there (or didn't bring the hotspot up): say so, with the same
  *  download link Settings gives for it. */
 const HOTSPOT_MISSING = ['No “Control Hotspot” shortcut',
   'Turning Personal Hotspot on needs this shortcut, and it isn\'t added yet.',
   ['Tap “Add shortcut” to open the link.', 'Tap “Get Shortcut” to add it.',
    'Come back to siboot V and tap “Turn on Personal Hotspot” again.']];
 async function turnOnHotspot() {
-  const j = await act('open_url', {url: 'shortcuts://run-shortcut?name=%E6%8E%A7%E5%88%B6%E7%83%AD%E7%82%B9'}, true);
-  if (!j.ok) localPopup({build: () => popup({icon: 'hotspot', tone: 'warning', title: HOTSPOT_MISSING[0],
-    body: [h('p', {class: 'msg'}, HOTSPOT_MISSING[1]), steps(HOTSPOT_MISSING[2])],
-    actions: [primary('Add shortcut', () => { closeLocal(); openLink(HOTSPOT_SHORTCUT); }),
-              closing('Cancel', closeLocal)]})});
+  if (ui.hotspotTurning) return;
+  ui.hotspotTurning = true; render();
+  try {
+    // The backend runs the shortcut and waits for the hotspot bridge
+    // address, as turning it on automatically does: openurl's report
+    // alone cried missing on device while the hotspot was on.
+    const j = await act('hotspot_on', null, true);
+    if (!j.ok) localPopup({build: () => popup({icon: 'hotspot', tone: 'warning', title: HOTSPOT_MISSING[0],
+      body: [h('p', {class: 'msg'}, HOTSPOT_MISSING[1]), steps(HOTSPOT_MISSING[2])],
+      actions: [primary('Add shortcut', () => { closeLocal(); openLink(HOTSPOT_SHORTCUT); }),
+                closing('Cancel', closeLocal)]})});
+  } finally {
+    ui.hotspotTurning = false; render();
+  }
 }
 
 // Ann: the same card as the install page's requirement cards, under
@@ -2365,7 +2375,7 @@ function requirement() {
       'Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. ' +
       'Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” ' +
       'and it opens when needed.',
-      [primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi'}), again],
+      [primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi', disabled: ui.hotspotTurning}), again],
       h('div', {class: 'hotspot-switch'}, h('span', null, 'Turn Personal Hotspot on automatically'),
         knobSwitch('Turn Personal Hotspot on automatically', !!(S.settings || {}).auto_hotspot,
                    v => saveSetting({auto_hotspot: v}))));

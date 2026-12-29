@@ -790,9 +790,14 @@ class Page(unittest.TestCase):
                       "M14 8h3a4 4 0 0 1 0 8h-3a4 4 0 0 1 0-8z'", page)
         self.assertIn("note('hotspot', 'warning', 'Direct needs hotspot'", page)
         self.assertIn("'Direct needs hotspot': ['hotspot', 'warning']", page)
-        self.assertIn("primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi'})", page)
-        self.assertIn("shortcuts://run-shortcut?name=%E6%8E%A7%E5%88%B6%E7%83%AD%E7%82%B9", page)
-        # Failing to open it says the shortcut is missing, how to add
+        self.assertIn("primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi', disabled: ui.hotspotTurning})", page)
+        # Ann: the button cried missing while the hotspot was on -- it
+        # trusted openurl's page-switched report. It now goes through
+        # the backend, which waits for the bridge address as the
+        # automatic path does; the shortcut URL lives there.
+        self.assertIn("act('hotspot_on', null, true)", page)
+        self.assertNotIn("act('open_url', {url: 'shortcuts://", page)
+        # No bridge in time says the shortcut is missing, how to add
         # it in three steps, and offers the download link; automatic
         # failure merges the same words into the waiting popup (the
         # bridge wait carries on), with the same Add button.
