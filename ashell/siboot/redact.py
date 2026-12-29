@@ -29,6 +29,16 @@ def masked_email(text):
     return text[:2] + "*" * max(len(text) - 2, 0)
 
 
+def masked_team(text):
+    """A team ID as shown on the page: its middle four starred
+    (`ABC****XYZ` for the usual ten)."""
+    text = str(text or "").strip()
+    if len(text) <= 4:
+        return "*" * len(text)
+    start = (len(text) - 4) // 2
+    return text[:start] + "****" + text[start + 4:]
+
+
 def mask_udid(udid):
     """The chip's prefix (`00008120-`) and the last four: two logs can still
     be matched to one device."""

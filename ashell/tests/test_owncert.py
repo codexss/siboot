@@ -292,7 +292,7 @@ class Page(Case):
         self.assertEqual(self.imports("secret", a_p12=p12, a_mobileprovision=prov), {"ok": True})
         chosen, [c] = self.signing()
         self.assertEqual((c["id"], c["name"], c["kind"], c["team"], c["here"]),
-                         (chosen, "Ann's profile", "Ad Hoc", "Ann (TEAM123456)", None))
+                         (chosen, "Ann's profile", "Ad Hoc", "Ann (TEA****456)", None))
         self.assertEqual(title(), "Use your certificate")
         self.siboot.i["device"]["udid"] = "OTHER"
         self.assertIs(self.signing()[1][0]["here"], False)

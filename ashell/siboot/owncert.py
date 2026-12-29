@@ -22,6 +22,7 @@ import zipfile
 
 from . import VERSION, crypto, der, http, install, state
 from .log import line as log
+from .redact import masked_team
 from .sign import bundle, p12
 
 FOLDER = "certificates"
@@ -355,7 +356,8 @@ def listed(udid):
             out.append({"id": id, "name": "Unreadable certificate", "broken": True})
             continue
         out.append({"id": id, "name": pair.profile_name or pair.name, "kind": KINDS[pair.kind], "expires": pair.expires,
-                    "team": "%s (%s)" % (pair.team_name, pair.team) if pair.team_name else pair.team,
+                    "team": "%s (%s)" % (pair.team_name, masked_team(pair.team)) if pair.team_name else masked_team(pair.team),
+                    "team_name": pair.team_name, "team_id": pair.team,
                     "here": True if pair.all_devices else pair.covers(udid) if udid else None})
     return out
 

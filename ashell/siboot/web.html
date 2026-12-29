@@ -130,6 +130,13 @@ a { color: var(--accent); text-decoration: none; }
 .note code { font: 13px var(--mono); }
 .note .linkish { display: inline; font-size: inherit; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Ann: a masked email/team ID -- a tap shows it whole, another tap masks
+   it again, a long press copies it whole. The padding is the tap area,
+   pulled back by the margin so the row doesn't grow. */
+.masked-value { cursor: pointer; padding: 6px 2px; margin: -6px -2px; border-radius: 6px;
+                -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.masked-value:active { opacity: .6; }
+.masked-value:focus-visible { outline: 2px solid rgb(var(--tint) / .55); outline-offset: 1px; }
 
 .topbar { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
 .round { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--hairline); background: var(--control);
@@ -722,7 +729,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 // ------------------------------------------------------------------ pieces
 
 const SVG = 'http://www.w3.org/2000/svg';
-const EVENTS = ['click', 'input', 'change', 'keydown', 'error'];
+const EVENTS = ['click', 'input', 'change', 'keydown', 'error', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave', 'contextmenu'];
 
 // siboot writes its texts in English, here and in Python, and each is looked up as it's drawn: in WORDS, where page()
 // (web.py) puts the table of the page's language (language.py says what its keys are). One that isn't there stays English.
@@ -738,6 +745,43 @@ const maskedEmail = email => {
   const local = at < 0 ? text : text.slice(0, at);
   return local.slice(0, 2) + '*'.repeat(Math.max(local.length - 2, 0)) + (at < 0 ? '' : text.slice(at));
 };
+
+/** A team ID as shown: its middle four starred (`ABC****XYZ` for the usual ten). */
+const maskedTeam = team => {
+  const text = String(team || '').trim();
+  if (text.length <= 4) return '*'.repeat(text.length);
+  const start = Math.floor((text.length - 4) / 2);
+  return text.slice(0, start) + '****' + text.slice(start + 4);
+};
+
+/** A masked value as shown (Ann): a tap shows it whole, another tap
+ *  masks it again, a long press copies it whole ("Copied"). It stops
+ *  the tap reaching the row under it, so tapping the email in the
+ *  switch list doesn't switch accounts. Shown whole only in place:
+ *  the next redraw masks it again. */
+function maskedValue(full, masked) {
+  if (!full) return null;
+  let timer = null, held = false;
+  const toggle = el => {
+    const shown = el.textContent !== full;
+    el.textContent = shown ? full : masked;
+    el.setAttribute('aria-pressed', String(shown));
+  };
+  const letGo = e => { e.stopPropagation(); clearTimeout(timer); };
+  return h('span', {class: 'masked-value', role: 'button', tabindex: '0', 'aria-label': 'Show', 'aria-pressed': 'false',
+    onclick: e => { e.stopPropagation(); e.preventDefault();
+                    if (held) { held = false; return; }      // the long press already copied it
+                    toggle(e.currentTarget); },
+    onpointerdown: e => { e.stopPropagation(); held = false; clearTimeout(timer);
+                          timer = setTimeout(() => { held = true; copyText(full); }, 500); },
+    onpointerup: letGo, onpointercancel: letGo, onpointerleave: letGo,
+    oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); },
+    onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault(); e.stopPropagation(); toggle(e.currentTarget); } }},
+    raw(masked));
+}
+const emailValue = email => maskedValue(String(email || ''), maskedEmail(email));
+const teamValue = team => maskedValue(String(team || '').trim(), maskedTeam(team));
 
 const straight = text => text.replace(/’/g, "'");
 const whole = new Map(), shapes = [], looked = new Map();
@@ -843,7 +887,10 @@ function nodesOf(built) {
   return Array.from(f.childNodes);
 }
 
-const SEAL = 'M12 3l2.2 1.6 2.7-.1.8 2.6 2.2 1.6-.9 2.6.9 2.6-2.2 1.6-.8 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.8-2.6-2.2-1.6.9-2.6-.9-2.6 2.2-1.6.8-2.6 2.7.1z';
+// Lucide's badge-check (ISC; see THIRD_PARTY_NOTICES.md): a round,
+// arc-scalloped seal. The hand-drawn polygon before it read as an
+// ellipse with sharp corners.
+const SEAL = 'M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z';
 const ICONS = {
   install: 'M12 4v10M7.5 9.5 12 14l4.5-4.5M4.5 14.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5',
   tools: 'M3.5 9.5h17v10h-17zM9 9.5V7a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 7v2.5M3.5 14h17M10.5 14v1.5h3V14',
@@ -865,7 +912,7 @@ const ICONS = {
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
   pencil: 'M4.5 19.5l1-4.2L16.2 4.6l3.2 3.2L8.7 18.5zM13.8 7l3.2 3.2',
   warn: 'M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.01',
-  seal: SEAL + 'M8.6 12l2.4 2.4 4.4-4.5',
+  seal: SEAL + 'M9 12l2 2 4-4',
   plus: 'M12 5v14M5 12h14',
   out: 'M8 16 16 8M9.5 8H16v6.5',
   lock: 'M6.5 11h11v9h-11zM9 11V8a3 3 0 0 1 6 0v3',
@@ -939,7 +986,7 @@ function recordMark(present) {
   s.setAttribute('viewBox', '0 0 24 24');
   s.setAttribute('class', 'icon');
   s.setAttribute('aria-hidden', 'true');
-  for (const [cls, d] of [['seal', SEAL], ['mark', present ? 'M8.6 12l2.4 2.4 4.4-4.5' : 'M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6']]) {
+  for (const [cls, d] of [['seal', SEAL], ['mark', present ? 'M9 12l2 2 4-4' : 'M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6']]) {
     const p = document.createElementNS(SVG, 'path');
     p.setAttribute('class', cls);
     p.setAttribute('d', d);
@@ -2074,9 +2121,11 @@ function render() {
     // expiry shows everywhere — except My apps, where “Refresh now”
     // lands and the list already says it. Connection cards are
     // Install's alone (statusNote), beside its requirement card.
-    if (r === 'install') skeleton(['top', 'header', 'note', 'req', 'update', 'app', 'surface', 'advanced', 'footer'], dir);
+    // When an update and another note both show, the update card is
+    // the topmost card, the notes under it.
+    if (r === 'install') skeleton(['top', 'header', 'update', 'note', 'req', 'app', 'surface', 'advanced', 'footer'], dir);
     else if (r === 'tools') skeleton(['top', 'title', 'note', 'grid'], dir);
-    else if (r === 'settings') skeleton(['top', 'header', 'note', 'update', 'body', 'footer'], dir);
+    else if (r === 'settings') skeleton(['top', 'header', 'update', 'note', 'body', 'footer'], dir);
     else if (r === 'myapps') skeleton(['top', 'header', 'body'], dir);
     else skeleton(['top', 'header', 'note', 'body'], dir);
   }
@@ -2647,8 +2696,8 @@ function customizeBody() {
       h('div', {class: 'rows'}, customValue('Name', 'name', own.name, '', {autocapitalize: 'words'}),
         customValue('Identifier', 'bundle_id', own.bundle_id, signedWith()
           ? 'A new identifier installs a separate copy of the app, with its own data.'
-          : 'Signing adds your team ID to the end' + (S.account.team ? ' (.' + S.account.team + ')' : '') + '. A new identifier ' +
-            'installs a separate copy of the app, with its own data, and takes one of your Apple ID’s App IDs.'),
+          : S.account.team ? mix('Signing adds your team ID to the end (.%@). A new identifier installs a separate copy of the app, with its own data, and takes one of your Apple ID’s App IDs.', teamValue(S.account.team))
+            : 'Signing adds your team ID to the end. A new identifier installs a separate copy of the app, with its own data, and takes one of your Apple ID’s App IDs.'),
         customValue('Version', 'version', own.version, ''))),
     customTweaks(d, off),
     customFold('contents', 'apps', 'Frameworks and extensions', kept(own.frameworks.length + own.plugins.length, now.removed.length),
@@ -2834,9 +2883,15 @@ function refreshShortcut() {
     h('a', {href: url, onclick: e => { e.preventDefault(); openLink(url); }}, 'this shortcut')));
 }
 
-/** An app's own art when it's one of siboot's, its source's icon when it came from one. */
+/** An app's own icon: the one it was installed with (customized, else from
+ *  its kept IPA, as siboot read it), else a built-in's own art, else its
+ *  source's icon, else the default. A custom app has no art of its own in
+ *  ART, so it must not stop there. */
 function myAppIcon(a) {
-  if (ART[a.build]) return h('img', {class: 'appicon', src: appArt(a.build), alt: ''});
+  if (a.icon) return h('img', {class: 'appicon', src: a.icon, alt: '',
+    onerror: e => { e.target.onerror = null; e.target.src = logo('DownloadsLogo'); }});
+  if (a.build && a.build !== 'custom' && ART[a.build])
+    return h('img', {class: 'appicon', src: appArt(a.build), alt: ''});
   const c = a.original_id && S.catalog.find(x => x.bundle_id === a.original_id);
   return remoteIcon(c && c.icon);
 }
@@ -2936,7 +2991,7 @@ function appsBody() {
 }
 const profileRows = p => [
   kv('Expires', p.expires ? fmtDate(p.expires) : ''), kv('Name', raw(p.name)), kv('App ID', p.app_id),
-  kv('Team', raw(p.team ? p.team + (p.team_id ? ' (' + p.team_id + ')' : '') : p.team_id)), kv('Issued', p.made ? fmtDate(p.made) : ''),
+  kv('Team', p.team_id ? [p.team && raw(p.team + ' ('), teamValue(p.team_id), p.team && raw(')')] : raw(p.team)), kv('Issued', p.made ? fmtDate(p.made) : ''),
   kv('UUID', p.uuid), kv('Can use', p.can.join(', ')),
 ];
 /** What the iPhone knows of an app: the profile it runs on, and older ones that earlier signings left. */
@@ -3870,7 +3925,7 @@ function sideChoices() {
     h('div', {class: 'grow text'}, h('div', {class: 'strong'}, title), h('div', {class: 'meta break'}, note)), on && icon('check', 'accent'));
   return [
     (x.paired || x.signed_in) && card(meta(x.paired ? 'This iPhone is still paired with theirs. Clearing forgets it.'
-        : 'siboot V is still signed in as ' + maskedEmail(x.signed_in) + ', for another try. Clearing forgets it.'),
+        : mix('siboot V is still signed in as %@, for another try. Clearing forgets it.', emailValue(x.signed_in))),
       h('div', {class: 'btns'}, secondary('Clear their details', clear, {small: true, icon: 'trash', disabled: busy()}))),
     card(sectionTitle('install', 'What should go on their iPhone?'),
       appPicker(S.builds.filter(a => x.apps.includes(a.key)), b, ui.side, 'picker', app => pickSide({app}), busy()),
@@ -3889,7 +3944,7 @@ function sideChoices() {
       meta('The app is signed with it, and needs it again every 7 days to keep opening. Use the iPhone owner’s.'),
       h('div', {class: 'rows', role: 'radiogroup', 'aria-label': 'Apple ID'},
         signer('theirs', 'Their Apple ID', 'Recommended: they keep their apps signed with it.', !own),
-        mine && signer('mine', 'My Apple ID', maskedEmail(mine), own)),
+        mine && signer('mine', 'My Apple ID', emailValue(mine), own)),
       meta(own ? 'Only if you’ll keep their apps signed yourself: they won’t have this Apple ID’s password.'
                : 'siboot V asks for it once the app is about to be signed. It’s used for this install only, and never saved.')),
     card(sectionTitle('list', 'Get their iPhone ready'), steps([
@@ -4407,7 +4462,7 @@ function settingsBody() {
 function accountCard() {
   const a = S.account;
   const signs = x => !x.team ? 'Its team is asked for when it’s used.' :
-    (x.free == null ? '' : x.free ? 'Free · ' : 'Paid · ') + x.team;
+    [(x.free == null ? '' : x.free ? 'Free' : 'Paid'), x.free == null ? null : raw(' · '), teamValue(x.team)];
   if (!a.email) return card(sectionTitle('person', 'Apple ID'),
     h('p', {class: 'meta centered'}, 'Not signed in'),
     h('div', {class: 'btns'}, secondary('Sign in', () => act('account_add'), {disabled: busy()})));
@@ -4421,7 +4476,7 @@ function accountCard() {
                           'aria-pressed': String(on), disabled: busy(),
                           onclick: () => { ui.acctList = false;
                             if (!on || !x.team) act('account_use', {email: x.email}); else render(); }},
-        h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, maskedEmail(x.email)),
+        h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, emailValue(x.email)),
           h('div', {class: 'meta ellipsis'}, signs(x))),
         on && h('span', {class: 'acct-check'}, icon('check')));
     }),
@@ -4431,12 +4486,12 @@ function accountCard() {
   const swap = h('button', {class: 'acct-switch', type: 'button', 'aria-label': 'Switch Apple ID',
                             disabled: busy(), onclick: () => { ui.acctList = true; render(); }}, icon('swap'));
   return card(sectionTitle('person', 'Apple ID', swap),
-    h('div', {class: 'rows'}, kv('Apple ID', maskedEmail(a.email)), kv('Team', a.team ? raw(a.team) : ''),
-      kv('Type', a.free == null ? '' : a.free ? 'Free' : 'Paid')),
+    h('div', {class: 'rows'}, kv('Apple ID', emailValue(a.email)), kv('Team ID', teamValue(a.team)),
+      kv('Account type', a.free == null ? '' : a.free ? 'Free' : 'Paid')),
     h('div', {class: 'btns'},
       a.team && S.portal && S.portal.teams > 1 &&
         secondary('Change team', () => act('change_team'), {disabled: busy()}),
-      secondary('Sign out', () => localPopup({title: 'Sign out of ' + maskedEmail(a.email) + '?', ok: 'Sign out', danger: true,
+      secondary('Sign out', () => localPopup({title: mix('Sign out of %@?', emailValue(a.email)), ok: 'Sign out', danger: true,
         message: 'Installed apps keep working until they expire. Refreshing the ones it signed needs it again.',
         onok: () => act('sign_out', {email: a.email})}), {danger: true, disabled: busy()})));
 }
@@ -4453,11 +4508,11 @@ function signingCard() {
     h('div', {class: 'grow text'}, h('div', {class: 'strong break'}, title), said), now === id && icon('check', 'accent'), remove);
   return card(sectionTitle('seal', 'Your own certificate (no Apple ID)'),
     meta('What an install signs the app with. Refreshing an app uses what signed it.'),
-    h('div', {class: 'rows'}, row('', 'Apple ID', h('div', {class: 'meta'}, S.account.email ? maskedEmail(S.account.email) : 'Not signed in')),
+    h('div', {class: 'rows'}, row('', 'Apple ID', h('div', {class: 'meta'}, S.account.email ? emailValue(S.account.email) : 'Not signed in')),
       S.signing.map(c => {
         const e = expiry(c.expires);
         return row(c.id, raw(c.name), c.broken ? h('div', {class: 'meta warning'}, 'Import it again.') : [
-          h('div', {class: 'meta break'}, c.kind + ' · ' + c.team), h('div', {class: 'meta ' + e.tone}, e.text),
+          h('div', {class: 'meta break'}, c.kind, raw(' · ' + (c.team_name ? c.team_name + ' (' : '')), teamValue(c.team_id), c.team_name && raw(')')), h('div', {class: 'meta ' + e.tone}, e.text),
           c.here === false && h('div', {class: 'meta warning'}, 'This iPhone isn’t in its provisioning profile.')],
           secondary('Remove', ev => { ev.stopPropagation(); removeSigning(c); }, {small: true, danger: true, disabled: busy()}));
       })),
@@ -4670,7 +4725,8 @@ function portalBody() {
       icon('chevron', 'muted'));
   };
   const team = !a.team ? 'Team not chosen yet'
-    : (a.free == null ? '' : a.free ? 'Free · ' : 'Paid · ') + (a.team_name || '') + ' (' + a.team + ')';
+    : [(a.free == null ? '' : a.free ? 'Free' : 'Paid'),
+       raw((a.free == null ? '' : ' · ') + (a.team_name ? a.team_name + ' (' : '(')), teamValue(a.team), raw(')')];
   const left = S.portal && S.portal.left;
   return [
     taskBox('portal'),
@@ -4678,7 +4734,7 @@ function portalBody() {
       h('div', {class: 'portal-head'},
         h('div', {class: 'mark'}, icon('seal')),
         h('div', {class: 'grow text'},
-          h('div', {class: 'email'}, a.email ? maskedEmail(a.email) : 'Not signed in'),
+          h('div', {class: 'email'}, a.email ? emailValue(a.email) : 'Not signed in'),
           a.email ? h('div', {class: 'meta team'}, team)
             : h('div', {class: 'meta break'}, 'Sign in with your Apple ID to see what Apple has for your team, and change it.')),
         left != null && h('div', {class: 'portal-quota'},
@@ -4976,7 +5032,7 @@ function questionPopup(q) {
   if (q.kind === 'signin') {
     // `only`: a refresh needs this Apple ID, the one that signed the app.
     // `theirs`: someone else's (Side by Side), which iOS isn't to fill in, nor offer to save.
-    const email = q.only ? h('div', {class: 'strong break'}, maskedEmail(q.email))
+    const email = q.only ? h('div', {class: 'strong break'}, emailValue(q.email))
       : textInput('q-email', {type: 'email', placeholder: q.theirs ? 'Their Apple ID' : 'Apple ID', value: q.email, inputmode: 'email',
                               autocomplete: q.theirs ? 'off' : 'username'});
     const pass = h('input', {class: 'field input', type: 'password', placeholder: 'Password', autocomplete: q.theirs ? 'off' : 'current-password',

@@ -758,6 +758,17 @@ class Page(unittest.TestCase):
         self.assertIn("cls: ui.logLoading ? 'spinning' : ''", page)
         self.assertIn("localPopup({title: 'Delete the log?'", page)
 
+    def test_my_apps_shows_each_apps_own_icon(self):
+        # Ann: My apps shows the app's own icon, not the default download
+        # one. The icon siboot read (customized, else from the kept IPA)
+        # first, a built-in's art next, then its source's icon; a custom
+        # app must not stop at ART's default before the source is tried.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("if (a.icon) return h('img', {class: 'appicon', src: a.icon", page)
+        self.assertIn("if (a.build && a.build !== 'custom' && ART[a.build])", page)
+        self.assertIn("return remoteIcon(c && c.icon);", page)
+
     def test_the_version_card_is_always_open(self):
         # Ann: the version group does not fold; its three buttons show
         # straight away, no chevron, and collapse-all leaves it alone.
@@ -842,6 +853,24 @@ class Page(unittest.TestCase):
         self.assertIn("note('wifi', 'warning', 'Join Wi-Fi',", page)
         self.assertIn("'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again])", page)
 
+    def test_the_seal_icon_is_lucides_round_badge_check(self):
+        # Ann: the hand-drawn seal read as a sharp-cornered ellipse.
+        # It is Lucide's badge-check now — a round, arc-scalloped
+        # outline with its check — in the outline icon and in a
+        # pairing record's filled badge alike, with the ISC notice
+        # kept in THIRD_PARTY_NOTICES.md.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("const SEAL = 'M3.85 8.62a4 4 0 0 1 4.78-4.77", page)
+        self.assertIn("seal: SEAL + 'M9 12l2 2 4-4'", page)
+        self.assertIn("['mark', present ? 'M9 12l2 2 4-4'", page)
+        self.assertNotIn("M12 3l2.2 1.6", page)
+        with open(os.path.join(helpers.ROOT, "THIRD_PARTY_NOTICES.md"), encoding="utf-8") as f:
+            notices = f.read()
+        self.assertIn("## Lucide", notices)
+        self.assertIn("badge-check", notices)
+        self.assertIn("ISC License", notices)
+
     def test_connection_notes_only_on_install_expiry_everywhere(self):
         # Ann: a reminder card like the install page's requirement
         # cards. The six connection states that need something done
@@ -894,9 +923,12 @@ class Page(unittest.TestCase):
         # skeleton has no note slot at all. Install keeps the
         # requirement card in the same place, right after it. The
         # slot is filled once, generically, wherever it exists.
-        self.assertIn("['top', 'header', 'note', 'req', 'update', 'app'", page)
+        # Ann: when an update and another note both show, the update
+        # card is the topmost card, the notes under it — on Install
+        # and on Settings, the two pages that carry it.
+        self.assertIn("['top', 'header', 'update', 'note', 'req', 'app'", page)
         self.assertIn("['top', 'title', 'note', 'grid']", page)
-        self.assertIn("['top', 'header', 'note', 'update', 'body', 'footer']", page)
+        self.assertIn("['top', 'header', 'update', 'note', 'body', 'footer']", page)
         self.assertIn("else if (r === 'myapps') skeleton(['top', 'header', 'body'], dir);", page)
         self.assertIn("else skeleton(['top', 'header', 'note', 'body'], dir);", page)
         self.assertNotIn("'top', 'note'", page)
@@ -1030,17 +1062,72 @@ class Page(unittest.TestCase):
             page = f.read()
         self.assertIn("const maskedEmail = email => {", page)
         self.assertIn("'*'.repeat(Math.max(local.length - 2, 0))", page)
-        for shown in ("kv('Apple ID', maskedEmail(a.email))",
-                      "h('div', {class: 'strong ellipsis'}, maskedEmail(x.email))",
-                      "h('div', {class: 'email'}, a.email ? maskedEmail(a.email) : 'Not signed in')",
-                      "'Sign out of ' + maskedEmail(a.email) + '?'",
-                      "maskedEmail(S.account.email)",
-                      "signer('mine', 'My Apple ID', maskedEmail(mine), own)",
-                      "maskedEmail(x.signed_in)",
-                      "h('div', {class: 'strong break'}, maskedEmail(q.email))"):
+        for shown in ("kv('Apple ID', emailValue(a.email))",
+                      "h('div', {class: 'strong ellipsis'}, emailValue(x.email))",
+                      "h('div', {class: 'email'}, a.email ? emailValue(a.email) : 'Not signed in')",
+                      "mix('Sign out of %@?', emailValue(a.email))",
+                      "emailValue(S.account.email)",
+                      "signer('mine', 'My Apple ID', emailValue(mine), own)",
+                      "emailValue(x.signed_in)",
+                      "h('div', {class: 'strong break'}, emailValue(q.email))"):
             self.assertIn(shown, page)
         with open(os.path.join(helpers.ROOT, "siboot", "app.py"), encoding="utf-8") as f:
             self.assertIn('masked_email(pair[1].email)', f.read())
+
+    def test_the_team_id_is_masked_where_shown(self):
+        # Ann: the team ID's middle four are starred (`ABC****XYZ`)
+        # everywhere it is shown: the Settings Apple ID card, the
+        # switch list, the portal head, a profile's team row, the
+        # customize identifier note, the own-certificate row, the
+        # change-team pick, and the refresh refusal that names it.
+        from siboot.redact import masked_team
+        self.assertEqual(masked_team("ABCDEFGHIJ"), "ABC****HIJ")
+        self.assertEqual(masked_team(""), "")
+        # Ann: the card's rows read 团队标识 / 账号类型 in Chinese.
+        import json as _json
+        with open(os.path.join(helpers.ROOT, "siboot", "assets", "lang", "zh-Hans.json"),
+                  encoding="utf-8") as f:
+            zh = _json.load(f)
+        self.assertEqual(zh["Team ID"], "团队标识")
+        self.assertEqual(zh["Account type"], "账号类型")
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("const maskedTeam = team => {", page)
+        for shown in ("kv('Team ID', teamValue(a.team))",
+                      "kv('Account type', a.free == null",
+                      "teamValue(x.team)];",
+                      "teamValue(a.team), raw(')')];",
+                      "teamValue(p.team_id)",
+                      "teamValue(S.account.team)",
+                      "teamValue(c.team_id)"):
+            self.assertIn(shown, page)
+        for name in ("app.py", "owncert.py"):
+            with open(os.path.join(helpers.ROOT, "siboot", name), encoding="utf-8") as f:
+                self.assertIn("masked_team(", f.read())
+
+    def test_a_masked_value_taps_shown_and_long_presses_copied(self):
+        # Ann: a masked team ID (and the email likewise) -- a tap shows
+        # it whole, another tap masks it again, a long press copies it
+        # whole. The tap must not reach the row under it (tapping the
+        # email in the switch list must not switch accounts), and the
+        # pointer handlers must survive a redraw (EVENTS), or a kept
+        # element would copy the account it first showed.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("function maskedValue(full, masked) {", page)
+        self.assertIn("el.textContent = shown ? full : masked;", page)
+        self.assertIn("timer = setTimeout(() => { held = true; copyText(full); }, 500);", page)
+        self.assertIn("if (held) { held = false; return; }", page)
+        self.assertIn("onclick: e => { e.stopPropagation(); e.preventDefault();", page)
+        self.assertIn("'pointerdown', 'pointerup', 'pointercancel', 'pointerleave', 'contextmenu'", page)
+        self.assertIn("const emailValue = email => maskedValue(String(email || ''), maskedEmail(email));", page)
+        self.assertIn("const teamValue = team => maskedValue(String(team || '').trim(), maskedTeam(team));", page)
+        # No masked value is drawn as plain text any more: the only
+        # maskedEmail/maskedTeam calls left are the two wrappers.
+        self.assertEqual(page.count("maskedEmail("), 1)   # emailValue alone (the definition is an arrow)
+        self.assertEqual(page.count("maskedTeam("), 1)    # teamValue alone
+        with open(os.path.join(helpers.ROOT, "siboot", "owncert.py"), encoding="utf-8") as f:
+            self.assertIn('"team_name": pair.team_name, "team_id": pair.team,', f.read())
 
     def test_the_key_the_host_and_the_origin(self):
         status, headers, page = self.request("GET", "/%s/" % self.key)

@@ -11,6 +11,7 @@ installed under: a refresh that signs it again gives the same app, whatever
 was changed on the page since."""
 
 import base64
+import hashlib
 import json
 import os
 import plistlib
@@ -266,6 +267,106 @@ def _picture(z, files, base, loose=False):
     return ""
 
 
+def _icon_names(info):
+    """An app's primary icon names as its Info.plist lists them, and the
+    asset-catalog names to try loosely after them."""
+    a_dict = lambda v: v if isinstance(v, dict) else {}
+    a_list = lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    primary = a_dict(a_dict(info.get("CFBundleIcons")).get("CFBundlePrimaryIcon"))
+    own = [n for n in a_list(primary.get("CFBundleIconFiles"))[::-1] + a_list(info.get("CFBundleIconFiles")) +
+           [info.get("CFBundleIconFile")] if isinstance(n, str)]
+    listed = [n for n in (primary.get("CFBundleIconName"), "AppIcon") if isinstance(n, str)]
+    return own, listed
+
+
+def _ipa_icon(path):
+    """The app's own icon PNG from the IPA at `path`, the smallest one at
+    least 120px wide (My apps shows it at 28pt), else the biggest there is;
+    None when the IPA holds no loose PNG icon (an asset catalog's alone)."""
+    with bundle.archive(path) as z:
+        names = z.namelist()
+        plist_name = bundle.main_info_name(names)
+        root = plist_name[:-len("Info.plist")]
+        info = plistlib.loads(z.read(plist_name))
+        files = {i.filename[len(root):]: i for i in z.infolist() if i.filename.startswith(root) and not i.is_dir()}
+        own, listed = _icon_names(info)
+        found = []
+        for base, loose in [(n, False) for n in own] + [(n, True) for n in listed]:
+            stem = base[:-4] if base.lower().endswith(".png") else base
+            if not stem:
+                continue
+            for name, i in files.items():
+                if "/" not in name and name.startswith(stem) and name.lower().endswith(".png") and \
+                        (loose or name[len(stem)] in "@~.") and i.file_size < 2 << 20 and i not in found:
+                    found.append(i)
+        sized = []
+        for i in found:
+            data = z.read(i)
+            if data.startswith(PNG) and len(data) > 24:
+                sized.append((int.from_bytes(data[16:20], "big"), data))
+        if not sized:
+            return None
+        big_enough = [s for s in sized if s[0] >= 120]
+        return min(big_enough)[1] if big_enough else max(sized)[1]
+
+
+def _icon_cache(bundle_id, ipa_path):
+    """Where an installed app's extracted icon is kept: named for the IPA it
+    came from (its path, size and time), so a newer copy extracts again."""
+    st = os.stat(ipa_path)
+    mark = hashlib.sha256(("%s\0%d\0%d" % (os.path.abspath(ipa_path), st.st_size, st.st_mtime_ns)).encode())
+    return state.path(os.path.join("icons", "%s-%s.png" % (_safe(bundle_id), mark.hexdigest()[:16])))
+
+
+def installed_icon(bundle_id, ipa_path):
+    """An installed app's icon for My apps, as a data URI, or "": the icon it
+    was customized with, else its own from the IPA siboot kept (extracted
+    once and cached; an empty cache file remembers an IPA with none, so a
+    big IPA isn't reopened on every load)."""
+    changed = of_installed(bundle_id).icon(120)
+    if changed:
+        return "data:image/png;base64," + base64.b64encode(changed).decode()
+    if not ipa_path or not os.path.isfile(ipa_path):
+        # The kept IPA may be deleted from Downloads; its icon stays.
+        folder, prefix = state.path("icons"), _safe(bundle_id) + "-"
+        try:
+            cached = [os.path.join(folder, n) for n in os.listdir(folder) if n.startswith(prefix)]
+            with open(max(cached, key=os.path.getmtime), "rb") as f:
+                data = f.read()
+        except (OSError, ValueError):
+            return ""
+        return "data:image/png;base64," + base64.b64encode(data).decode() if data else ""
+    try:
+        cache = _icon_cache(bundle_id, ipa_path)
+        with open(cache, "rb") as f:
+            data = f.read()
+    except OSError:
+        try:
+            data = _ipa_icon(ipa_path) or b""
+        except Exception:
+            return ""
+        try:
+            state.write_private(cache, data)
+        except OSError:
+            pass
+    return "data:image/png;base64," + base64.b64encode(data).decode() if data else ""
+
+
+def forget_installed_icon(bundle_id):
+    """Drops an installed app's cached icons, for when it's forgotten."""
+    folder = state.path("icons")
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith(_safe(bundle_id) + "-"):
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass
+
+
 def contents(path):
     """What the Customize page shows of the IPA at `path`, read without
     unpacking it: the app's own values, its icon and the other icons it has
@@ -281,10 +382,7 @@ def contents(path):
         a_dict = lambda v: v if isinstance(v, dict) else {}
         a_list = lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
         icons = a_dict(info.get("CFBundleIcons"))
-        primary = a_dict(icons.get("CFBundlePrimaryIcon"))
-        own = [n for n in a_list(primary.get("CFBundleIconFiles"))[::-1] + a_list(info.get("CFBundleIconFiles")) +
-               [info.get("CFBundleIconFile")] if isinstance(n, str)]
-        listed = [n for n in (primary.get("CFBundleIconName"), "AppIcon") if isinstance(n, str)]
+        own, listed = _icon_names(info)
         first = lambda found: next((p for p in found if p), "")
         icon = first(_picture(z, files, n) for n in own) or first(_picture(z, files, n, True) for n in listed)
         others = []

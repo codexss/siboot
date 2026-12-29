@@ -305,6 +305,30 @@ class Page(Case):
         self.assertEqual((c["dylibs"], c["system"], c["url_schemes"]),
                          (["@rpath/F.framework/F", "@rpath/Old.dylib"], 1, True))
 
+    def test_an_installed_apps_own_icon(self):
+        """My apps: the icon from the kept IPA (the smallest at least 120px),
+        cached; the customized one over it; none remembered as none."""
+        shown = lambda data: "data:image/png;base64," + base64.b64encode(data).decode()
+        icons = {"CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconFiles": ["I60x60"]}}}
+        path = os.path.join(scratch("icon"), "A.ipa")
+        make_ipa(path, app_files(info=icons, more=[(APP + "I60x60@2x.png", png(120), 0o644),
+                                                    (APP + "I60x60@3x.png", png(180) + b"bigger", 0o644)]))
+        self.assertEqual(customize.installed_icon("com.a.TEAM", path), shown(png(120)))
+        os.remove(path)     # cached: the IPA itself isn't reopened
+        self.assertEqual(customize.installed_icon("com.a.TEAM", path), shown(png(120)))
+        customize.forget_installed_icon("com.a.TEAM")
+        self.assertEqual(customize.installed_icon("com.a.TEAM", path), "")
+        # What it was customized with wins over the IPA's own.
+        make_ipa(path, app_files(info=icons, more=[(APP + "I60x60@2x.png", png(120), 0o644)]))
+        customize.of_installed("com.a.TEAM").set_icon({side: png(side) + b"mine" for _, side in customize.ICONS})
+        self.assertEqual(customize.installed_icon("com.a.TEAM", path), shown(png(120) + b"mine"))
+        customize.of_installed("com.a.TEAM").forget()
+        # No loose PNG icon (an asset catalog's alone): "" and remembered.
+        make_ipa(path, app_files())
+        self.assertEqual(customize.installed_icon("com.b.TEAM", path), "")
+        os.remove(path)
+        self.assertEqual(customize.installed_icon("com.b.TEAM", path), "")
+
     def test_choices_are_kept_for_the_app(self):
         """By its own identifier: a newer copy has them, but for the version
         set for the older one; another app doesn't."""

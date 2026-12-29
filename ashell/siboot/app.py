@@ -19,7 +19,7 @@ from .apple import accounts, anisette, gsa, portal as portal_mod
 from .device import dvt, jit, services, session as session_mod, tcp, tls_psk, xpc
 from .log import line as log
 from .pairing import flow, imported, netinfo
-from .redact import masked_email
+from .redact import masked_email, masked_team
 from .sign import bundle, p12
 
 # SideInstaller's eight steps, as its Install tab names them.
@@ -1549,7 +1549,7 @@ class App:
             raise Failure("This Apple ID has no developer team.")
         team = teams[0]
         if len(teams) > 1:
-            labels = ["%s · %s (%s)%s" % ("Free" if t.free else "Paid", t.name, t.id,
+            labels = ["%s · %s (%s)%s" % ("Free" if t.free else "Paid", t.name, masked_team(t.id),
                                            " ✓" if saved and t.id == saved[0] else "") for t in teams]
             pick = self.choose("Which team signs?", "Free teams' apps last 7 days, paid teams' a year.", labels)
             if pick not in labels:
@@ -2312,7 +2312,9 @@ class App:
             listed.append({"bundle_id": bid, "name": display_name(a), "version": version, "own_version": own,
                            "app_id": app_id, "expires": expires, "refreshable": record is not None,
                            "by_siboot": record is not None, "build": record.build if record else "",
-                           "original_id": record.original_id if record else "", "profiles": own_profiles})
+                           "original_id": record.original_id if record else "",
+                           "icon": customize.installed_icon(bid, record.ipa) if record else "",
+                           "profiles": own_profiles})
         listed.sort(key=lambda a: (a["expires"], a["name"]))
         self._keep(apps=listed, unused=[p for p in profiles if p not in used])
         return ""
@@ -2338,6 +2340,7 @@ class App:
             install.save([e for e in install.installed() if e.bundle_id not in gone])
             for bundle_id in gone:
                 customize.of_installed(bundle_id).forget()
+                customize.forget_installed_icon(bundle_id)
             entries = [e for e in entries if e.bundle_id not in gone]
         done, failed = [], []
         groups = self.signers(entries)
@@ -2399,7 +2402,7 @@ class App:
                 if own is None and entry.team not in ("", ctx.team.id):
                     # Signed for this one it would be another app, and take one of its App IDs.
                     raise Failure("it's signed for team %s. Add that team's Apple ID in Settings to refresh it, or "
-                                  "install it again from the Install tab." % entry.team)
+                                  "install it again from the Install tab." % masked_team(entry.team))
                 try:
                     expires = install.refresh_profile(ctx, session, sh, entry, own)
                 except install.InstallError as why:
@@ -2449,6 +2452,7 @@ class App:
         services.uninstall(s, bundle_id)
         install.save([e for e in install.installed() if e.bundle_id != bundle_id])
         customize.of_installed(bundle_id).forget()
+        customize.forget_installed_icon(bundle_id)
         with self.lock:
             self.i["apps"] = None
         return "Deleted."
