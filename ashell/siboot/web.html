@@ -2194,11 +2194,16 @@ function installHeader() {
 /** A newer siboot is published, as SideInstaller's banner says it. Closed for this start. */
 function updateBanner() {
   if (!S.update) return null;
+  // While the check/update runs, and once it has finished, the buttons
+  // go away (Ann: no greyed Update sitting there); a failure brings
+  // them back so it can be tried again.
+  const t = taskFor('about');
+  const hideBtns = t && (t.running || (!t.error && t.result));
   const el = card(h('div', {class: 'req'}, icon('install', 'accent'), h('div', {class: 'text'}, h('div', {class: 'strong'}, 'Update available'),
       meta(S.update === S.version ? 'A newer build of siboot V ' + S.update + ' is out.' : 'siboot V ' + S.update + ' is out. You have ' + S.version + '.')),
       h('button', {class: 'x', type: 'button', 'aria-label': 'Close', onclick: () => { S.update = null; render(); act('update_dismiss'); }}, icon('close'))),
     taskBox('about'),
-    h('div', {class: 'btns right'}, secondary('What’s new', openNotes, {small: true}),
+    !hideBtns && h('div', {class: 'btns right'}, secondary('What’s new', openNotes, {small: true}),
       primary('Update', () => act('update'), {small: true, disabled: busy()})));
   el.classList.add('update-card');
   return el;

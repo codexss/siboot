@@ -19,7 +19,7 @@ from .log import line as log
 
 def bases():
     """Where install.sh and the build are published: raw.githubusercontent.com
-    first, and jsDelivr where it's blocked, as install.sh tries them
+    first, then jsDelivr, then GitHub proxy mirrors, as install.sh tries them
     ($SIBOOT_BASE, as install.sh's, for a test server). A beta's are on its
     own site only."""
     if os.environ.get("SIBOOT_BASE"):
@@ -27,7 +27,11 @@ def bases():
     if BETA:
         return [BETA]
     return ["https://raw.githubusercontent.com/%s/%s" % (REPOSITORY, BRANCH)] + [
-        "https://%s.jsdelivr.net/gh/%s@%s" % (host, REPOSITORY, BRANCH) for host in ("cdn", "fastly", "gcore")]
+        "https://%s.jsdelivr.net/gh/%s@%s" % (host, REPOSITORY, BRANCH) for host in ("cdn", "fastly", "gcore")] + [
+        # GitHub proxy mirrors from Ann's SideStore list (git.hiwiki.org),
+        # for when jsDelivr's copy is stale as well (2026-12-29).
+        "https://%s/https://raw.githubusercontent.com/%s/%s" % (host, REPOSITORY, BRANCH)
+        for host in ("fastgit.cc", "gh-proxy.com")]
 
 
 def app_dir():

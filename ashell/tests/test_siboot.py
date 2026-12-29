@@ -908,6 +908,13 @@ class Page(unittest.TestCase):
         self.assertIn("el.contains(banner)", page)
         self.assertIn("transform: 'translateY(10px)'", page)   # generic enter() as it was
         self.assertIn("n.animate(frames, {duration: 380, easing: EASE});", page)
+        # Ann: while the check/update runs and once it has finished, the
+        # What's new / Update buttons hide instead of sitting greyed; a
+        # failure (t.error) brings them back for another try. The one
+        # banner serves the Install and Settings tabs alike.
+        self.assertIn("const hideBtns = t && (t.running || (!t.error && t.result));", page)
+        self.assertIn("!hideBtns && h('div', {class: 'btns right'}", page)
+        self.assertEqual(page.count("updateBanner)"), 2)
 
     def test_the_key_the_host_and_the_origin(self):
         status, headers, page = self.request("GET", "/%s/" % self.key)
