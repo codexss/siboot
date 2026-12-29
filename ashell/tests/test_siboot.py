@@ -952,6 +952,26 @@ class Page(unittest.TestCase):
         self.assertIn("!hideBtns && h('div', {class: 'btns right'}", page)
         self.assertEqual(page.count("updateBanner)"), 2)
 
+    def test_the_apple_id_email_is_masked_where_shown(self):
+        # Ann: after signing in, the email on the Settings Apple ID card is
+        # masked (`ab***@gmail.com`), and so is every other place that
+        # shows it: the switch list, the portal head, sign-out, the own
+        # certificate row, Side by Side, the sign-in popup's fixed account.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("const maskedEmail = email => {", page)
+        for shown in ("kv('Apple ID', maskedEmail(a.email))",
+                      "h('div', {class: 'strong ellipsis'}, maskedEmail(x.email))",
+                      "h('div', {class: 'email'}, a.email ? maskedEmail(a.email) : 'Not signed in')",
+                      "'Sign out of ' + maskedEmail(a.email) + '?'",
+                      "maskedEmail(S.account.email)",
+                      "signer('mine', 'My Apple ID', maskedEmail(mine), own)",
+                      "maskedEmail(x.signed_in)",
+                      "h('div', {class: 'strong break'}, maskedEmail(q.email))"):
+            self.assertIn(shown, page)
+        with open(os.path.join(helpers.ROOT, "siboot", "app.py"), encoding="utf-8") as f:
+            self.assertIn('masked_email(pair[1].email)', f.read())
+
     def test_the_key_the_host_and_the_origin(self):
         status, headers, page = self.request("GET", "/%s/" % self.key)
         self.assertEqual(status, 200)

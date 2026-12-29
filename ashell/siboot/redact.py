@@ -19,6 +19,12 @@ def mask_apple_id(text):
     return "%s***%s@%s" % (local[:1], local[-1:] if len(local) > 2 else "", domain)
 
 
+def masked_email(text):
+    """An Apple ID as shown on the page: `ab***@gmail.com`."""
+    local, at, domain = text.strip().rpartition("@")
+    return "%s***@%s" % (local[:2], domain) if at else text.strip()[:2] + "***"
+
+
 def mask_udid(udid):
     """The chip's prefix (`00008120-`) and the last four: two logs can still
     be matched to one device."""

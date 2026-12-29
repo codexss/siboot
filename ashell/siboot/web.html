@@ -728,6 +728,12 @@ const LANG = document.documentElement.lang, LOCALE = LANG === 'en' ? 'en-GB' : L
 /** What isn't siboot's own text, an app's name say: drawn as it is. */
 const raw = text => text == null || text === '' ? null : {raw: String(text)};
 
+/** An Apple ID as shown: its first two characters, then ***, then the domain (`ab***@gmail.com`). */
+const maskedEmail = email => {
+  const text = String(email || ''), at = text.lastIndexOf('@');
+  return at < 0 ? text.slice(0, 2) + '***' : text.slice(0, Math.min(2, at)) + '***' + text.slice(at);
+};
+
 const straight = text => text.replace(/’/g, "'");
 const whole = new Map(), shapes = [], looked = new Map();
 for (const [key, to] of Object.entries(WORDS)) {
@@ -3825,7 +3831,7 @@ function sideChoices() {
     h('div', {class: 'grow text'}, h('div', {class: 'strong'}, title), h('div', {class: 'meta break'}, note)), on && icon('check', 'accent'));
   return [
     (x.paired || x.signed_in) && card(meta(x.paired ? 'This iPhone is still paired with theirs. Clearing forgets it.'
-        : 'siboot V is still signed in as ' + x.signed_in + ', for another try. Clearing forgets it.'),
+        : 'siboot V is still signed in as ' + maskedEmail(x.signed_in) + ', for another try. Clearing forgets it.'),
       h('div', {class: 'btns'}, secondary('Clear their details', clear, {small: true, icon: 'trash', disabled: busy()}))),
     card(sectionTitle('install', 'What should go on their iPhone?'),
       appPicker(S.builds.filter(a => x.apps.includes(a.key)), b, ui.side, 'picker', app => pickSide({app}), busy()),
@@ -3844,7 +3850,7 @@ function sideChoices() {
       meta('The app is signed with it, and needs it again every 7 days to keep opening. Use the iPhone owner’s.'),
       h('div', {class: 'rows', role: 'radiogroup', 'aria-label': 'Apple ID'},
         signer('theirs', 'Their Apple ID', 'Recommended: they keep their apps signed with it.', !own),
-        mine && signer('mine', 'My Apple ID', mine, own)),
+        mine && signer('mine', 'My Apple ID', maskedEmail(mine), own)),
       meta(own ? 'Only if you’ll keep their apps signed yourself: they won’t have this Apple ID’s password.'
                : 'siboot V asks for it once the app is about to be signed. It’s used for this install only, and never saved.')),
     card(sectionTitle('list', 'Get their iPhone ready'), steps([
@@ -4376,7 +4382,7 @@ function accountCard() {
                           'aria-pressed': String(on), disabled: busy(),
                           onclick: () => { ui.acctList = false;
                             if (!on || !x.team) act('account_use', {email: x.email}); else render(); }},
-        h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, x.email),
+        h('div', {class: 'grow text'}, h('div', {class: 'strong ellipsis'}, maskedEmail(x.email)),
           h('div', {class: 'meta ellipsis'}, signs(x))),
         on && h('span', {class: 'acct-check'}, icon('check')));
     }),
@@ -4386,12 +4392,12 @@ function accountCard() {
   const swap = h('button', {class: 'acct-switch', type: 'button', 'aria-label': 'Switch Apple ID',
                             disabled: busy(), onclick: () => { ui.acctList = true; render(); }}, icon('swap'));
   return card(sectionTitle('person', 'Apple ID', swap),
-    h('div', {class: 'rows'}, kv('Apple ID', a.email), kv('Team', a.team ? raw(a.team) : ''),
+    h('div', {class: 'rows'}, kv('Apple ID', maskedEmail(a.email)), kv('Team', a.team ? raw(a.team) : ''),
       kv('Type', a.free == null ? '' : a.free ? 'Free' : 'Paid')),
     h('div', {class: 'btns'},
       a.team && S.portal && S.portal.teams > 1 &&
         secondary('Change team', () => act('change_team'), {disabled: busy()}),
-      secondary('Sign out', () => localPopup({title: 'Sign out of ' + a.email + '?', ok: 'Sign out', danger: true,
+      secondary('Sign out', () => localPopup({title: 'Sign out of ' + maskedEmail(a.email) + '?', ok: 'Sign out', danger: true,
         message: 'Installed apps keep working until they expire. Refreshing the ones it signed needs it again.',
         onok: () => act('sign_out', {email: a.email})}), {danger: true, disabled: busy()})));
 }
@@ -4408,7 +4414,7 @@ function signingCard() {
     h('div', {class: 'grow text'}, h('div', {class: 'strong break'}, title), said), now === id && icon('check', 'accent'), remove);
   return card(sectionTitle('seal', 'Your own certificate (no Apple ID)'),
     meta('What an install signs the app with. Refreshing an app uses what signed it.'),
-    h('div', {class: 'rows'}, row('', 'Apple ID', h('div', {class: 'meta'}, S.account.email || 'Not signed in')),
+    h('div', {class: 'rows'}, row('', 'Apple ID', h('div', {class: 'meta'}, S.account.email ? maskedEmail(S.account.email) : 'Not signed in')),
       S.signing.map(c => {
         const e = expiry(c.expires);
         return row(c.id, raw(c.name), c.broken ? h('div', {class: 'meta warning'}, 'Import it again.') : [
@@ -4633,7 +4639,7 @@ function portalBody() {
       h('div', {class: 'portal-head'},
         h('div', {class: 'mark'}, icon('seal')),
         h('div', {class: 'grow text'},
-          h('div', {class: 'email'}, a.email || 'Not signed in'),
+          h('div', {class: 'email'}, a.email ? maskedEmail(a.email) : 'Not signed in'),
           a.email ? h('div', {class: 'meta team'}, team)
             : h('div', {class: 'meta break'}, 'Sign in with your Apple ID to see what Apple has for your team, and change it.')),
         left != null && h('div', {class: 'portal-quota'},
@@ -4931,7 +4937,7 @@ function questionPopup(q) {
   if (q.kind === 'signin') {
     // `only`: a refresh needs this Apple ID, the one that signed the app.
     // `theirs`: someone else's (Side by Side), which iOS isn't to fill in, nor offer to save.
-    const email = q.only ? h('div', {class: 'strong break'}, q.email)
+    const email = q.only ? h('div', {class: 'strong break'}, maskedEmail(q.email))
       : textInput('q-email', {type: 'email', placeholder: q.theirs ? 'Their Apple ID' : 'Apple ID', value: q.email, inputmode: 'email',
                               autocomplete: q.theirs ? 'off' : 'username'});
     const pass = h('input', {class: 'field input', type: 'password', placeholder: 'Password', autocomplete: q.theirs ? 'off' : 'current-password',

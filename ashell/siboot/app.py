@@ -19,6 +19,7 @@ from .apple import accounts, anisette, gsa, portal as portal_mod
 from .device import dvt, jit, services, session as session_mod, tcp, tls_psk, xpc
 from .log import line as log
 from .pairing import flow, imported, netinfo
+from .redact import masked_email
 from .sign import bundle, p12
 
 # SideInstaller's eight steps, as its Install tab names them.
@@ -1491,7 +1492,7 @@ class App:
         with self.apple_lock:
             pair = self._sign_in("")
         self.team(pair)
-        return "Signed in as %s." % pair[1].email
+        return "Signed in as %s." % masked_email(pair[1].email)
 
     def use_account(self, email):
         """Settings › Apple ID: what installs and the tools sign in with.
