@@ -728,7 +728,7 @@ class Page(unittest.TestCase):
         # each other (down over up), over the solid theme-color disc.
         self.assertIn("background: rgb(var(--raised-c) / .78); color: var(--accent);", page)
         self.assertIn("backdrop-filter: saturate(180%) blur(20px)", page)
-        self.assertIn('d="M6 4.5l6 6 6-6M6 19.5l6-6 6 6"', page)
+        self.assertIn('d="M6 4l6 5.5 6-5.5M6 20l6-5.5 6 5.5"', page)
         # The disc stays 52px; the chevrons sit smaller inside it.
         self.assertIn("#collapse-all .icon { width: 19px; height: 19px;", page)
 
@@ -769,14 +769,41 @@ class Page(unittest.TestCase):
         self.assertIn("secondary('Quit siboot V', quitPopup", page)
 
     def test_requirement_card_buttons_are_centred(self):
-        # Ann: the four install-page requirement cards centre their
-        # buttons; wording and actions stay as they were.
+        # Ann: the requirement cards centre their buttons across the
+        # whole card, not in the text column beside the icon (which
+        # left them right of centre). With a direct pairing file the
+        # no-network card is “Direct needs hotspot”: a primary button
+        # running the Control Hotspot shortcut by hand (not opening
+        # offers its download), Check again, and the automatic switch
+        # linked to Settings. A Loopback pairing keeps Join Wi-Fi and
+        # no hotspot controls.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertIn("class: 'req note'", page)
-        self.assertIn(".req.note .btns { align-self: stretch; justify-content: center; margin-top: 4px; }", page)
+        self.assertIn(".req.note { flex-direction: column; }", page)
+        self.assertIn(".req.note .btns { align-self: stretch; justify-content: center; }", page)
         self.assertIn(".req.note .btns .btn { max-width: 100%; }", page)
         self.assertIn("secondary('Check again', () => act('check', {backup: true}, true)", page)
+        # Ann: its title icon is SF Symbols' personalhotspot, the two
+        # chain links, not Wi-Fi.
+        self.assertIn("hotspot: 'M7 8h3a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8z"
+                      "M14 8h3a4 4 0 0 1 0 8h-3a4 4 0 0 1 0-8z'", page)
+        self.assertIn("note('hotspot', 'warning', 'Direct needs hotspot'", page)
+        self.assertIn("'Direct needs hotspot': ['hotspot', 'warning']", page)
+        self.assertIn("primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi'})", page)
+        self.assertIn("shortcuts://run-shortcut?name=%E6%8E%A7%E5%88%B6%E7%83%AD%E7%82%B9", page)
+        # Failing to open it says the shortcut is missing, how to add
+        # it in three steps, and offers the download link; automatic
+        # failure merges the same words into the waiting popup (the
+        # bridge wait carries on), with the same Add button.
+        self.assertIn("const HOTSPOT_MISSING = ['No “Control Hotspot” shortcut'", page)
+        self.assertIn("primary('Add shortcut', () => { closeLocal(); openLink(HOTSPOT_SHORTCUT); })", page)
+        self.assertIn("q.shortcut_missing", page)
+        self.assertIn("primary('Add shortcut', () => openLink(HOTSPOT_SHORTCUT))", page)
+        self.assertNotIn("Get the Control Hotspot shortcut", page)
+        self.assertIn("knobSwitch('Turn Personal Hotspot on automatically', !!(S.settings || {}).auto_hotspot,", page)
+        self.assertIn("(S.settings || {}).auto_hotspot]), requirement)", page)
+        self.assertIn("note('wifi', 'warning', 'Join Wi-Fi',", page)
 
     def test_the_status_note_card_is_on_every_page(self):
         # Ann: a reminder card like the install page's requirement cards

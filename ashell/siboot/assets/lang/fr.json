@@ -1383,6 +1383,7 @@
  "Widgets, share sheets and the app's other extensions load them as well.": "Les widgets, les feuilles de partage et les autres extensions de l'app les chargent aussi.",
  "WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close that app: swipe it away in the App Switcher. Then try again.": "WireGuard est activé, mais une autre app lui répond (SideStore ou SideInstaller), donc siboot V ne peut pas le faire. Fermez cette app : balayez-la vers le haut dans le sélecteur d'apps. Puis réessayez.",
  "With a pairing file made on a computer (iLoader's, or idevice_pair's “Lockdown”), siboot V connects with no VPN, over Wi-Fi or Personal Hotspot.": "Avec un fichier de jumelage créé sur un ordinateur (celui d'iLoader, ou le « Lockdown » d'idevice_pair), siboot V se connecte sans VPN, par le Wi-Fi ou le Partage de connexion.",
+ "Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” and it opens when needed.": "Sans Wi-Fi, le Partage de connexion peut se connecter directement sans Loopback, et personne n’a besoin de s’y joindre. Touchez “Turn on Personal Hotspot” pour lancer le raccourci à la main ; activez « Turn Personal Hotspot on automatically » et il s’ouvrira au besoin.",
  "Words in capitals are yours to replace. The same commands work in the a-Shell terminal.": "Les mots en majuscules sont à remplacer par les vôtres. Les mêmes commandes fonctionnent dans le terminal d'a-Shell.",
  "Working": "En cours",
  "Write": "Écrire",
@@ -1517,7 +1518,6 @@
  "siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.": "siboot V se connecte à cet iPhone par le Wi-Fi. Dans l'app Réglages, ouvrez Wi-Fi et rejoignez un réseau.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try again.": "siboot V se connecte à cet iPhone par le Wi-Fi. Rejoignez un réseau, ou activez le Partage de connexion, puis réessayez.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.": "siboot V se connecte à cet iPhone par le Wi-Fi. Rejoignez un réseau, puis réessayez.",
- "siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.": "siboot V se connecte à cet iPhone par le Wi-Fi. Pas de Wi-Fi ? Activez plutôt le Partage de connexion : personne n'a besoin de s'y connecter.",
  "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs no VPN.": "siboot V s'y connecte désormais via Loopback : il n'a pas d'enregistrement lockdown, celui qui se passe de VPN.",
  "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot.": "siboot V s'y connecte désormais sans VPN : en Wi-Fi ou via le partage de connexion.",
  "siboot V couldn't connect to this iPhone. Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal Hotspot.": "siboot V n'a pas pu se connecter à cet iPhone. Essayez l'autre réseau : le Partage de connexion si vous êtes en Wi-Fi, ou le Wi-Fi si vous êtes en Partage de connexion.",
@@ -1613,5 +1613,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "« %@ » a expiré. Importez un nouveau certificat et son profil dans Réglages, sous Signature, ou choisissez-y votre Apple ID.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "« %@ » n'est pas une adresse IPv4. Elle doit ressembler à 192.168.1.42.",
  "› Developer Mode": "› Mode développeur",
- "✓ Paired": "✓ Jumelé"
+ "✓ Paired": "✓ Jumelé",
+ "No “Control Hotspot” shortcut": "Le raccourci « Control Hotspot » est absent",
+ "Tap “Add shortcut” to open the link.": "Touchez « Ajouter le raccourci » pour ouvrir le lien.",
+ "Tap “Get Shortcut” to add it.": "Touchez « Obtenir le raccourci » pour l’ajouter.",
+ "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "Revenez dans siboot V et touchez à nouveau « Turn on Personal Hotspot ».",
+ "Add shortcut": "Ajouter le raccourci",
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Activer le partage de connexion nécessite ce raccourci, qui n’est pas encore ajouté."
 }

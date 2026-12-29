@@ -1383,6 +1383,7 @@
  "Widgets, share sheets and the app's other extensions load them as well.": "Araç takımları, paylaşma sayfaları ve uygulamanın diğer genişletmeleri de onları yükler.",
  "WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close that app: swipe it away in the App Switcher. Then try again.": "WireGuard açık ama ona başka bir uygulama (SideStore ya da SideInstaller) yanıt veriyor, bu yüzden siboot V veremiyor. O uygulamayı kapat: uygulama değiştiricide yukarı kaydır. Sonra yeniden dene.",
  "With a pairing file made on a computer (iLoader's, or idevice_pair's “Lockdown”), siboot V connects with no VPN, over Wi-Fi or Personal Hotspot.": "Bilgisayarda oluşturulan bir eşleme dosyasıyla (iLoader'ınki ya da idevice_pair'in “Lockdown” dosyası) siboot V VPN olmadan, Wi-Fi ya da Kişisel Erişim Noktası üzerinden bağlanır.",
+ "Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” and it opens when needed.": "Wi-Fi yokken Kişisel Erişim Noktası, Loopback olmadan doğrudan bağlanabilir ve kimsenin katılması gerekmez. Kısayolu elle çalıştırmak için “Turn on Personal Hotspot”a dokun; “Turn Personal Hotspot on automatically”yi açarsan gerektiğinde kendiliğinden açılır.",
  "Words in capitals are yours to replace. The same commands work in the a-Shell terminal.": "Büyük harfli kelimeleri kendininkilerle değiştir. Aynı komutlar a-Shell terminalinde de çalışır.",
  "Working": "Çalışıyor",
  "Write": "Yaz",
@@ -1517,7 +1518,6 @@
  "siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.": "siboot V bu iPhone'a Wi-Fi üzerinden bağlanır. Ayarlar uygulamasında Wi-Fi'ı aç ve bir ağa katıl.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try again.": "siboot V bu iPhone'a Wi-Fi üzerinden bağlanır. Bir ağa katıl ya da Kişisel Erişim Noktası'nı aç, sonra yeniden dene.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.": "siboot V bu iPhone'a Wi-Fi üzerinden bağlanır. Bir ağa katıl, sonra yeniden dene.",
- "siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.": "siboot V bu iPhone'a Wi-Fi üzerinden bağlanır. Yakında Wi-Fi yok mu? Bunun yerine Kişisel Erişim Noktası'nı aç: kimsenin katılması gerekmez.",
  "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs no VPN.": "siboot V bundan sonra Loopback üzerinden bağlanır: VPN gerektirmeyen lockdown kaydı yok.",
  "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot.": "siboot V bundan sonra VPN olmadan, Wi-Fi veya Kişisel Erişim Noktası üzerinden bağlanır.",
  "siboot V couldn't connect to this iPhone. Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal Hotspot.": "siboot V bu iPhone'a bağlanamadı. Diğer ağı dene: Wi-Fi'deysen Kişisel Erişim Noktası, Kişisel Erişim Noktası'ndaysan Wi-Fi.",
@@ -1613,5 +1613,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@” süresi doldu. Ayarlar'da İmzalama altında yeni bir sertifika ve profil içe aktar ya da orada Apple kimliğini seç.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@” bir IPv4 adresi değil. 192.168.1.42 gibi görünmeli.",
  "› Developer Mode": "› Geliştirici Modu",
- "✓ Paired": "✓ Eşlendi"
+ "✓ Paired": "✓ Eşlendi",
+ "No “Control Hotspot” shortcut": "“Control Hotspot” kısayolu yok",
+ "Tap “Add shortcut” to open the link.": "Bağlantıyı açmak için “Kısayol ekle”ye dokunun.",
+ "Tap “Get Shortcut” to add it.": "Eklemek için “Kısayolu Al”a dokunun.",
+ "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "siboot V’ye dönüp “Turn on Personal Hotspot”a yeniden dokunun.",
+ "Add shortcut": "Kısayol ekle",
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Kişisel Erişim Noktasını açmak bu kısayolu gerektirir ve henüz eklenmedi."
 }

@@ -1106,15 +1106,18 @@ class App:
     def _auto_hotspot(self):
         """Turn Personal Hotspot on automatically, on mobile data alone
         with no bridge yet: the countdown notice, the hotspot shortcut,
-        then wait for an address to dial from. Those addresses, or []
-        to fall back to the manual popup (shortcut missing, or no
-        bridge in time). Open only, never closed again: iOS lets an
-        idle hotspot sleep by itself."""
+        then wait for an address to dial from. (Those addresses, False),
+        or ([], True) when it failed -- shortcut missing, or no bridge
+        in time -- so the manual popup that follows can say the
+        shortcut is missing; ([], False) when its countdown was
+        cancelled, which says nothing about the shortcut. Open only,
+        never closed again: iOS lets an idle hotspot sleep by
+        itself."""
         log("device: mobile data alone, no hotspot bridge; turning Personal Hotspot on automatically")
         if self._hotspot_notice("Turning Personal Hotspot on soon",
                                 max(0, min(10, state.settings()["hotspot_delay"]))):
             log("device: the hotspot countdown was cancelled; the manual popup instead")
-            return []
+            return [], False
         # openurl can report not opened while the shortcut still ran and
         # the hotspot came on (seen on device): an address appearing is
         # the proof, not the report. Wait a shorter spell then, so a
@@ -1125,10 +1128,10 @@ class App:
             ways = session_mod.direct_endpoints()
             if ways:
                 log("device: %s is there now; connecting with no VPN" % netinfo.network_name(ways[0].iface))
-                return ways
+                return ways, False
             time.sleep(1.0)
         log("device: no hotspot bridge after turning it on automatically; the manual popup instead")
-        return []
+        return [], True
 
     def _wait_hotspot(self):
         """On mobile data alone with no hotspot bridge yet: turning it on
@@ -1140,8 +1143,9 @@ class App:
         from, or None when its Cancel was tapped: the backup connection
         then, as if direct hadn't been tried. Cancelling the whole run
         still raises Cancelled."""
+        missing = False
         if state.settings()["auto_hotspot"]:
-            ways = self._auto_hotspot()
+            ways, missing = self._auto_hotspot()
             if ways:
                 return ways
         log("device: mobile data alone, no hotspot bridge; asking for Personal Hotspot")
@@ -1157,6 +1161,7 @@ class App:
 
         try:
             self.hold(dict(stage="hotspot", title="Turn on Personal Hotspot", center=True,
+                           shortcut_missing=missing,
                            message="On mobile data alone, connecting with no VPN needs Personal Hotspot's "
                                    "bridge, and it isn't there.",
                            steps=["Open Settings › Personal Hotspot.",

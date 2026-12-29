@@ -1383,6 +1383,7 @@
  "Widgets, share sheets and the app's other extensions load them as well.": "ウィジェットや共有シートなど、アプリのほかの機能拡張にも読み込まれます。",
  "WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close that app: swipe it away in the App Switcher. Then try again.": "WireGuard はオンですが、別のアプリ（SideStore か SideInstaller）が応答しているため、siboot V は応答できません。そのアプリを閉じてください。Appスイッチャーで上にスワイプします。その後、もう一度お試しください。",
  "With a pairing file made on a computer (iLoader's, or idevice_pair's “Lockdown”), siboot V connects with no VPN, over Wi-Fi or Personal Hotspot.": "パソコンで作成したペアリングファイル（iLoader のもの、または idevice_pair の「Lockdown」）があれば、siboot V は VPN なしで、Wi-Fi かインターネット共有を通じて接続します。",
+ "Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” and it opens when needed.": "Wi-Fi がないときは、インターネット共有で Loopback なしに直接接続でき、実際に誰かが参加する必要はありません。“Turn on Personal Hotspot”をタップするとショートカットを手動で実行します。「Turn Personal Hotspot on automatically」をオンにすると、必要なときに自動で開きます。",
  "Words in capitals are yours to replace. The same commands work in the a-Shell terminal.": "大文字の語は自分のものに置き換えてください。同じコマンドは a-Shell のターミナルでも使えます。",
  "Working": "処理中",
  "Write": "書き込む",
@@ -1517,7 +1518,6 @@
  "siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.": "siboot V は Wi-Fi を通じてこの iPhone に接続します。「設定」アプリで「Wi-Fi」を開き、ネットワークに接続してください。",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try again.": "siboot V は Wi-Fi を通じてこの iPhone に接続します。ネットワークに接続するか、インターネット共有をオンにして、もう一度お試しください。",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.": "siboot V は Wi-Fi 経由でこの iPhone に接続します。ネットワークに接続してから、もう一度お試しください。",
- "siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.": "siboot V は Wi-Fi を通じてこの iPhone に接続します。Wi-Fi がない場合は、代わりにインターネット共有をオンにしてください。実際に誰かが接続する必要はありません。",
  "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs no VPN.": "siboot V は今後 Loopback 経由で接続します。VPN 不要になる lockdown レコードがありません。",
  "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot.": "siboot V は今後 VPN なしで、Wi-Fi またはインターネット共有で接続します。",
  "siboot V couldn't connect to this iPhone. Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal Hotspot.": "siboot V がこの iPhone に接続できませんでした。もう一方のネットワークを試してください。Wi-Fi ならインターネット共有、インターネット共有なら Wi-Fi に切り替えます。",
@@ -1613,5 +1613,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "「%@」の期限が切れました。「設定」の「署名」で新しい証明書とプロファイルをインポートするか、自分の Apple ID を選んでください。",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "「%@」は IPv4 アドレスではありません。192.168.1.42 のような形式で入力してください。",
  "› Developer Mode": "› デベロッパモード",
- "✓ Paired": "✓ ペアリング済み"
+ "✓ Paired": "✓ ペアリング済み",
+ "No “Control Hotspot” shortcut": "「Control Hotspot」ショートカットがありません",
+ "Tap “Add shortcut” to open the link.": "「ショートカットを追加」をタップしてリンクを開きます。",
+ "Tap “Get Shortcut” to add it.": "「ショートカットを入手」をタップして追加します。",
+ "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "siboot V に戻り、「Turn on Personal Hotspot」をもう一度タップします。",
+ "Add shortcut": "ショートカットを追加",
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "インターネット共有をオンにするにはこのショートカットが必要ですが、まだ追加されていません。"
 }

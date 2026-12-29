@@ -1383,6 +1383,7 @@
  "Widgets, share sheets and the app's other extensions load them as well.": "Tiện ích, bảng chia sẻ và các phần mở rộng khác của ứng dụng cũng nạp chúng.",
  "WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close that app: swipe it away in the App Switcher. Then try again.": "WireGuard đang bật, nhưng một ứng dụng khác (SideStore hoặc SideInstaller) đang trả lời nó, nên siboot V không thể. Hãy đóng ứng dụng đó: vuốt nó lên trong Bộ chuyển đổi ứng dụng. Rồi thử lại.",
  "With a pairing file made on a computer (iLoader's, or idevice_pair's “Lockdown”), siboot V connects with no VPN, over Wi-Fi or Personal Hotspot.": "Với tệp ghép nối tạo trên máy tính (của iLoader, hoặc tệp “Lockdown” của idevice_pair), siboot V kết nối không cần VPN, qua Wi-Fi hoặc Điểm truy cập cá nhân.",
+ "Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” and it opens when needed.": "Khi không có Wi-Fi, Điểm truy cập cá nhân có thể kết nối trực tiếp mà không cần Loopback, và không cần ai tham gia. Chạm “Turn on Personal Hotspot” để chạy phím tắt thủ công; bật “Turn Personal Hotspot on automatically” để nó tự mở khi cần.",
  "Words in capitals are yours to replace. The same commands work in the a-Shell terminal.": "Các từ viết hoa là để bạn thay bằng của mình. Các lệnh tương tự cũng dùng được trong terminal của a-Shell.",
  "Working": "Đang xử lý",
  "Write": "Ghi",
@@ -1517,7 +1518,6 @@
  "siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.": "siboot V kết nối với iPhone này qua Wi-Fi. Trong ứng dụng Cài đặt, mở Wi-Fi và kết nối vào một mạng.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try again.": "siboot V kết nối với iPhone này qua Wi-Fi. Hãy kết nối vào một mạng, hoặc bật Điểm truy cập cá nhân, rồi thử lại.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.": "siboot V kết nối với iPhone này qua Wi-Fi. Hãy tham gia một mạng rồi thử lại.",
- "siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.": "siboot V kết nối với iPhone này qua Wi-Fi. Không có Wi-Fi? Hãy bật Điểm truy cập cá nhân: không cần ai kết nối vào cả.",
  "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs no VPN.": "từ nay siboot V kết nối bằng tệp này qua Loopback: tệp không có bản ghi lockdown, thứ giúp không cần VPN.",
  "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot.": "từ nay siboot V kết nối bằng tệp này, không cần VPN: qua Wi-Fi hoặc Điểm truy cập cá nhân.",
  "siboot V couldn't connect to this iPhone. Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal Hotspot.": "siboot V không kết nối được với iPhone này. Hãy thử mạng còn lại: Điểm truy cập cá nhân nếu bạn đang dùng Wi-Fi, hoặc Wi-Fi nếu đang dùng Điểm truy cập cá nhân.",
@@ -1613,5 +1613,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@” đã hết hạn. Hãy nhập chứng chỉ và hồ sơ mới trong Cài đặt, ở mục Ký, hoặc chọn Apple ID của bạn ở đó.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@” không phải địa chỉ IPv4. Nó phải có dạng như 192.168.1.42.",
  "› Developer Mode": "› Chế độ nhà phát triển",
- "✓ Paired": "✓ Đã ghép nối"
+ "✓ Paired": "✓ Đã ghép nối",
+ "No “Control Hotspot” shortcut": "Chưa có phím tắt “Control Hotspot”",
+ "Tap “Add shortcut” to open the link.": "Chạm “Thêm phím tắt” để mở liên kết.",
+ "Tap “Get Shortcut” to add it.": "Chạm “Nhận phím tắt” để thêm.",
+ "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "Quay lại siboot V và chạm lại “Turn on Personal Hotspot”.",
+ "Add shortcut": "Thêm phím tắt",
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Bật Điểm truy cập cá nhân cần phím tắt này, và nó chưa được thêm."
 }

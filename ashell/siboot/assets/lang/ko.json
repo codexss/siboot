@@ -1383,6 +1383,7 @@
  "Widgets, share sheets and the app's other extensions load them as well.": "위젯, 공유 시트 등 앱의 다른 확장 프로그램도 이를 불러옵니다.",
  "WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close that app: swipe it away in the App Switcher. Then try again.": "WireGuard가 켜져 있지만 다른 앱(SideStore 또는 SideInstaller)이 응답하고 있어서 siboot가 응답할 수 없습니다. 그 앱을 닫으세요. 앱 전환기에서 위로 쓸어 넘기면 됩니다. 그런 다음 다시 시도하세요.",
  "With a pairing file made on a computer (iLoader's, or idevice_pair's “Lockdown”), siboot V connects with no VPN, over Wi-Fi or Personal Hotspot.": "컴퓨터에서 만든 페어링 파일(iLoader의 파일이나 idevice_pair의 “Lockdown”)이 있으면 siboot가 VPN 없이 Wi-Fi나 개인용 핫스팟으로 연결합니다.",
+ "Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” and it opens when needed.": "Wi-Fi가 없을 때는 개인용 핫스팟으로 Loopback 없이 직접 연결할 수 있고, 실제로 누가 연결할 필요는 없습니다. “Turn on Personal Hotspot”를 눌러 단축어를 직접 실행하세요. “Turn Personal Hotspot on automatically”를 켜면 필요할 때 자동으로 열립니다.",
  "Words in capitals are yours to replace. The same commands work in the a-Shell terminal.": "대문자 단어는 자신의 것으로 바꾸세요. 같은 명령을 a-Shell 터미널에서도 사용할 수 있습니다.",
  "Working": "작업 중",
  "Write": "쓰기",
@@ -1517,7 +1518,6 @@
  "siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.": "siboot는 Wi-Fi를 통해 이 iPhone에 연결합니다. 설정 앱에서 Wi-Fi를 열고 네트워크에 연결하세요.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try again.": "siboot는 Wi-Fi를 통해 이 iPhone에 연결합니다. 네트워크에 연결하거나 개인용 핫스팟을 켠 뒤 다시 시도하세요.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.": "siboot는 Wi-Fi로 이 iPhone에 연결합니다. 네트워크에 연결한 뒤 다시 시도하세요.",
- "siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.": "siboot는 Wi-Fi를 통해 이 iPhone에 연결합니다. 주변에 Wi-Fi가 없나요? 대신 개인용 핫스팟을 켜세요. 실제로 누가 연결할 필요는 없습니다.",
  "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs no VPN.": "이제 siboot는 Loopback을 통해 연결합니다. VPN이 필요 없는 lockdown 기록이 없습니다.",
  "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot.": "이제 siboot는 VPN 없이 Wi-Fi나 개인용 핫스팟으로 연결합니다.",
  "siboot V couldn't connect to this iPhone. Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal Hotspot.": "siboot가 이 iPhone에 연결할 수 없습니다. 다른 네트워크를 써 보세요. Wi-Fi를 쓰고 있다면 개인용 핫스팟, 개인용 핫스팟을 쓰고 있다면 Wi-Fi입니다.",
@@ -1613,5 +1613,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@”이(가) 만료되었습니다. 설정의 서명에서 새 인증서와 프로파일을 가져오거나 내 Apple ID를 선택하세요.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@”은(는) IPv4 주소가 아닙니다. 192.168.1.42와 같은 형식이어야 합니다.",
  "› Developer Mode": "› 개발자 모드",
- "✓ Paired": "✓ 페어링됨"
+ "✓ Paired": "✓ 페어링됨",
+ "No “Control Hotspot” shortcut": "“Control Hotspot” 단축어가 없습니다",
+ "Tap “Add shortcut” to open the link.": "“단축어 추가”를 눌러 링크를 여세요.",
+ "Tap “Get Shortcut” to add it.": "“단축어 가져오기”를 눌러 추가하세요.",
+ "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "siboot V로 돌아가 “Turn on Personal Hotspot”을 다시 누르세요.",
+ "Add shortcut": "단축어 추가",
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "개인용 핫스팟을 켜려면 이 단축어가 필요한데 아직 추가되지 않았습니다."
 }

@@ -1383,6 +1383,7 @@
  "Widgets, share sheets and the app's other extensions load them as well.": "Li caricano anche i widget, i fogli di condivisione e le altre estensioni dell'app.",
  "WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close that app: swipe it away in the App Switcher. Then try again.": "WireGuard è attivo, ma gli risponde un'altra app (SideStore o SideInstaller), quindi siboot V non può farlo. Chiudi quell'app: scorrila verso l'alto nel selettore app. Poi riprova.",
  "With a pairing file made on a computer (iLoader's, or idevice_pair's “Lockdown”), siboot V connects with no VPN, over Wi-Fi or Personal Hotspot.": "Con un file di abbinamento creato su un computer (quello di iLoader, o il “Lockdown” di idevice_pair), siboot V si connette senza VPN, tramite Wi-Fi o Hotspot personale.",
+ "Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” and it opens when needed.": "Senza Wi-Fi, Hotspot personale può collegarsi direttamente senza Loopback, e nessuno deve unirsi. Tocca “Turn on Personal Hotspot” per eseguire il comando rapido a mano; attiva «Turn Personal Hotspot on automatically» e si aprirà quando serve.",
  "Words in capitals are yours to replace. The same commands work in the a-Shell terminal.": "Le parole in maiuscolo sono da sostituire con le tue. Gli stessi comandi funzionano nel terminale di a-Shell.",
  "Working": "In corso",
  "Write": "Scrivi",
@@ -1517,7 +1518,6 @@
  "siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.": "siboot V si connette a questo iPhone tramite il Wi-Fi. Nell'app Impostazioni, apri Wi-Fi e connettiti a una rete.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try again.": "siboot V si connette a questo iPhone tramite il Wi-Fi. Connettiti a una rete, o attiva l'Hotspot personale, poi riprova.",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.": "siboot V si connette a questo iPhone tramite il Wi-Fi. Collegati a una rete, poi riprova.",
- "siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.": "siboot V si connette a questo iPhone tramite il Wi-Fi. Non c'è un Wi-Fi? Attiva invece l'Hotspot personale: non serve che qualcuno si connetta.",
  "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs no VPN.": "siboot V si connette con esso d'ora in poi, tramite Loopback: non ha il record lockdown, quello che non richiede VPN.",
  "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot.": "siboot V si connette con esso d'ora in poi, senza VPN: via Wi-Fi o hotspot personale.",
  "siboot V couldn't connect to this iPhone. Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal Hotspot.": "siboot V non è riuscito a connettersi a questo iPhone. Prova l'altra rete: Hotspot personale se sei su Wi-Fi, o Wi-Fi se sei su Hotspot personale.",
@@ -1613,5 +1613,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@” è scaduto. Importa un nuovo certificato con il suo profilo in Impostazioni, sotto Firma, o scegli lì il tuo Apple ID.",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@” non è un indirizzo IPv4. Dovrebbe somigliare a 192.168.1.42.",
  "› Developer Mode": "› Modalità sviluppatore",
- "✓ Paired": "✓ Abbinato"
+ "✓ Paired": "✓ Abbinato",
+ "No “Control Hotspot” shortcut": "Manca il comando rapido “Control Hotspot”",
+ "Tap “Add shortcut” to open the link.": "Tocca “Aggiungi comando rapido” per aprire il link.",
+ "Tap “Get Shortcut” to add it.": "Tocca “Ottieni comando rapido” per aggiungerlo.",
+ "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "Torna a siboot V e tocca di nuovo “Turn on Personal Hotspot”.",
+ "Add shortcut": "Aggiungi comando rapido",
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Per attivare l’hotspot personale serve questo comando rapido, non ancora aggiunto."
 }

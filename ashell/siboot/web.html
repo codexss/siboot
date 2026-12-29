@@ -380,11 +380,18 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 .req { display: flex; gap: 12px; align-items: flex-start; }
 .req > .icon { width: 26px; height: 26px; margin-top: 1px; }
 .req .text { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-/* Ann: the install-page requirement cards centre their buttons (one
-   alone, two side by side); long labels wrap instead of overflowing. */
+/* Ann: requirement and reminder cards centre their buttons across the
+   whole card (one alone, two side by side), not in the text column
+   beside the icon; long labels wrap instead of overflowing. */
+.req.note { flex-direction: column; }
+.req-head { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.req-head > .icon { width: 26px; height: 26px; margin-top: 1px; flex: none; }
 .req.note .text { flex: 1; min-width: 0; }
-.req.note .btns { align-self: stretch; justify-content: center; margin-top: 4px; }
+.req.note .btns { align-self: stretch; justify-content: center; }
 .req.note .btns .btn { max-width: 100%; }
+.hotspot-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                  align-self: stretch; min-width: 0; }
+.hotspot-switch > span { min-width: 0; overflow-wrap: anywhere; }
 
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .step { position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 15px;
@@ -696,7 +703,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 <body>
 <main id="view"></main>
 <nav id="tabbar"></nav>
-<button id="collapse-all" type="button" aria-label="Collapse all" aria-hidden="true" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5l6 6 6-6M6 19.5l6-6 6 6"/></svg></button>
+<button id="collapse-all" type="button" aria-label="Collapse all" aria-hidden="true" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 5.5 6-5.5M6 20l6-5.5 6 5.5"/></svg></button>
 <div id="overlay" role="dialog" aria-modal="true"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="pipwrap" aria-hidden="true"><canvas id="pipcv" width="640" height="352"></canvas><video id="pipvid" muted playsinline webkit-playsinline autopictureinpicture></video></div>
@@ -877,6 +884,8 @@ const ICONS = {
   bike: 'M6.5 18.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM17.5 18.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM6.5 15l3-6h5l3 6M9.5 9l3 6h-6M8.3 6.5h2.4M14.5 9l1-3h1.7',
   walk: 'M13 5.6A1.3 1.3 0 1 0 13 3a1.3 1.3 0 0 0 0 2.6zM9 21l2.2-5.5M15.3 21l-1.6-4-2.5-1.5 1-6.5-3 1.8L8 14M12.2 9l2 2.8 2.8.7',
   wifi: 'M3.8 9.6a11.6 11.6 0 0 1 16.4 0M6.8 12.8a7.4 7.4 0 0 1 10.4 0M9.8 15.9a3.1 3.1 0 0 1 4.4 0M12 19.2v.01',
+  // SF Symbols' personalhotspot: two chain links, side by side.
+  hotspot: 'M7 8h3a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8zM14 8h3a4 4 0 0 1 0 8h-3a4 4 0 0 1 0-8z',
   terminal: 'M4 5.5h16v13H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4.5',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2',
 };
@@ -1495,6 +1504,30 @@ const reachRow = d => {
                    actions: primary('Got it', closeLocal)})})}, icon('help')));
 };
 
+const HOTSPOT_SHORTCUT = 'https://www.icloud.com/shortcuts/cac6c05dab5d404c9f403784f61b96bb';
+/** Ann's requirement/reminder card: icon and words, then its buttons
+ *  centred across the whole card, then anything extra (the hotspot
+ *  switch) full width below them. */
+const noteCard = (ic, tone, title, text, buttons, extra) => card(h('div', {class: 'req note'},
+  h('div', {class: 'req-head'}, icon(ic, tone), h('div', {class: 'text'},
+    h('div', {class: 'strong'}, title), meta(text))),
+  h('div', {class: 'btns'}, buttons), extra));
+/** The hotspot card's button: the same Control Hotspot shortcut the
+ *  automatic switch runs, by hand. It not opening means the shortcut
+ *  isn't there (or Shortcuts didn't come up): say so, with the same
+ *  download link Settings gives for it. */
+const HOTSPOT_MISSING = ['No “Control Hotspot” shortcut',
+  'Turning Personal Hotspot on needs this shortcut, and it isn\'t added yet.',
+  ['Tap “Add shortcut” to open the link.', 'Tap “Get Shortcut” to add it.',
+   'Come back to siboot V and tap “Turn on Personal Hotspot” again.']];
+async function turnOnHotspot() {
+  const j = await act('open_url', {url: 'shortcuts://run-shortcut?name=%E6%8E%A7%E5%88%B6%E7%83%AD%E7%82%B9'}, true);
+  if (!j.ok) localPopup({build: () => popup({icon: 'hotspot', tone: 'warning', title: HOTSPOT_MISSING[0],
+    body: [h('p', {class: 'msg'}, HOTSPOT_MISSING[1]), steps(HOTSPOT_MISSING[2])],
+    actions: [primary('Add shortcut', () => { closeLocal(); openLink(HOTSPOT_SHORTCUT); }),
+              closing('Cancel', closeLocal)]})});
+}
+
 // Ann: the same card as the install page's requirement cards, at the top
 // of every page, for the six states that need something done — title and
 // explanation are the ? help's own words — and for apps expiring soon,
@@ -1505,7 +1538,7 @@ const reachRow = d => {
 // state only: another state shows again, and a restart (fresh ui) shows
 // it again. No never-show. On Install, where a requirement card already
 // says the same state, this one stays away so the two never repeat.
-const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['wifi', 'warning'],
+const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['hotspot', 'warning'],
   'Loopback needs Airplane Mode': ['airplane', 'warning'], 'Loopback is off': ['link', 'warning'],
   'Loopback not connected': ['wifi', 'warning'], 'Check pairing file': ['warn', 'negative']};
 // Where a state can be fixed in siboot V, a jump button beside
@@ -1525,9 +1558,7 @@ function statusNote() {
   if (title !== 'Checking connection' && ui.noteDismissed && ui.noteDismissed !== title) ui.noteDismissed = null;
   const soon = expiringApps();
   if (!soon) ui.expiryDismissed = 0;
-  const note = (look, head, text, ...buttons) => card(h('div', {class: 'req note'},
-    icon(look[0], look[1]), h('div', {class: 'text'},
-      h('div', {class: 'strong'}, head), meta(text), h('div', {class: 'btns'}, buttons))));
+  const note = (look, head, text, ...buttons) => noteCard(look[0], look[1], head, text, buttons);
   const look = NOTE_LOOK[title];
   if (look) {
     // On Install the requirement card already says it, and the expiry
@@ -2004,7 +2035,7 @@ function render() {
     fill('header', J([S.device, S.self_pair]), installHeader);
     fill('update', J([S.update, S.update && taskFor('about'), S.update && busy()]), updateBanner);
     fill('app', J([S.choice, S.builds, S.custom, S.customized, S.customizable, S.run.running, taskFor('install'), ui.picker, ui.upload, busy(), ui.keptOpen, S.downloads]), appCard);
-    fill('req', J([S.device, S.self_pair, S.run.running, busy(), ui.importing]), requirement);
+    fill('req', J([S.device, S.self_pair, S.run.running, busy(), ui.importing, (S.settings || {}).auto_hotspot]), requirement);
     fill('surface', J([S.run, S.choice, S.custom, busy(), !!ui.upload, S.builds, ui.runPopup, signedWith()]), surface);
     fill('advanced', J([ui.advanced, S.choice, S.customized, S.versions, S.builds, S.run.running]), advanced);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, 'By FrizzleM · siboot V maintained by vaeann'));
@@ -2316,27 +2347,37 @@ function sendFile(url, file, shown) {
 function requirement() {
   if (S.run.running) return null;
   const d = S.device;
-  const note = (ic, tone, title, text, ...buttons) => card(h('div', {class: 'req note'}, icon(ic, tone), h('div', {class: 'text'},
-    h('div', {class: 'strong'}, title), meta(text), h('div', {class: 'btns'}, buttons))));
+  const note = (ic, tone, title, text, buttons, extra) => noteCard(ic, tone, title, text, buttons, extra);
   const again = secondary('Check again', () => act('check', {backup: true}, true), {small: true, icon: 'refresh'});
   if (!S.self_pair && !d.paired) {
     return note('warn', 'negative', 'Import a pairing file',
       'iOS ' + S.this_ios + ' can’t pair with itself, so siboot V connects with a pairing file made on a computer. ' + PAIRING_FILE +
       (S.to_27 ? ' Or update to iOS 27 in Settings › General › Software Update: this iPhone then pairs with itself, with no computer.' : ''),
-      importPairingButton({small: true}));
+      [importPairingButton({small: true})]);
   }
   if (d.reach === 'network') {
-    return note('wifi', 'warning', 'Join Wi-Fi', d.direct
-      ? 'siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.'
-      : 'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', again);
+    // Ann: with a direct pairing file this card is about the hotspot,
+    // with its button and the automatic switch (the same setting as
+    // Settings › iPhone); a Loopback pairing still just needs Wi-Fi,
+    // so it keeps the old words and no hotspot controls.
+    if (d.direct) return note('hotspot', 'warning', 'Direct needs hotspot',
+      'Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. ' +
+      'Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” ' +
+      'and it opens when needed.',
+      [primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi'}), again],
+      h('div', {class: 'hotspot-switch'}, h('span', null, 'Turn Personal Hotspot on automatically'),
+        knobSwitch('Turn Personal Hotspot on automatically', !!(S.settings || {}).auto_hotspot,
+                   v => saveSetting({auto_hotspot: v}))));
+    return note('wifi', 'warning', 'Join Wi-Fi',
+      'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again]);
   }
   if (d.reach === 'loopback') {
     return note('link', 'warning', 'Turn on Loopback', WHY_LOOPBACK,
-      secondary('Set up Loopback', loopbackLocal, {small: true, icon: 'link'}), again);
+      [secondary('Set up Loopback', loopbackLocal, {small: true, icon: 'link'}), again]);
   }
   if (d.reach === 'failed') {
     return note('warn', 'negative', 'Couldn’t connect to this iPhone', TRY_OTHER,
-      d.backup && secondary('Use the backup connection', loopbackLocal, {small: true, icon: 'link'}), again);
+      [d.backup && secondary('Use the backup connection', loopbackLocal, {small: true, icon: 'link'}), again]);
   }
   return null;
 }
@@ -4121,7 +4162,7 @@ function hotspotRows() {
       h('div', {class: 'grow text'}, h('div', null, 'Turn Personal Hotspot on automatically'),
         h('div', {class: 'meta'}, mix('On mobile data alone, runs the %@ shortcut',
           h('button', {class: 'linkish', type: 'button',
-            onclick: () => openLink('https://www.icloud.com/shortcuts/cac6c05dab5d404c9f403784f61b96bb')},
+            onclick: () => openLink(HOTSPOT_SHORTCUT)},
             'Control Hotspot')))),
       knobSwitch('Turn Personal Hotspot on automatically', on, v => saveSetting({auto_hotspot: v}))),
     on && h('div', {class: 'row', 'data-k': 'hotspot_delay'},
@@ -4962,10 +5003,19 @@ function mobilePopup(q) {
   }
   const wait = q.waiting && h('div', {class: 'wait' + (q.waiting.startsWith('Airplane Mode is on') ? ' warning' : '')},
                               spinner(), h('span', null, q.waiting));
-  return popup({icon: q.stage === 'airplane_on' ? 'airplane' : 'antenna', tone: 'warning', title: q.title,
+  // Automatic turning-on failed (shortcut missing, or it brought no
+  // bridge): the missing-shortcut words merge into this waiting popup
+  // instead of replacing it, so the wait for the bridge (by hand, or
+  // after adding the shortcut) carries on underneath and still closes
+  // the popup by itself. Cancel stays the way out to the backup.
+  const missing = q.stage === 'hotspot' && q.shortcut_missing;
+  return popup({icon: q.stage === 'airplane_on' ? 'airplane' : q.stage === 'hotspot' ? 'hotspot' : 'antenna',
+    tone: 'warning', title: q.title,
     cls: q.center ? 'centered' : null,
-    body: [para(q.message, 'lead'), (q.notes || []).map(n => para(n)), steps(q.steps), wait],
-    actions: closing('Cancel', cancel)});
+    body: [para(q.message, 'lead'), (q.notes || []).map(n => para(n)), steps(q.steps),
+           missing && h('p', {class: 'strong'}, HOTSPOT_MISSING[0]),
+           missing && para(HOTSPOT_MISSING[1]), missing && steps(HOTSPOT_MISSING[2]), wait],
+    actions: [missing && primary('Add shortcut', () => openLink(HOTSPOT_SHORTCUT)), closing('Cancel', cancel)]});
 }
 
 // ----------------------------------------------------------- the connection

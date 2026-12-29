@@ -1383,6 +1383,7 @@
  "Widgets, share sheets and the app's other extensions load them as well.": "小组件、共享表单以及该 App 的其他扩展也会加载它们。",
  "WireGuard is on, but another app answers it (SideStore or SideInstaller), so siboot V can't. Close that app: swipe it away in the App Switcher. Then try again.": "WireGuard 已打开，但另一个 App（SideStore 或 SideInstaller）在应答它，所以 siboot V 无法应答。请关闭那个 App：在 App 切换器中把它向上轻扫关闭。然后重试。",
  "With a pairing file made on a computer (iLoader's, or idevice_pair's “Lockdown”), siboot V connects with no VPN, over Wi-Fi or Personal Hotspot.": "使用在电脑上制作的配对文件（iLoader 的，或 idevice_pair 的“Lockdown”文件），siboot V 无需 VPN 即可通过 Wi-Fi 或个人热点连接。",
+ "Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” and it opens when needed.": "没有 Wi-Fi 时，免回环可以打开个人热点直连，不需要有人加入。点「开启热点」手动调用快捷指令开热点；打开「自动开启热点」，使用时自动开启。",
  "Words in capitals are yours to replace. The same commands work in the a-Shell terminal.": "大写的词换成你自己的。a-Shell 终端里也能用同样的命令。",
  "Working": "正在处理",
  "Write": "写入",
@@ -1517,7 +1518,6 @@
  "siboot V connects to this iPhone over Wi-Fi. In the Settings app, open Wi-Fi and join a network.": "siboot V 通过 Wi-Fi 连接这台 iPhone。请在“设置”App 中打开“无线局域网”，加入一个网络。",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, or turn on Personal Hotspot, then try again.": "siboot V 通过 Wi-Fi 连接这台 iPhone。请加入一个网络，或打开个人热点，然后重试。",
  "siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.": "siboot V 通过 Wi-Fi 连接这台 iPhone。请加入一个网络，然后重试。",
- "siboot V connects to this iPhone over Wi-Fi. No Wi-Fi around? Turn on Personal Hotspot instead: nobody has to join it.": "siboot V 通过 Wi-Fi 连接这台 iPhone。附近没有 Wi-Fi？改为打开个人热点即可：不需要有人加入。",
  "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs no VPN.": "siboot V 从现在起用它经回环连接：它没有 Lockdown 记录，有那个才不用回环。",
  "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot.": "siboot V 从现在起用它连接，不用回环：连 Wi-Fi 或开个人热点就行。",
  "siboot V couldn't connect to this iPhone. Try the other network: Personal Hotspot if you're on Wi-Fi, or Wi-Fi if you're on Personal Hotspot.": "siboot V 无法连接这台 iPhone。请尝试另一种网络：正在使用 Wi-Fi 就改用个人热点，正在使用个人热点就改用 Wi-Fi。",
@@ -1613,5 +1613,11 @@
  "“%@” has run out. Import a new certificate and profile in Settings, under Signing, or pick your Apple ID there.": "“%@”已过期。请在“设置”的“签名”下导入新的证书和描述文件，或在那里选择你的 Apple ID。",
  "“%@” isn't an IPv4 address. It should look like 192.168.1.42.": "“%@”不是 IPv4 地址。它应该类似 192.168.1.42。",
  "› Developer Mode": "› 开发者模式",
- "✓ Paired": "✓ 已配对"
+ "✓ Paired": "✓ 已配对",
+ "No “Control Hotspot” shortcut": "没有「控制热点」快捷指令",
+ "Tap “Add shortcut” to open the link.": "点「添加快捷指令」打开链接。",
+ "Tap “Get Shortcut” to add it.": "点「获取快捷指令」添加。",
+ "Come back to siboot V and tap “Turn on Personal Hotspot” again.": "回到 siboot V 再点开启热点。",
+ "Add shortcut": "添加快捷指令",
+ "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "开启热点需要这个快捷指令，现在还没添加。"
 }
