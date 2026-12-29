@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "インターネット共有をオンにするにはこのショートカットが必要ですが、まだ追加されていません。",
  "Turn on hotspot tip": "ホットスポットをオンにするヒント",
  "Never show again": "今後表示しない",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "「Turn Personal Hotspot on automatically」がオンです。閉じるとこのヒントは二度と表示されません。戻すには、設定 › iPhone で「Turn Personal Hotspot on automatically」の下にある「ホットスポットをオンにするヒント」スイッチを使ってください。"
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "「Turn Personal Hotspot on automatically」がオンです。閉じるとこのヒントは二度と表示されません。戻すには、設定 › iPhone で「Turn Personal Hotspot on automatically」の下にある「ホットスポットをオンにするヒント」スイッチを使ってください。",
+ "Set up direct connection": "直接接続を設定",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "Loopback なしの直接接続には、Lockdown レコードのあるペアリングファイルが必要です。",
+ "On a computer, open iLoader and connect this iPhone.": "コンピュータで iLoader を開き、この iPhone を接続します。",
+ "No sign-in needed. Open Manage Pairing File.": "サインインは不要です。Manage Pairing File を開きます。",
+ "Export the pairing file and save it to this iPhone.": "ペアリングファイルを書き出して、この iPhone に保存します。",
+ "Come back to siboot V and import it.": "siboot V に戻ってインポートします。",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "インポートしたら、Wi-Fi に接続するかインターネット共有をオンにすると、Loopback なしで直接接続できます。"
 }

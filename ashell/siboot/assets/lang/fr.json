@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Activer le partage de connexion nécessite ce raccourci, qui n’est pas encore ajouté.",
  "Turn on hotspot tip": "Astuce pour activer le point d’accès",
  "Never show again": "Ne plus jamais afficher",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "« Turn Personal Hotspot on automatically » est activé. Fermez ceci et l’astuce ne s’affichera plus jamais. Pour la retrouver, utilisez l’interrupteur « Astuce pour activer le point d’accès » dans Réglages › iPhone, sous « Turn Personal Hotspot on automatically »."
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "« Turn Personal Hotspot on automatically » est activé. Fermez ceci et l’astuce ne s’affichera plus jamais. Pour la retrouver, utilisez l’interrupteur « Astuce pour activer le point d’accès » dans Réglages › iPhone, sous « Turn Personal Hotspot on automatically ».",
+ "Set up direct connection": "Configurer la connexion directe",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "La connexion directe sans Loopback nécessite un fichier d’appairage avec un enregistrement Lockdown.",
+ "On a computer, open iLoader and connect this iPhone.": "Sur un ordinateur, ouvrez iLoader et connectez cet iPhone.",
+ "No sign-in needed. Open Manage Pairing File.": "Aucune connexion requise. Ouvrez Manage Pairing File.",
+ "Export the pairing file and save it to this iPhone.": "Exportez le fichier d’appairage et enregistrez-le sur cet iPhone.",
+ "Come back to siboot V and import it.": "Revenez dans siboot V et importez-le.",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "Une fois importé, rejoignez un Wi-Fi ou activez le partage de connexion pour vous connecter directement sans Loopback."
 }

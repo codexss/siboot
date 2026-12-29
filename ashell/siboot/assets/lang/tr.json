@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Kişisel Erişim Noktasını açmak bu kısayolu gerektirir ve henüz eklenmedi.",
  "Turn on hotspot tip": "Kişisel Erişim Noktasını açma ipucu",
  "Never show again": "Bir daha gösterme",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” açık. Bunu kapatırsanız ipucu bir daha gösterilmez. Geri getirmek için Ayarlar › iPhone içinde, “Turn Personal Hotspot on automatically” altındaki “Kişisel Erişim Noktasını açma ipucu” düğmesini kullanın."
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” açık. Bunu kapatırsanız ipucu bir daha gösterilmez. Geri getirmek için Ayarlar › iPhone içinde, “Turn Personal Hotspot on automatically” altındaki “Kişisel Erişim Noktasını açma ipucu” düğmesini kullanın.",
+ "Set up direct connection": "Doğrudan bağlantıyı kur",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "Loopback olmadan doğrudan bağlantı için Lockdown kaydı olan bir eşleştirme dosyası gerekir.",
+ "On a computer, open iLoader and connect this iPhone.": "Bir bilgisayarda iLoader’ı açın ve bu iPhone’u bağlayın.",
+ "No sign-in needed. Open Manage Pairing File.": "Oturum açmak gerekmez. Manage Pairing File’ı açın.",
+ "Export the pairing file and save it to this iPhone.": "Eşleştirme dosyasını dışa aktarın ve bu iPhone’a kaydedin.",
+ "Come back to siboot V and import it.": "siboot V’ye dönün ve içe aktarın.",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "İçe aktardıktan sonra Wi-Fi’ye bağlanın veya Kişisel Erişim Noktasını açın; Loopback olmadan doğrudan bağlanabilirsiniz."
 }

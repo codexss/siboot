@@ -956,8 +956,6 @@ const ICONS = {
   bike: 'M6.5 18.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM17.5 18.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM6.5 15l3-6h5l3 6M9.5 9l3 6h-6M8.3 6.5h2.4M14.5 9l1-3h1.7',
   walk: 'M13 5.6A1.3 1.3 0 1 0 13 3a1.3 1.3 0 0 0 0 2.6zM9 21l2.2-5.5M15.3 21l-1.6-4-2.5-1.5 1-6.5-3 1.8L8 14M12.2 9l2 2.8 2.8.7',
   wifi: 'M3.8 9.6a11.6 11.6 0 0 1 16.4 0M6.8 12.8a7.4 7.4 0 0 1 10.4 0M9.8 15.9a3.1 3.1 0 0 1 4.4 0M12 19.2v.01',
-  // SF Symbols' personalhotspot: two chain links, side by side.
-  hotspot: 'M7 8h3a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8zM14 8h3a4 4 0 0 1 0 8h-3a4 4 0 0 1 0-8z',
   terminal: 'M4 5.5h16v13H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4.5',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2',
 };
@@ -1606,7 +1604,7 @@ const noteCard = (ic, tone, title, text, buttons, extra, close) => {
  *  hotspot switch brings it back. */
 const hotspotTipOff = () => (S.settings || {}).hotspot_tip === false;
 function neverHotspotTip() {
-  localPopup({build: () => popup({icon: 'hotspot', tone: 'warning', title: 'Never show again',
+  localPopup({build: () => popup({icon: 'link', tone: 'warning', title: 'Never show again',
     body: h('p', {class: 'msg'}, 'Turn Personal Hotspot on automatically is on. ' +
       'Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch ' +
       'in Settings › iPhone, below Turn Personal Hotspot on automatically.'),
@@ -1630,13 +1628,29 @@ async function turnOnHotspot() {
     // address, as turning it on automatically does: openurl's report
     // alone cried missing on device while the hotspot was on.
     const j = await act('hotspot_on', null, true);
-    if (!j.ok) localPopup({build: () => popup({icon: 'hotspot', tone: 'warning', title: HOTSPOT_MISSING[0],
+    if (!j.ok) localPopup({build: () => popup({icon: 'link', tone: 'warning', title: HOTSPOT_MISSING[0],
       body: [h('p', {class: 'msg'}, HOTSPOT_MISSING[1]), steps(HOTSPOT_MISSING[2])],
       actions: [primary('Add shortcut', () => { closeLocal(); openLink(HOTSPOT_SHORTCUT); }),
                 closing('Cancel', closeLocal)]})});
   } finally {
     ui.hotspotTurning = false; render();
   }
+}
+
+/** Ann: the Turn on Loopback card's second button says how a pairing
+ *  file with a Lockdown record is got, instead of Check again (the
+ *  card itself already rechecks as the state changes). Its import
+ *  button jumps to Tools › Pairing, where the file is imported. */
+function directLocal() {
+  localPopup({build: () => popup({icon: 'bolt', title: 'Set up direct connection',
+    body: [h('p', {class: 'msg'}, 'Direct connection without Loopback needs a pairing file with a Lockdown record.'),
+           steps(['On a computer, open iLoader and connect this iPhone.',
+                  'No sign-in needed. Open Manage Pairing File.',
+                  'Export the pairing file and save it to this iPhone.',
+                  'Come back to siboot V and import it.']),
+           h('p', {class: 'msg'}, 'Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.')],
+    actions: [primary('Import pairing file', () => { closeLocal(); go('tools/pairing'); }, {icon: 'file'}),
+              closing('I understand', closeLocal)]})});
 }
 
 // Ann: the same card as the install page's requirement cards, under
@@ -1656,7 +1670,7 @@ async function turnOnHotspot() {
 // Turn on hotspot tip setting), and this card honours it too. Where
 // a requirement card already says the same state, this one stays
 // away so the two never repeat.
-const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['hotspot', 'warning'],
+const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['link', 'warning'],
   'Loopback needs Airplane Mode': ['airplane', 'warning'], 'Loopback is off': ['link', 'warning'],
   'Loopback not connected': ['wifi', 'warning'], 'Check pairing file': ['warn', 'negative']};
 // Where a state can be fixed in siboot V, a jump button beside
@@ -2521,7 +2535,7 @@ function requirement() {
     // Check again, which the Loopback card below keeps.
     if (d.direct) {
       if (hotspotTipOff() || ui.noteDismissed === 'Direct needs hotspot') return null;
-      return note('hotspot', 'warning', 'Direct needs hotspot',
+      return note('link', 'warning', 'Direct needs hotspot',
       'Without Wi-Fi, Personal Hotspot can connect directly without Loopback, and nobody has to join it. ' +
       'Tap “Turn on Personal Hotspot” to run the shortcut by hand; turn on “Turn Personal Hotspot on automatically” ' +
       'and it opens when needed.',
@@ -2537,7 +2551,8 @@ function requirement() {
   }
   if (d.reach === 'loopback') {
     return note('link', 'warning', 'Turn on Loopback', WHY_LOOPBACK,
-      [secondary('Set up Loopback', loopbackLocal, {small: true, icon: 'link'}), again]);
+      [secondary('Set up Loopback', loopbackLocal, {small: true, icon: 'link'}),
+       secondary('Set up direct connection', directLocal, {small: true, icon: 'bolt'})]);
   }
   if (d.reach === 'failed') {
     return note('warn', 'negative', 'Couldn’t connect to this iPhone', TRY_OTHER,
@@ -5186,7 +5201,7 @@ function mobilePopup(q) {
   // after adding the shortcut) carries on underneath and still closes
   // the popup by itself. Cancel stays the way out to the backup.
   const missing = q.stage === 'hotspot' && q.shortcut_missing;
-  return popup({icon: q.stage === 'airplane_on' ? 'airplane' : q.stage === 'hotspot' ? 'hotspot' : 'antenna',
+  return popup({icon: q.stage === 'airplane_on' ? 'airplane' : q.stage === 'hotspot' ? 'link' : 'antenna',
     tone: 'warning', title: q.title,
     cls: q.center ? 'centered' : null,
     body: [para(q.message, 'lead'), (q.notes || []).map(n => para(n)), steps(q.steps),

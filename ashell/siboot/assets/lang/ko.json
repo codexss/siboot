@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "개인용 핫스팟을 켜려면 이 단축어가 필요한데 아직 추가되지 않았습니다.",
  "Turn on hotspot tip": "핫스팟 켜기 팁",
  "Never show again": "다시 표시하지 않음",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically”가 켜져 있습니다. 닫으면 이 팁은 다시 표시되지 않습니다. 되돌리려면 설정 › iPhone에서 “Turn Personal Hotspot on automatically” 아래의 “핫스팟 켜기 팁” 스위치를 사용하세요."
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically”가 켜져 있습니다. 닫으면 이 팁은 다시 표시되지 않습니다. 되돌리려면 설정 › iPhone에서 “Turn Personal Hotspot on automatically” 아래의 “핫스팟 켜기 팁” 스위치를 사용하세요.",
+ "Set up direct connection": "직접 연결 설정",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "Loopback 없는 직접 연결에는 Lockdown 기록이 있는 페어링 파일이 필요합니다.",
+ "On a computer, open iLoader and connect this iPhone.": "컴퓨터에서 iLoader를 열고 이 iPhone을 연결하세요.",
+ "No sign-in needed. Open Manage Pairing File.": "로그인할 필요가 없습니다. Manage Pairing File을 여세요.",
+ "Export the pairing file and save it to this iPhone.": "페어링 파일을 내보내 이 iPhone에 저장하세요.",
+ "Come back to siboot V and import it.": "siboot V로 돌아와 가져오세요.",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "가져온 뒤 Wi-Fi에 연결하거나 개인용 핫스팟을 켜면 Loopback 없이 직접 연결할 수 있습니다."
 }

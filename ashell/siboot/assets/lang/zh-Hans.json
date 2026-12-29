@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "开启热点需要这个快捷指令，现在还没添加。",
  "Turn on hotspot tip": "开启热点提示",
  "Never show again": "永不提示",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "已开启自动开启热点。关闭后此提示永不再提醒。恢复提示在设置 › iPhone，开启热点提示开关在自动开启热点下面。"
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "已开启自动开启热点。关闭后此提示永不再提醒。恢复提示在设置 › iPhone，开启热点提示开关在自动开启热点下面。",
+ "Set up direct connection": "设置直连",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "有 Lockdown 记录才能免回环直连。",
+ "On a computer, open iLoader and connect this iPhone.": "电脑打开 iLoader，连接手机。",
+ "No sign-in needed. Open Manage Pairing File.": "不用登录，点配对文件管理。",
+ "Export the pairing file and save it to this iPhone.": "导出配对文件，保存到手机。",
+ "Come back to siboot V and import it.": "回到 siboot V 导入。",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "导入后连 Wi-Fi 或开个人热点，就能免回环。"
 }

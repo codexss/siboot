@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Per attivare l’hotspot personale serve questo comando rapido, non ancora aggiunto.",
  "Turn on hotspot tip": "Suggerimento per attivare l’hotspot",
  "Never show again": "Non mostrare più",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” è attivo. Chiudi e il suggerimento non verrà più mostrato. Per ripristinarlo, usa l’interruttore “Suggerimento per attivare l’hotspot” in Impostazioni › iPhone, sotto “Turn Personal Hotspot on automatically”."
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” è attivo. Chiudi e il suggerimento non verrà più mostrato. Per ripristinarlo, usa l’interruttore “Suggerimento per attivare l’hotspot” in Impostazioni › iPhone, sotto “Turn Personal Hotspot on automatically”.",
+ "Set up direct connection": "Configura connessione diretta",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "La connessione diretta senza Loopback richiede un file di abbinamento con un record Lockdown.",
+ "On a computer, open iLoader and connect this iPhone.": "Su un computer, apri iLoader e collega questo iPhone.",
+ "No sign-in needed. Open Manage Pairing File.": "Non serve accedere. Apri Manage Pairing File.",
+ "Export the pairing file and save it to this iPhone.": "Esporta il file di abbinamento e salvalo su questo iPhone.",
+ "Come back to siboot V and import it.": "Torna in siboot V e importalo.",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "Una volta importato, connettiti al Wi-Fi o attiva l’hotspot personale per collegarti direttamente senza Loopback."
 }

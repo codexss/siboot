@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Ativar o Acesso Pessoal precisa deste atalho, que ainda não foi adicionado.",
  "Turn on hotspot tip": "Dica para ativar o ponto de acesso",
  "Never show again": "Nunca mostrar de novo",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” está ativado. Feche isto e a dica nunca mais aparecerá. Para trazê-la de volta, use o interruptor “Dica para ativar o ponto de acesso” em Ajustes › iPhone, abaixo de “Turn Personal Hotspot on automatically”."
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” está ativado. Feche isto e a dica nunca mais aparecerá. Para trazê-la de volta, use o interruptor “Dica para ativar o ponto de acesso” em Ajustes › iPhone, abaixo de “Turn Personal Hotspot on automatically”.",
+ "Set up direct connection": "Configurar conexão direta",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "A conexão direta sem Loopback precisa de um arquivo de pareamento com um registro Lockdown.",
+ "On a computer, open iLoader and connect this iPhone.": "Em um computador, abra o iLoader e conecte este iPhone.",
+ "No sign-in needed. Open Manage Pairing File.": "Não é preciso entrar. Abra Manage Pairing File.",
+ "Export the pairing file and save it to this iPhone.": "Exporte o arquivo de pareamento e salve-o neste iPhone.",
+ "Come back to siboot V and import it.": "Volte ao siboot V e importe-o.",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "Depois de importar, conecte-se ao Wi-Fi ou ative o Acesso Pessoal para conectar diretamente sem Loopback."
 }

@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Bật Điểm truy cập cá nhân cần phím tắt này, và nó chưa được thêm.",
  "Turn on hotspot tip": "Mẹo bật điểm phát sóng",
  "Never show again": "Không hiển thị nữa",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” đang bật. Đóng lại thì mẹo này sẽ không hiển thị nữa. Để hiện lại, dùng công tắc “Mẹo bật điểm phát sóng” trong Cài đặt › iPhone, bên dưới “Turn Personal Hotspot on automatically”."
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "“Turn Personal Hotspot on automatically” đang bật. Đóng lại thì mẹo này sẽ không hiển thị nữa. Để hiện lại, dùng công tắc “Mẹo bật điểm phát sóng” trong Cài đặt › iPhone, bên dưới “Turn Personal Hotspot on automatically”.",
+ "Set up direct connection": "Thiết lập kết nối trực tiếp",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "Kết nối trực tiếp không cần Loopback cần tệp ghép nối có bản ghi Lockdown.",
+ "On a computer, open iLoader and connect this iPhone.": "Trên máy tính, mở iLoader và kết nối iPhone này.",
+ "No sign-in needed. Open Manage Pairing File.": "Không cần đăng nhập. Mở Manage Pairing File.",
+ "Export the pairing file and save it to this iPhone.": "Xuất tệp ghép nối và lưu vào iPhone này.",
+ "Come back to siboot V and import it.": "Quay lại siboot V và nhập tệp đó.",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "Sau khi nhập, hãy kết nối Wi-Fi hoặc bật Điểm truy cập cá nhân để kết nối trực tiếp mà không cần Loopback."
 }

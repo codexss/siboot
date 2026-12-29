@@ -815,12 +815,15 @@ class Page(unittest.TestCase):
         self.assertIn(".req.note .btns { align-self: stretch; justify-content: center; }", page)
         self.assertIn(".req.note .btns .btn { max-width: 100%; }", page)
         self.assertIn("secondary('Check again', () => act('check', {backup: true}, true)", page)
-        # Ann: its title icon is SF Symbols' personalhotspot, the two
-        # chain links, not Wi-Fi.
-        self.assertIn("hotspot: 'M7 8h3a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8z"
-                      "M14 8h3a4 4 0 0 1 0 8h-3a4 4 0 0 1 0-8z'", page)
-        self.assertIn("note('hotspot', 'warning', 'Direct needs hotspot'", page)
-        self.assertIn("'Direct needs hotspot': ['hotspot', 'warning']", page)
+        # Ann: the hotspot tip's icon is the chain (link) the Loopback
+        # popup uses; the two side-by-side rings read as ugly.
+        self.assertNotIn("hotspot: 'M7 8h3a4", page)
+        self.assertNotIn("icon: 'hotspot'", page)
+        self.assertIn("note('link', 'warning', 'Direct needs hotspot'", page)
+        self.assertIn("'Direct needs hotspot': ['link', 'warning']", page)
+        self.assertIn("popup({icon: 'link', tone: 'warning', title: 'Never show again'", page)
+        self.assertIn("popup({icon: 'link', tone: 'warning', title: HOTSPOT_MISSING[0]", page)
+        self.assertIn("q.stage === 'hotspot' ? 'link'", page)
         self.assertIn("primary('Turn on Personal Hotspot', turnOnHotspot, {small: true, icon: 'wifi', disabled: ui.hotspotTurning})", page)
         # Ann: the button cried missing while the hotspot was on -- it
         # trusted openurl's page-switched report. It now goes through
@@ -870,6 +873,30 @@ class Page(unittest.TestCase):
             self.assertIn('"hotspot_tip": True', f.read())
         self.assertIn("note('wifi', 'warning', 'Join Wi-Fi',", page)
         self.assertIn("'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again])", page)
+
+    def test_turn_on_loopback_offers_set_up_direct_connection(self):
+        # Ann: no Lockdown record, the Turn on Loopback card's second
+        # button is Set up direct connection (bolt), opening a popup
+        # that says where a Lockdown pairing file comes from (iLoader
+        # on a computer, no sign-in, export, import here) instead of
+        # Check again. Join Wi-Fi / Couldn't connect keep Check again.
+        # The popup's Import pairing file jumps to Tools › Pairing;
+        # I understand just closes it.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        req = page.split("function requirement()")[1].split("function surface()")[0]
+        self.assertIn("[secondary('Set up Loopback', loopbackLocal, {small: true, icon: 'link'}),\n"
+                      "       secondary('Set up direct connection', directLocal, {small: true, icon: 'bolt'})]", req)
+        self.assertIn("popup({icon: 'bolt', title: 'Set up direct connection'", page)
+        for words in ("Direct connection without Loopback needs a pairing file with a Lockdown record.",
+                      "On a computer, open iLoader and connect this iPhone.",
+                      "No sign-in needed. Open Manage Pairing File.",
+                      "Export the pairing file and save it to this iPhone.",
+                      "Come back to siboot V and import it.",
+                      "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback."):
+            self.assertIn(words, page)
+        self.assertIn("actions: [primary('Import pairing file', () => { closeLocal(); go('tools/pairing'); }, {icon: 'file'}),\n"
+                      "              closing('I understand', closeLocal)]})});", page)
 
     def test_the_seal_icon_is_lucides_round_badge_check(self):
         # Ann: the hand-drawn seal read as a sharp-cornered ellipse.

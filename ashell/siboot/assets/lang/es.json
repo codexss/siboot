@@ -1629,5 +1629,12 @@
  "Turning Personal Hotspot on needs this shortcut, and it isn't added yet.": "Activar el punto de acceso personal necesita este atajo y aún no está añadido.",
  "Turn on hotspot tip": "Aviso para activar el punto de acceso",
  "Never show again": "No mostrar nunca",
- "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "«Turn Personal Hotspot on automatically» está activado. Cierra esto y el aviso no volverá a mostrarse. Para recuperarlo, usa el interruptor «Aviso para activar el punto de acceso» en Ajustes › iPhone, debajo de «Turn Personal Hotspot on automatically»."
+ "Turn Personal Hotspot on automatically is on. Close this and the tip will never show again. To bring it back, use the Turn on hotspot tip switch in Settings › iPhone, below Turn Personal Hotspot on automatically.": "«Turn Personal Hotspot on automatically» está activado. Cierra esto y el aviso no volverá a mostrarse. Para recuperarlo, usa el interruptor «Aviso para activar el punto de acceso» en Ajustes › iPhone, debajo de «Turn Personal Hotspot on automatically».",
+ "Set up direct connection": "Configurar conexión directa",
+ "Direct connection without Loopback needs a pairing file with a Lockdown record.": "La conexión directa sin Loopback necesita un archivo de emparejamiento con un registro Lockdown.",
+ "On a computer, open iLoader and connect this iPhone.": "En un ordenador, abre iLoader y conecta este iPhone.",
+ "No sign-in needed. Open Manage Pairing File.": "No hace falta iniciar sesión. Abre Manage Pairing File.",
+ "Export the pairing file and save it to this iPhone.": "Exporta el archivo de emparejamiento y guárdalo en este iPhone.",
+ "Come back to siboot V and import it.": "Vuelve a siboot V e impórtalo.",
+ "Once imported, join Wi-Fi or turn on Personal Hotspot to connect directly without Loopback.": "Una vez importado, conéctate a Wi-Fi o activa el punto de acceso personal para conectarte directamente sin Loopback."
 }
