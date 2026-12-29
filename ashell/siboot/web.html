@@ -466,6 +466,9 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 .task.ok { border-color: rgb(var(--positive-rgb) / .4); background: rgb(var(--positive-rgb) / .07); }
 .task.bad { border-color: rgb(var(--negative-rgb) / .45); background: rgb(var(--negative-rgb) / .06); }
 .task .line { display: flex; gap: 10px; align-items: flex-start; }
+/* Ann: while a task runs, its spinner and Cancel sit in the middle of
+   the two text lines, not up against the title. */
+.task.running .line { align-items: center; }
 .task .line > .icon { width: 20px; height: 20px; margin-top: 1px; }
 .task .msg { font-size: 15px; overflow-wrap: anywhere; }
 /* Ann: the developer portal loading lines sit in the middle, spinner and all. */
@@ -1938,16 +1941,24 @@ function startPip(kind) {
   pipWanted = kind; pipSince = Date.now(); pipWentHidden = false; pipSeen = false;
   pipDraw(); toPip(); pipVid.play().catch(() => {});
 }
+/** Out of Picture in Picture and out of the full-screen player alike:
+ * coming back to a-Shell can turn one into the other before the wait
+ * is seen to be over, and stopping only Picture in Picture then left
+ * the full-screen player sitting over the page. */
+function leavePip() {
+  try {
+    if (pipVid.webkitPresentationMode && pipVid.webkitPresentationMode !== 'inline') pipVid.webkitSetPresentationMode('inline');
+    else if (document.pictureInPictureElement === pipVid && document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {});
+  } catch (e) { /* gone already */ }
+}
 function stopPip() {
   if (!pipWanted) return;
   pipWanted = '';
   pipVid.pause();
-  try {
-    if (inPip()) {
-      if (pipVid.webkitPresentationMode === 'picture-in-picture') pipVid.webkitSetPresentationMode('inline');
-      else if (document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {});
-    }
-  } catch (e) { /* gone already */ }
+  leavePip();
+  // The system can still be mid-turn from Picture in Picture to full
+  // screen: look once more shortly, unless a new wait has begun.
+  setTimeout(() => { if (!pipWanted) { pipVid.pause(); leavePip(); } }, 400);
   render();
 }
 function inPip() {
@@ -2113,6 +2124,7 @@ function render() {
   const r = ui.route;
   const entering = built !== r;
   const fromSettings = !!built && built.startsWith('settings');
+  const fromWaiting = !built || built === 'waiting';
   if (entering) {
     const dir = built === 'waiting' || built === null ? 'fade' : direction(built, r);
     // What was done on the portal's pages isn't said again once they've been left.
@@ -2150,6 +2162,10 @@ function render() {
   // Settings shows the backup connection's state: checked as the tab opens
   // (not from its own subpages), since a working direct connection skips it.
   if (entering && r === 'settings' && !fromSettings && !busy()) act('check', {backup: true}, true);
+  // Ann: coming back to Install checks the connection at once, instead of
+  // waiting for the 30-second poll to show whether loopback/direct is up.
+  // The first opening is already checked at start, so it isn't asked twice.
+  if (entering && r === 'install' && !fromWaiting && !busy()) act('check', null, true);
   if (entering && r === 'tools/side') side('look', null, true).then(j => { ui.side.net = j; render(); });
   const J = JSON.stringify;
   const jobs = [];
@@ -2958,7 +2974,7 @@ function taskBox(tool) {
   const dismiss = () => { S.task = null; render(); act('dismiss'); };
   if (t.running) {
     const stoppable = ['pairing', 'jit', 'location', 'install', 'about', 'signing'].includes(tool);
-    return h('div', {class: tool === 'portal' ? 'task centered' : 'task', 'data-k': 'task'}, h('div', {class: 'line'}, spinner(), h('div', {class: 'grow text'},
+    return h('div', {class: tool === 'portal' ? 'task running centered' : 'task running', 'data-k': 'task'}, h('div', {class: 'line'}, spinner(), h('div', {class: 'grow text'},
       h('div', {class: 'strong'}, t.title), t.status && h('div', {class: 'meta'}, t.status)),
       stoppable && secondary('Cancel', () => act('cancel_task'), {small: true})), t.progress != null && bar(t.progress));
   }

@@ -948,6 +948,24 @@ class Page(unittest.TestCase):
         self.assertNotIn("Pair with siboot”", zh)
         self.assertNotIn("Pair with siboot (Side by Side)", zh)
 
+    def test_stopping_picture_in_picture_also_closes_full_screen(self):
+        # Ann: pairing done, back in siboot V, the full-screen player
+        # sat over the page. Coming back turns Picture in Picture
+        # into full screen before the wait is seen to be over, and
+        # stopPip only left picture-in-picture, so full screen
+        # stayed. It leaves any non-inline mode now, and looks once
+        # more shortly in case the system was still mid-turn —
+        # unless a new wait has begun by then.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("function leavePip() {", page)
+        self.assertIn("pipVid.webkitPresentationMode !== 'inline'", page)
+        self.assertIn("pipVid.webkitSetPresentationMode('inline')", page)
+        self.assertNotIn("if (pipVid.webkitPresentationMode === 'picture-in-picture') "
+                         "pipVid.webkitSetPresentationMode('inline')", page)
+        self.assertIn("setTimeout(() => { if (!pipWanted) { pipVid.pause(); leavePip(); } }, 400);",
+                      page)
+
     def test_connection_notes_only_on_install_expiry_everywhere(self):
         # Ann: a reminder card like the install page's requirement
         # cards. The six connection states that need something done
@@ -1084,6 +1102,30 @@ class Page(unittest.TestCase):
         self.assertIn("const hideBtns = t && (t.running || (!t.error && t.result));", page)
         self.assertIn("!hideBtns && h('div', {class: 'btns right'}", page)
         self.assertEqual(page.count("updateBanner)"), 2)
+
+    def test_coming_back_to_install_checks_the_connection_at_once(self):
+        # Ann: coming back to Install checks the connection at once
+        # instead of waiting for the 30-second poll. No download
+        # progress bar for now: it would make the task box taller.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertNotIn("progress-row", page)
+        self.assertNotIn("progress-pct", page)
+        self.assertIn("if (entering && r === 'install' && !fromWaiting && !busy()) act('check', null, true);", page)
+
+    def test_a_running_tasks_spinner_and_cancel_sit_in_the_middle(self):
+        # Ann: in the update task box the spinner and the Cancel
+        # button hugged the title line while the status sat below
+        # them. A running task's line centres them against both
+        # text lines; a finished task keeps its icon up top, where
+        # a long result or error reads from.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn(".task .line { display: flex; gap: 10px; align-items: flex-start; }", page)
+        self.assertIn(".task.running .line { align-items: center; }", page)
+        self.assertIn("class: tool === 'portal' ? 'task running centered' : 'task running'", page)
+        self.assertIn("h('div', {class: 'line'}, spinner(), h('div', {class: 'grow text'},", page)
+        self.assertIn("stoppable && secondary('Cancel', () => act('cancel_task'), {small: true})", page)
 
     def test_the_top_note_card_fades_in_and_out_in_place(self):
         # Ann: the reminder/requirement card at the top came in
