@@ -1528,8 +1528,9 @@ async function turnOnHotspot() {
               closing('Cancel', closeLocal)]})});
 }
 
-// Ann: the same card as the install page's requirement cards, at the top
-// of every page, for the six states that need something done — title and
+// Ann: the same card as the install page's requirement cards, under
+// every page's big title and above its content (the requirement card
+// sits in the same place on Install), for the six states that need something done — title and
 // explanation are the ? help's own words — and for apps expiring soon,
 // from the local install records. One at a time, nothing stacks: a bad
 // connection wins over expiring apps, because refreshing needs the
@@ -2005,10 +2006,10 @@ function render() {
     built = r;
     if (!withinPortal) ui.search = {};
     if (r !== 'settings' && !ui.about) ui.acctList = false;
-    if (r === 'install') skeleton(['top', 'note', 'header', 'update', 'app', 'req', 'surface', 'advanced', 'footer'], dir);
-    else if (r === 'tools') skeleton(['top', 'note', 'title', 'grid'], dir);
-    else if (r === 'settings') skeleton(['top', 'note', 'header', 'body', 'footer'], dir);
-    else skeleton(['top', 'note', 'header', 'body'], dir);
+    if (r === 'install') skeleton(['top', 'header', 'note', 'req', 'update', 'app', 'surface', 'advanced', 'footer'], dir);
+    else if (r === 'tools') skeleton(['top', 'title', 'note', 'grid'], dir);
+    else if (r === 'settings') skeleton(['top', 'header', 'note', 'update', 'body', 'footer'], dir);
+    else skeleton(['top', 'header', 'note', 'body'], dir);
   }
   // The portal's lists are cached: shown as they are, read again behind
   // the page as it opens — unless they were read whole in the last 90
@@ -2057,8 +2058,8 @@ function render() {
   } else if (r === 'settings') {
     const page = settingsPage();
     fill('top', 'top' + busy(), topBar);
-    fill('header', J([S.update, S.update && taskFor('about'), S.update && busy()]),
-         () => [h('h1', {class: 'page-title'}, 'Settings'), updateBanner()]);
+    fill('header', 'header', () => h('h1', {class: 'page-title'}, 'Settings'));
+    fill('update', J([S.update, S.update && taskFor('about'), S.update && busy()]), updateBanner);
     fill('body', J(page.of), page.body);
     fill('footer', 'footer', () => h('p', {class: 'footer'}, 'By FrizzleM · siboot V maintained by vaeann'));
   } else if (r === 'about' || r === 'about/notes') {

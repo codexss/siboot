@@ -837,7 +837,15 @@ class Page(unittest.TestCase):
         self.assertIn("secondary('Refresh now', () => go('myapps')", page)
         self.assertIn("ui.expiryDismissed = soon; render();", page)
         self.assertIn("expiringApps(), ui.expiryDismissed", page)
-        self.assertEqual(page.count("'top', 'note'"), 4)
+        # Ann: the card sits under the page's big title and above its
+        # content on every page — Install's requirement card in the
+        # same place — never above the title pushing it down. An
+        # empty slot takes no room, so no card leaves the title put.
+        self.assertIn("['top', 'header', 'note', 'req', 'update', 'app'", page)
+        self.assertIn("['top', 'title', 'note', 'grid']", page)
+        self.assertIn("['top', 'header', 'note', 'update', 'body', 'footer']", page)
+        self.assertIn("['top', 'header', 'note', 'body']", page)
+        self.assertNotIn("'top', 'note'", page)
         self.assertIn("fill('note', J([S.device.paired, S.device.reach", page)
 
     def test_about_and_the_portal_are_full_screen_pages(self):
