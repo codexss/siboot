@@ -720,10 +720,98 @@ class Page(unittest.TestCase):
         self.assertIn('id="collapse-all"', page)
         self.assertIn("ui.route === 'settings' && ui.portal === null && !ui.about", page)
         self.assertIn("settingsUnfolded() && window.scrollY > 160", page)
-        self.assertIn("ui.iphoneOpen = ui.lookOpen = ui.aniOpen = ui.cmdOpen = ui.dlOpen = ui.aboutOpen = false", page)
+        self.assertIn("ui.iphoneOpen = ui.lookOpen = ui.aniOpen = ui.cmdOpen = ui.dlOpen = false", page)
         self.assertIn("ui.log = null", page)
         self.assertIn("window.scrollTo({top: 0", page)
         self.assertIn("bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 18px)", page)
+        # Ann picked the frosted round button with the two chevrons facing
+        # each other (down over up), over the solid theme-color disc.
+        self.assertIn("background: rgb(var(--raised-c) / .78); color: var(--accent);", page)
+        self.assertIn("backdrop-filter: saturate(180%) blur(20px)", page)
+        self.assertIn('d="M6 4.5l6 6 6-6M6 19.5l6-6 6 6"', page)
+        # The disc stays 52px; the chevrons sit smaller inside it.
+        self.assertIn("#collapse-all .icon { width: 19px; height: 19px;", page)
+
+    def test_the_connection_state_has_a_help_mark(self):
+        # Ann: a ? after the short connection state opens what it means,
+        # one explanation per state, closed with Got it. The folded entry
+        # keeps just the short state.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("reachRow(d),", page)
+        self.assertIn("entryHead('phone', 'iPhone', reachText(d)", page)
+        self.assertIn("class: 'reach-help'", page)
+        self.assertIn("icon('help')", page)
+        self.assertIn("primary('Got it', closeLocal)", page)
+        self.assertEqual(page.count("seconds idle"), 1)
+
+    def test_the_log_actions_are_icon_only(self):
+        # Ann: refresh/copy/delete in the log head lose the button frame,
+        # icon only like the fold chevron beside them; tap area, the
+        # spinning refresh and the delete confirm stay.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn(".log-actions .btn.small { width: 36px; min-height: 36px; padding: 0; border: 0; background: none;",
+                      page)
+        self.assertIn(".log-actions .btn.small.danger { color: var(--negative); }", page)
+        self.assertIn("cls: ui.logLoading ? 'spinning' : ''", page)
+        self.assertIn("localPopup({title: 'Delete the log?'", page)
+
+    def test_the_version_card_is_always_open(self):
+        # Ann: the version group does not fold; its three buttons show
+        # straight away, no chevron, and collapse-all leaves it alone.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("card(sectionTitle('power', raw('siboot V ' + S.version))", page)
+        self.assertNotIn("aboutOpen", page)
+        self.assertIn("secondary('Check for updates', () => act('update'), {disabled: busy()}),\n"
+                      "        secondary('Add to Home Screen'", page)
+        self.assertIn("secondary('Quit siboot V', quitPopup", page)
+
+    def test_requirement_card_buttons_are_centred(self):
+        # Ann: the four install-page requirement cards centre their
+        # buttons; wording and actions stay as they were.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("class: 'req note'", page)
+        self.assertIn(".req.note .btns { align-self: stretch; justify-content: center; margin-top: 4px; }", page)
+        self.assertIn(".req.note .btns .btn { max-width: 100%; }", page)
+        self.assertIn("secondary('Check again', () => act('check', {backup: true}, true)", page)
+
+    def test_the_status_note_card_is_on_every_page(self):
+        # Ann: a reminder card like the install page's requirement cards
+        # at the top of every page for the six states that need something
+        # done, one at a time, gone when the state is good. “I understand”
+        # closes it for that state only — another state shows again, a
+        # restart shows it again, and there is no never-show. On Install
+        # it stays away where a requirement card already says the state.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        for title in ("Pair first", "Direct needs hotspot", "Loopback needs Airplane Mode",
+                      "Loopback is off", "Loopback not connected", "Check pairing file"):
+            self.assertIn("'%s': [" % title, page)
+        self.assertNotIn("'Wi-Fi direct': [", page)
+        self.assertNotIn("'Wi-Fi Loopback': [", page)
+        self.assertIn("noteDismissed: null", page)
+        self.assertIn("ui.noteDismissed = title; render();", page)
+        self.assertIn("secondary('I understand'", page)
+        self.assertIn("if (ui.route === 'install' && requirement()) return null;", page)
+        # Jump buttons where the state can be fixed in siboot V; the
+        # hotspot / Airplane Mode / Wi-Fi states have none.
+        self.assertIn("'Pair first': ['Go pair', () => go('tools/pairing')]", page)
+        self.assertIn("'Loopback is off': ['Set up Loopback', () => loopbackLocal()]", page)
+        self.assertIn("'Check pairing file': ['Pair again', () => go('tools/pairing')]", page)
+        self.assertNotIn("'Direct needs hotspot': ['", page.split("const NOTE_JUMP")[1].split("};")[0])
+        # The seventh card: apps expiring within two days (or expired)
+        # in the local install records, behind a bad connection, with
+        # “Refresh now” to My apps and the same dismissal timing.
+        self.assertIn("a.expires && a.expires <= Date.now() / 1000 + 2 * 86400", page)
+        self.assertIn("'Apps expiring soon'", page)
+        self.assertIn("secondary('Refresh now', () => go('myapps')", page)
+        self.assertIn("ui.expiryDismissed = soon; render();", page)
+        self.assertIn("expiringApps(), ui.expiryDismissed", page)
+        self.assertEqual(page.count("'top', 'note'"), 4)
+        self.assertIn("fill('note', J([S.device.paired, S.device.reach", page)
 
     def test_about_and_the_portal_are_full_screen_pages(self):
         # Ann: About and the developer portal are full-screen pages like
@@ -758,7 +846,8 @@ class Page(unittest.TestCase):
             page = f.read()
         self.assertIn("if (c && !up) return [picked, cancelSelection()];", page)
         self.assertIn("class: 'pickrow'", page)
-        self.assertIn("'Install from downloads'", page)
+        self.assertIn("'Local IPA'", page)
+        self.assertIn("'Downloaded'", page)
         self.assertNotIn("'Choose from downloads'", page)
         self.assertIn("kids.push(packageRow(b), cancelSelection())", page)
         self.assertIn("act('custom_clear')", page)

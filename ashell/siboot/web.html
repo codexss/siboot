@@ -182,6 +182,14 @@ a { color: var(--accent); text-decoration: none; }
 .iphone-more .meta { line-height: 1.45; padding: 0 2px; }
 .iphone-more .row .k { flex: none; }
 .iphone-more .row .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Ann: a ? after the connection state opens what that state means. The
+   44 tap area is pulled into the row's padding, and the state drops to
+   15px, so the longest state still fits whole on a 320-wide phone. */
+.iphone-more .row.reach-row .v { font-size: 15px; }
+.reach-help { flex: none; width: 44px; height: 44px; margin: -8px -14px -8px -8px; border: 0; padding: 0;
+              background: none; color: var(--accent); display: grid; place-items: center; }
+.reach-help .icon { width: 22px; height: 22px; }
+.reach-help:active { opacity: .6; }
 .chev { transition: transform .35s var(--ease); }
 [aria-expanded="true"] > .chev { transform: rotate(90deg); }
 
@@ -219,7 +227,7 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .pickrow { display: flex; gap: 8px; }
 .pickrow > .field { flex: 1 1 0; min-width: 0; padding: 10px 12px; gap: 8px; }
-.pickrow .grow { min-width: 0; overflow-wrap: break-word; }
+.pickrow .grow { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .menu { border-radius: 14px; background: var(--raised); border: 1px solid var(--hairline2); overflow: hidden;
         box-shadow: 0 14px 36px rgb(var(--shadow) / .18); transform-origin: top center; }
@@ -262,7 +270,11 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .log-head .log-chev { flex: none; background: none; border: 0; padding: 6px 2px; display: flex; align-items: center; }
 .log-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .log-actions { display: flex; gap: 6px; flex: none; }
-.log-actions .btn.small { width: 36px; min-height: 36px; padding: 0; }
+/* Icon only, no button frame, so they sit with the fold chevron beside
+   them; the 36px tap area stays. */
+.log-actions .btn.small { width: 36px; min-height: 36px; padding: 0; border: 0; background: none;
+                          color: var(--muted); }
+.log-actions .btn.small.danger { color: var(--negative); }
 .log-actions .btn.small .icon { width: 18px; height: 18px; }
 .log-actions .btn.spinning .icon { animation: spin .8s linear infinite; }
 .btn.small.pill { width: auto; min-height: 30px; padding: 0 13px; border-radius: 999px; border-color: transparent;
@@ -368,6 +380,11 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 .req { display: flex; gap: 12px; align-items: flex-start; }
 .req > .icon { width: 26px; height: 26px; margin-top: 1px; }
 .req .text { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+/* Ann: the install-page requirement cards centre their buttons (one
+   alone, two side by side); long labels wrap instead of overflowing. */
+.req.note .text { flex: 1; min-width: 0; }
+.req.note .btns { align-self: stretch; justify-content: center; margin-top: 4px; }
+.req.note .btns .btn { max-width: 100%; }
 
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .step { position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 15px;
@@ -501,17 +518,18 @@ input, textarea { scroll-margin: 88px 0 20px; }
 #collapse-all { position: fixed; z-index: 19; width: 52px; height: 52px; padding: 0;
                 right: max(20px, env(safe-area-inset-right), calc((100vw - 600px) / 2 + 20px));
                 bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 18px);
-                border: 1px solid rgb(var(--tint) / .35); border-radius: 50%;
-                background: var(--blue); color: rgb(var(--onFill-c));
+                border: 1px solid rgb(var(--tint) / .45); border-radius: 50%;
+                background: rgb(var(--raised-c) / .78); color: var(--accent);
+                -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
                 display: grid; place-items: center;
-                box-shadow: 0 12px 28px rgb(var(--shadow) / .28);
+                box-shadow: 0 12px 28px rgb(var(--shadow) / .28), inset 0 1px 0 rgb(255 255 255 / .18);
                 opacity: 0; visibility: hidden; pointer-events: none;
                 transform: translateY(12px) scale(.92);
                 transition: opacity .25s, transform .35s var(--ease), visibility 0s linear .35s; }
 #collapse-all.show { opacity: 1; visibility: visible; pointer-events: auto; transform: none;
                      transition: opacity .25s, transform .35s var(--ease); }
 #collapse-all:active { transform: scale(.94); }
-#collapse-all .icon { width: 25px; height: 25px; stroke-width: 2.2; }
+#collapse-all .icon { width: 19px; height: 19px; stroke-width: 2.2; }
 body.typing #collapse-all { opacity: 0; visibility: hidden; pointer-events: none; }
 
 /* Popups: the backdrop fades; a popup rises in, sinks out, and one that
@@ -678,7 +696,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 <body>
 <main id="view"></main>
 <nav id="tabbar"></nav>
-<button id="collapse-all" type="button" aria-label="Collapse all" aria-hidden="true" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 13.5l6-6 6 6M6 19l6-6 6 6"/></svg></button>
+<button id="collapse-all" type="button" aria-label="Collapse all" aria-hidden="true" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5l6 6 6-6M6 19.5l6-6 6 6"/></svg></button>
 <div id="overlay" role="dialog" aria-modal="true"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="pipwrap" aria-hidden="true"><canvas id="pipcv" width="640" height="352"></canvas><video id="pipvid" muted playsinline webkit-playsinline autopictureinpicture></video></div>
@@ -808,6 +826,7 @@ const ICONS = {
   install: 'M12 4v10M7.5 9.5 12 14l4.5-4.5M4.5 14.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5',
   tools: 'M3.5 9.5h17v10h-17zM9 9.5V7a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 7v2.5M3.5 14h17M10.5 14v1.5h3V14',
   about: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.01',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.2a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.8-1.1 1.7M12 16.8v.01',
   back: 'M14.5 5.5 8 12l6.5 6.5',
   chevron: 'M9.5 5.5 16 12l-6.5 6.5',
   updown: 'M8 9.5l4-4 4 4M8 14.5l4 4 4-4',
@@ -859,6 +878,7 @@ const ICONS = {
   walk: 'M13 5.6A1.3 1.3 0 1 0 13 3a1.3 1.3 0 0 0 0 2.6zM9 21l2.2-5.5M15.3 21l-1.6-4-2.5-1.5 1-6.5-3 1.8L8 14M12.2 9l2 2.8 2.8.7',
   wifi: 'M3.8 9.6a11.6 11.6 0 0 1 16.4 0M6.8 12.8a7.4 7.4 0 0 1 10.4 0M9.8 15.9a3.1 3.1 0 0 1 4.4 0M12 19.2v.01',
   terminal: 'M4 5.5h16v13H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4.5',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2',
 };
 
 /** Four app tiles, for My apps (SideInstaller's square.grid.2x2). */
@@ -1425,12 +1445,12 @@ let S = null;          // siboot's state, as api/state last sent it
 let lost = 0;          // polls in a row siboot didn't answer
 let quit = false;      // quit from this page
 const ui = {
-  route: 'install', about: false, aboutFrom: 'install', portal: null, picker: false, advanced: false, homeHelp: false, iconSaving: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false, iphoneOpen: false, lookOpen: false, aboutOpen: false,
+  route: 'install', about: false, aboutFrom: 'install', portal: null, picker: false, advanced: false, homeHelp: false, iconSaving: false, keptOpen: false, dlOpen: false, aniOpen: false, cmdOpen: false, iphoneOpen: false, lookOpen: false,
   link: '', sourceUrl: '', anisetteUrl: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, logLoading: false, local: null, localId: 0, upload: null, runPopup: false, loaded: {}, importing: false, backupFor: 0,
   search: {}, history: null, unsaved: null, page: '', groups: null, draft: {}, client: null, asking: false, slid: false,
-  custom: null, open: {}, tweak: null, pair: null, checking: false, acctList: false,
+  custom: null, open: {}, tweak: null, pair: null, checking: false, acctList: false, noteDismissed: null, expiryDismissed: 0,
   // Tools › Location: what's typed in its search, what that found, and which way its map shows
   place: {text: '', asking: false, found: null, match: null, way: 0},
   // Tools › Side by Side: its app picker, the address typed, what it knows of the network
@@ -1442,19 +1462,95 @@ const ui = {
 // didn't work; with any other, over Wi-Fi with Loopback on.
 const TRY_OTHER = 'Try the other network first: Personal Hotspot if you’re on Wi-Fi, or Wi-Fi if you’re on Personal Hotspot.';
 const WHY_LOOPBACK = 'iOS only lets siboot V connect to this iPhone through a loopback VPN. You set it up once.';
-// Ann's nine states, route first and what to do after the dot: the pairing
-// file's lockdown record (`d.direct`) decides the no-VPN states, the rest are
-// Loopback's. Before the first look it's grey and guesses nothing.
-const reachStatus = d => !d.paired ? ['Not paired yet · pair first', 'muted']
-  : !d.reach ? ['Checking connection', 'muted']
-  : d.reach === 'direct' ? ['Direct connection works · on Wi-Fi', 'positive']
-  : d.reach === 'backup' && d.mobile ? ['Loopback works · on mobile data, turn on Airplane Mode', 'warning']
-  : d.reach === 'backup' ? ['Loopback works · on Wi-Fi', 'positive']
-  : d.reach === 'network' && d.direct ? ['No-VPN connection · on mobile data alone, turn on Personal Hotspot', 'warning']
-  : d.reach === 'network' ? ['Loopback not connected · not on Wi-Fi', 'warning']
-  : d.reach === 'loopback' ? ['Loopback is off · turn Loopback on', 'negative']
-  : ['Connection failed · check the pairing file', 'negative'];
+// Ann's nine short states: the pairing file's lockdown record (`d.direct`)
+// decides the no-VPN states, the rest are Loopback's. Before the first look
+// it's grey and guesses nothing.
+const reachStatus = d => !d.paired ? ['Pair first', 'muted',
+    'Not paired with this iPhone yet. Pair first so siboot V can connect to it.']
+  : !d.reach ? ['Checking connection', 'muted',
+    'Checking whether siboot V can reach this iPhone. Wait a moment.']
+  : d.reach === 'direct' ? ['Wi-Fi direct', 'positive',
+    'On Wi-Fi, so siboot V can connect directly without Loopback software.']
+  : d.reach === 'backup' && d.mobile ? ['Loopback needs Airplane Mode', 'warning',
+    'Loopback is ready. When installing or refreshing, siboot V will ask you to turn on Airplane Mode; follow the prompt.']
+  : d.reach === 'backup' ? ['Wi-Fi Loopback', 'positive',
+    'On Wi-Fi and Loopback is ready. Installing and refreshing work as usual.']
+  : d.reach === 'network' && d.direct ? ['Direct needs hotspot', 'warning',
+    'On cellular only. Turn on Personal Hotspot to connect directly without Loopback; the hotspot turns itself off after 90 seconds idle. Or turn on “Turn Personal Hotspot on automatically” so it opens when needed.']
+  : d.reach === 'network' ? ['Loopback not connected', 'warning',
+    'Not on Wi-Fi yet. Loopback works once Wi-Fi is connected.']
+  : d.reach === 'loopback' ? ['Loopback is off', 'negative',
+    'Loopback software is off. Turn it on to connect.']
+  : ['Check pairing file', 'negative',
+    'The connection failed. The pairing file may be wrong; import it again or pair again.'];
 const reachText = d => reachStatus(d)[0];
+/** Settings › iPhone's connection row: the state, and a ? that says what it means. */
+const reachRow = d => {
+  const [text, , help] = reachStatus(d);
+  return h('div', {class: 'row reach-row', 'data-k': 'Connection'},
+    h('span', {class: 'k short'}, 'Connection'), h('span', {class: 'v'}, text),
+    h('button', {class: 'reach-help', type: 'button', 'aria-label': text,
+                 onclick: () => localPopup({build: () => popup({icon: 'help', title: text,
+                   body: h('p', {class: 'msg'}, help),
+                   actions: primary('Got it', closeLocal)})})}, icon('help')));
+};
+
+// Ann: the same card as the install page's requirement cards, at the top
+// of every page, for the six states that need something done — title and
+// explanation are the ? help's own words — and for apps expiring soon,
+// from the local install records. One at a time, nothing stacks: a bad
+// connection wins over expiring apps, because refreshing needs the
+// connection first; once that card is understood, the expiry card shows.
+// Gone when the state is good, and “I understand” closes it for this
+// state only: another state shows again, and a restart (fresh ui) shows
+// it again. No never-show. On Install, where a requirement card already
+// says the same state, this one stays away so the two never repeat.
+const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['wifi', 'warning'],
+  'Loopback needs Airplane Mode': ['airplane', 'warning'], 'Loopback is off': ['link', 'warning'],
+  'Loopback not connected': ['wifi', 'warning'], 'Check pairing file': ['warn', 'negative']};
+// Where a state can be fixed in siboot V, a jump button beside
+// “I understand”; the rest are fixed in system settings, so no jump.
+const NOTE_JUMP = {'Pair first': ['Go pair', () => go('tools/pairing')],
+  'Loopback is off': ['Set up Loopback', () => loopbackLocal()],
+  'Check pairing file': ['Pair again', () => go('tools/pairing')]};
+/** Apps in the local install records expiring within two days, or already
+ *  expired; an unknown expiry (0) doesn't count. */
+const expiringApps = () => (S.installed || [])
+  .filter(a => a.expires && a.expires <= Date.now() / 1000 + 2 * 86400).length;
+function statusNote() {
+  if (!S || S.run.running) return null;
+  const [title, , help] = reachStatus(S.device);
+  // A definite new state ends the dismissal; the in-between checking
+  // state doesn't, so a flicker through it can't bring the card back.
+  if (title !== 'Checking connection' && ui.noteDismissed && ui.noteDismissed !== title) ui.noteDismissed = null;
+  const soon = expiringApps();
+  if (!soon) ui.expiryDismissed = 0;
+  const note = (look, head, text, ...buttons) => card(h('div', {class: 'req note'},
+    icon(look[0], look[1]), h('div', {class: 'text'},
+      h('div', {class: 'strong'}, head), meta(text), h('div', {class: 'btns'}, buttons))));
+  const look = NOTE_LOOK[title];
+  if (look) {
+    // On Install the requirement card already says it, and the expiry
+    // card waits behind it too: one card at a time.
+    if (ui.route === 'install' && requirement()) return null;
+    if (ui.noteDismissed !== title) {
+      const jump = NOTE_JUMP[title];
+      return note(look, title, help,
+        jump && secondary(jump[0], jump[1], {small: true}),
+        secondary('I understand', () => { ui.noteDismissed = title; render(); }, {small: true}));
+    }
+  }
+  // While the connection is still being checked the expiry card waits,
+  // so it can't flash up and be replaced by a connection card.
+  if (title === 'Checking connection' || !soon || soon <= ui.expiryDismissed) return null;
+  // My apps already says it in its header, with the refresh buttons.
+  if (ui.route === 'myapps') return null;
+  return note(['clock', 'warning'], 'Apps expiring soon',
+    soon === 1 ? "1 app expires within 2 days or has expired, and then won't open. Refresh it in My apps."
+               : soon + " apps expire within 2 days or have expired, and then won't open. Refresh them in My apps.",
+    secondary('Refresh now', () => go('myapps'), {small: true}),
+    secondary('I understand', () => { ui.expiryDismissed = soon; render(); }, {small: true}));
+}
 
 const busy = () => !!(S && (S.run.running || (S.task && S.task.running)));
 /** 设置页「检查连接」：按钮转圈禁用，真查免回环和本机回环两条路，查完报一句结果。 */
@@ -1878,10 +1974,10 @@ function render() {
     built = r;
     if (!withinPortal) ui.search = {};
     if (r !== 'settings' && !ui.about) ui.acctList = false;
-    if (r === 'install') skeleton(['top', 'header', 'update', 'app', 'req', 'surface', 'advanced', 'footer'], dir);
-    else if (r === 'tools') skeleton(['top', 'title', 'grid'], dir);
-    else if (r === 'settings') skeleton(['top', 'header', 'body', 'footer'], dir);
-    else skeleton(['top', 'header', 'body'], dir);
+    if (r === 'install') skeleton(['top', 'note', 'header', 'update', 'app', 'req', 'surface', 'advanced', 'footer'], dir);
+    else if (r === 'tools') skeleton(['top', 'note', 'title', 'grid'], dir);
+    else if (r === 'settings') skeleton(['top', 'note', 'header', 'body', 'footer'], dir);
+    else skeleton(['top', 'note', 'header', 'body'], dir);
   }
   // The portal's lists are cached: shown as they are, read again behind
   // the page as it opens — unless they were read whole in the last 90
@@ -1901,6 +1997,8 @@ function render() {
   const J = JSON.stringify;
   const jobs = [];
   const fill = (name, sig, build) => jobs.push([slots[name], sig, build]);
+  fill('note', J([S.device.paired, S.device.reach, S.device.direct, S.device.mobile,
+                  S.self_pair, S.run.running, r, ui.noteDismissed, expiringApps(), ui.expiryDismissed]), statusNote);
   if (r === 'install') {
     fill('top', 'top' + busy(), topBar);
     fill('header', J([S.device, S.self_pair]), installHeader);
@@ -2151,7 +2249,7 @@ function importControl() {
     picked,
     h('div', {class: 'pickrow'},
       h('label', {class: 'field pick', 'data-k': 'choose'}, file, icon('file', 'muted'),
-        h('span', {class: 'grow'}, up ? 'Sending ' + up.name : 'Choose an IPA file'),
+        h('span', {class: 'grow'}, up ? 'Sending ' + up.name : 'Local IPA'),
         up && h('span', {class: 'meta'}, up.pct + '%')),
       !up && keptButton()),
     up && bar(up.pct),
@@ -2169,7 +2267,7 @@ function keptButton() {
   return h('button', {class: 'field pick', type: 'button', 'data-k': 'kept',
                  'aria-expanded': ui.keptOpen ? 'true' : 'false',
                  onclick: () => { ui.keptOpen = !ui.keptOpen; render(); }},
-      icon('install', 'muted'), h('span', {class: 'grow'}, 'Install from downloads'),
+      icon('install', 'muted'), h('span', {class: 'grow'}, 'Downloaded'),
       icon('chevron', 'chev muted'));
 }
 function keptList() {
@@ -2218,7 +2316,7 @@ function sendFile(url, file, shown) {
 function requirement() {
   if (S.run.running) return null;
   const d = S.device;
-  const note = (ic, tone, title, text, ...buttons) => card(h('div', {class: 'req'}, icon(ic, tone), h('div', {class: 'text'},
+  const note = (ic, tone, title, text, ...buttons) => card(h('div', {class: 'req note'}, icon(ic, tone), h('div', {class: 'text'},
     h('div', {class: 'strong'}, title), meta(text), h('div', {class: 'btns'}, buttons))));
   const again = secondary('Check again', () => act('check', {backup: true}, true), {small: true, icon: 'refresh'});
   if (!S.self_pair && !d.paired) {
@@ -3802,7 +3900,7 @@ function settingsPage() {
   }
   const wg = S.loopback.wireguard;
   return {title: 'Settings', body: settingsBody, of: [S.account, S.accounts, S.anisette, S.anisette_servers, S.device, S.downloads,
-    S.settings, S.signing, ui.pair, ui.importing, ui.log, ui.aniOpen, ui.cmdOpen, ui.dlOpen, ui.iphoneOpen, ui.lookOpen, ui.aboutOpen, ui.homeHelp, ui.iconSaving, ui.anisetteUrl,
+    S.settings, S.signing, ui.pair, ui.importing, ui.log, ui.aniOpen, ui.cmdOpen, ui.dlOpen, ui.iphoneOpen, ui.lookOpen, ui.homeHelp, ui.iconSaving, ui.anisetteUrl,
     taskFor('settings'), taskFor('signing'), taskFor('about'), S.version, busy(), ui.acctList,
     wg && wg.error]};
 }
@@ -3811,7 +3909,7 @@ function settingsPage() {
  *  away from the entries' own fold buttons. At the top they are in reach,
  *  so it stays out of the way there; folded, there is nothing for it to do. */
 const settingsUnfolded = () => ui.iphoneOpen || ui.lookOpen || ui.aniOpen || ui.cmdOpen ||
-                               ui.dlOpen || ui.log != null || ui.aboutOpen;
+                               ui.dlOpen || ui.log != null;
 function drawCollapseAll() {
   const el = document.getElementById('collapse-all');
   if (!el) return;
@@ -3824,9 +3922,8 @@ function drawCollapseAll() {
   el.tabIndex = show ? 0 : -1;
 }
 function collapseAllSettings() {
-  ui.iphoneOpen = ui.lookOpen = ui.aniOpen = ui.cmdOpen = ui.dlOpen = ui.aboutOpen = false;
+  ui.iphoneOpen = ui.lookOpen = ui.aniOpen = ui.cmdOpen = ui.dlOpen = false;
   ui.log = null;
-  ui.homeHelp = false;
   render();
   window.scrollTo({top: 0, behavior: reduced ? 'auto' : 'smooth'});
 }
@@ -3984,7 +4081,7 @@ const COMMANDS = [
 ];
 function commandsCard() {
   const open = ui.cmdOpen;
-  const head = entryHead('terminal', 'sibootv commands', 'Use commands to run sibootv', open,
+  const head = entryHead('terminal', 'sibootv commands', 'Control from terminal', open,
     () => { ui.cmdOpen = !open; render(); });
   if (!open) return card(head);
   return card(head,
@@ -4087,13 +4184,14 @@ function settingsBody() {
       h('div', {class: 'group'}, h('div', {class: 'subhead'}, 'Status'),
         h('div', {class: 'rows'},
           kv('Paired', d.paired ? raw(d.name || d.imported) || 'Yes' : 'Not paired'),
-          kv('Connection', reachText(d)),
+          reachRow(d),
           d.backup && kv('Backup connection',
                          d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? d.via + ' connected' : 'Turned on') : 'Turned off'),
           S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
           (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'Turned on (beta)' : 'Offered when needed'),
           kv('Developer Mode', d.devmode == null ? 'Not checked' : d.devmode ? 'Turned on' : 'Turned off')),
-        (d.paired || S.self_pair) && meta(d.direct
+        (d.paired || S.self_pair) && meta(d.reach === 'network' && !d.direct ? 'Not on Wi-Fi'
+          : d.direct
           ? (d.backup ? 'Direct without Loopback over Wi-Fi or cellular hotspot; until it is set up, Loopback software is still used.'
                       : 'Direct without Loopback over Wi-Fi or cellular hotspot — no Loopback software needed.')
           : 'Over Wi-Fi with Loopback on. A lockdown pairing file from a computer needs no VPN.')),
@@ -4154,10 +4252,9 @@ function settingsBody() {
       ui.log != null && [meta('Never includes passwords or codes.'),
         h('pre', {class: 'log'}, raw(ui.log) || 'Empty.'),
         h('div', {class: 'rows'}, pageRow('Report a problem', null, () => openReport(), {icon: 'warn', note: 'As an issue on GitHub, with the log'}))]),
-    card(entryHead('power', raw('siboot V ' + S.version), null, ui.aboutOpen,
-        () => { ui.aboutOpen = !ui.aboutOpen; render(); }),
+    card(sectionTitle('power', raw('siboot V ' + S.version)),
       taskBox('about'),
-      ui.aboutOpen && h('div', {class: 'btns'},
+      h('div', {class: 'btns'},
         secondary('Check for updates', () => act('update'), {disabled: busy()}),
         secondary('Add to Home Screen', () => { ui.homeHelp = !ui.homeHelp; render(); }),
         ui.homeHelp && homeHelp(),
