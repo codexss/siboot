@@ -30,8 +30,9 @@ DARK = 2                        # UIUserInterfaceStyleDark: the status bar's tex
 LIGHT = 1                       # UIUserInterfaceStyleLight: dark text, on the mist theme
 IN_FRONT = 0                    # UISceneActivationStateForegroundActive
 # The page themes' own colours (web.html's --page), behind the page until it
-# paints and under it: mist by default, warm and cocoa dark.
-THEMES = {"mist": (LIGHT, (247, 238, 241)), "warm": (DARK, (36, 26, 30)), "cocoa": (DARK, (42, 30, 26))}
+# paints and under it: mist by default, the original blue, warm and cocoa dark.
+THEMES = {"original": (DARK, (5, 11, 24)), "mist": (LIGHT, (247, 238, 241)),
+          "warm": (DARK, (36, 26, 30)), "cocoa": (DARK, (42, 30, 26))}
 LOOKS, APART = 20, .15          # how often, and how many s apart, it's looked whether the window is free
 
 

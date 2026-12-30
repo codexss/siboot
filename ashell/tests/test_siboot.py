@@ -1253,6 +1253,32 @@ class Page(unittest.TestCase):
             with open(os.path.join(helpers.ROOT, "siboot", name), encoding="utf-8") as f:
                 self.assertIn("masked_team(", f.read())
 
+    def test_the_original_blue_theme_comes_first_and_mist_stays_default(self):
+        # Ann: upstream siboot's own default palette as a fourth theme,
+        # first in the row; the saved theme (mist when none is saved) is
+        # still the one in use, so nobody's theme changes under them.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("const THEMES = {original: 'Native', warm: 'Warm grey pink', "
+                      "mist: 'Mist pink', cocoa: 'Milk-tea pink'};", page)
+        # Upstream's :root colours, as they are there.
+        for colour in ('html[data-theme="original"] {',
+                       "--fill-c: 38 105 237;", "--accent-c: 96 167 253;", "--wash-c: 9 50 143;",
+                       "--card-c: 13 21 36;", "--raised-c: 20 30 49;", "--ice-c: 185 211 249;",
+                       "--muted-c: 127 141 165;", "--page: #050b18;", "--text: #f3f6fb;",
+                       "original: {page: [5, 11, 24], card: [13, 21, 36], raised: [20, 30, 49], "
+                       "muted: [127, 141, 165],",
+                       "main_color: {original: '2669ED',", "secondary_color: {original: '050B18',",
+                       "class: 'theme-dot'"):
+            self.assertIn(colour, page)
+        self.assertEqual(state.DEFAULTS["theme"], "mist")
+        with open(os.path.join(helpers.ROOT, "siboot", "state.py"), encoding="utf-8") as f:
+            self.assertIn('s["theme"] not in ("original", "warm", "mist", "cocoa")', f.read())
+        with open(os.path.join(helpers.ROOT, "siboot", "web.py"), encoding="utf-8") as f:
+            self.assertIn('"original": ("dark", "#050b18")', f.read())
+        with open(os.path.join(helpers.ROOT, "siboot", "bridge.py"), encoding="utf-8") as f:
+            self.assertIn('"original": (DARK, (5, 11, 24))', f.read())
+
     def test_a_masked_value_taps_shown_and_long_press_selects(self):
         # Ann: a masked team ID (and the email likewise) -- a tap shows
         # it whole, another tap masks it again. No long-press copy: a

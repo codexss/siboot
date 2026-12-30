@@ -125,7 +125,7 @@ def settings():
         pass
     for k in ("jit_scripts", "anisette_client"):
         s[k] = {name: v for name, v in s[k].items() if isinstance(name, str) and isinstance(v, str)}
-    if s["theme"] not in ("warm", "mist", "cocoa"):
+    if s["theme"] not in ("original", "warm", "mist", "cocoa"):
         s["theme"] = "mist"
     s["hotspot_delay"] = max(0, min(10, s["hotspot_delay"]))
     for k in ("main_color", "secondary_color"):

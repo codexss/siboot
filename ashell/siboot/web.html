@@ -51,6 +51,19 @@
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: light;
 }
+html[data-theme="original"] {
+  /* Upstream siboot's own default palette (FrizzleM/siboot web.html :root). */
+  --fill-c: 38 105 237; --onFill-c: 255 255 255; --accent-c: 96 167 253; --wash-c: 9 50 143;
+  --card-c: 13 21 36; --raised-c: 20 30 49; --ice-c: 185 211 249; --muted-c: 127 141 165;
+  --page: #050b18; --control: rgb(var(--ice-c) / .07);
+  --hairline: rgb(var(--ice-c) / .1); --hairline2: rgb(var(--ice-c) / .17);
+  --positive: #4cc38a; --warning: #e5a140; --negative: #e5484d;
+  --text: #f3f6fb; --secondary: rgb(226 233 245 / .64);
+  --tint: 96 167 253; --glow: 9 50 143; --shadow: 0 0 0; --scrim: 0 0 0;
+  --bar: rgb(5 11 24 / .88);
+  --thumb: #1c2a44; --seg: rgb(185 211 249 / .12); --positive-rgb: 76 195 138; --warning-rgb: 229 161 64; --negative-rgb: 229 72 77;
+  color-scheme: dark;
+}
 html[data-theme="warm"] {
   --fill-c: 196 106 132; --accent-c: 232 162 180; --wash-c: 196 106 132;
   --card-c: 50 36 42; --raised-c: 61 44 52; --ice-c: 249 185 205; --muted-c: 176 138 150;
@@ -347,10 +360,14 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .row.choice.account.add { padding: 10px 14px; background: none; border: 1px solid var(--hairline);
                           border-radius: var(--r-control); color: var(--accent); font-weight: 600; }
 .rows.theme-row { flex-direction: row; }
-.theme-row .row { flex: 1; width: auto; justify-content: center; gap: 4px; padding: 10px 4px;
+.theme-row .row { flex: 1; width: auto; flex-direction: column; justify-content: center; gap: 6px; padding: 10px 4px;
                   border-bottom: 0; border-right: 1px solid var(--hairline); text-align: center; }
 .theme-row .row:last-child { border-right: 0; }
-.theme-row .grow { flex: none; }
+.theme-row .grow { flex: none; font-size: 15px; line-height: 1.25; }
+.theme-row .row.on .grow { font-weight: 600; }
+.theme-dot { flex: none; width: 24px; height: 24px; border-radius: 50%;
+             border: 1px solid var(--hairline2); }
+.theme-row .row.on .theme-dot { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
 button.switch { width: 51px; height: 31px; border-radius: 999px; flex: none; padding: 0; position: relative;
                 background: var(--control); border: 1px solid var(--hairline2); transition: background .25s; }
 button.switch .knob { position: absolute; top: 1px; left: 1px; width: 27px; height: 27px; border-radius: 50%;
@@ -1266,12 +1283,15 @@ const downloadLabel = f => f.build === 'custom'
 function hostOf(url) { try { return new URL(url).host; } catch (e) { return url; } }
 
 // ---------------------------------------------------------------- theme
-// Ann's three themes: mist by default, warm and cocoa dark. A theme is a
-// whole palette; picking colors in Settings replaces it (the two are
-// alternatives, `colorMode`), and Restore theme goes back to it.
+// Four themes: upstream siboot's original blue first, then Ann's three
+// (mist by default, warm and cocoa dark). A theme is a whole palette;
+// picking colors in Settings replaces it (the two are alternatives,
+// `colorMode`), and Restore theme goes back to it. First in the row is
+// only the order shown: the saved theme (mist when none is saved, see
+// state.py) is still the one in use until another is picked.
 
-const THEMES = {warm: 'Warm grey pink', mist: 'Mist pink', cocoa: 'Milk-tea pink'};
-const THEME_META = {warm: ['dark', '#241a1e'], mist: ['light', '#f7eef1'], cocoa: ['dark', '#2a1e1a']};
+const THEMES = {original: 'Native', warm: 'Warm grey pink', mist: 'Mist pink', cocoa: 'Milk-tea pink'};
+const THEME_META = {original: ['dark', '#050b18'], warm: ['dark', '#241a1e'], mist: ['light', '#f7eef1'], cocoa: ['dark', '#2a1e1a']};
 let themeNow = THEMES[document.documentElement.dataset.theme] ? document.documentElement.dataset.theme : 'mist';
 function applyTheme(name) {
   themeNow = THEMES[name] ? name : 'mist';
@@ -1294,6 +1314,9 @@ function applyTheme(name) {
 
 const WHITE = [255, 255, 255], BLACK = [0, 0, 0];
 const THEME_RGB = {
+  original: {page: [5, 11, 24], card: [13, 21, 36], raised: [20, 30, 49], muted: [127, 141, 165],
+             text: [243, 246, 251], fill: [38, 105, 237], onFill: WHITE, accent: [96, 167, 253], shade: [9, 51, 147],
+             wash: [9, 50, 143], pip: [20, 30, 49], ice: [185, 211, 249]},
   mist: {page: [247, 238, 241], card: [255, 255, 255], raised: [255, 255, 255], muted: [141, 107, 118],
          text: [51, 34, 42], fill: [194, 86, 122], onFill: WHITE, accent: [184, 74, 110], shade: [166, 61, 95],
          wash: [232, 162, 180], pip: [249, 227, 234], ice: [160, 90, 110]},
@@ -4205,8 +4228,8 @@ function deviceIp() {
  *  theme's, so the pair is what's drawn and the theme steps aside.
  *  Restore theme clears both. */
 const COLOR_DEFAULT = {
-  main_color: {mist: 'C2567A', warm: 'E8A2B4', cocoa: 'EDA27E'},
-  secondary_color: {mist: 'F7EEF1', warm: '241A1E', cocoa: '2A1E1A'},
+  main_color: {original: '2669ED', mist: 'C2567A', warm: 'E8A2B4', cocoa: 'EDA27E'},
+  secondary_color: {original: '050B18', mist: 'F7EEF1', warm: '241A1E', cocoa: '2A1E1A'},
 };
 const colorMode = () => !!((S.settings || {}).main_color || (S.settings || {}).secondary_color);
 const colorNow = key => (S.settings || {})[key] || COLOR_DEFAULT[key][themeNow];
@@ -4240,7 +4263,9 @@ function themeRow() {
     Object.entries(THEMES).map(([name, label]) =>
       h('button', {class: 'row choice' + (on(name) ? ' on' : ''), type: 'button', 'data-k': name,
                    role: 'radio', 'aria-checked': String(on(name)), onclick: () => pickTheme(name)},
-        h('span', {class: 'grow'}, label), on(name) && icon('check', 'accent'))));
+        h('span', {class: 'theme-dot', 'aria-hidden': 'true',
+                   style: `background:linear-gradient(135deg,rgb(${THEME_RGB[name].page.join(' ')}) 50%,rgb(${THEME_RGB[name].fill.join(' ')}) 50%)`}),
+        h('span', {class: 'grow'}, label))));
 }
 function colorRows(key, title) {
   const now = colorNow(key), picked = colorMode();

@@ -162,8 +162,9 @@ def page(accept=""):
     lang = s["language"] or language.asked(accept)
     state.remember_language(lang)       # a command answers in it too (state.spoken_language)
     words = json.dumps(language.table(lang), ensure_ascii=False).replace("<", "\\u003c")     # never ends the script
-    # The saved theme too, so warm/cocoa don't flash mist before state lands.
-    scheme, colour = {"warm": ("dark", "#241a1e"), "cocoa": ("dark", "#2a1e1a")}.get(
+    # The saved theme too, so the dark themes don't flash mist before state lands.
+    scheme, colour = {"original": ("dark", "#050b18"), "warm": ("dark", "#241a1e"),
+                      "cocoa": ("dark", "#2a1e1a")}.get(
         s["theme"], ("light", "#f7eef1"))
     return pkgutil.get_data(__package__, "web.html").replace(
         b'<html lang="en">',
