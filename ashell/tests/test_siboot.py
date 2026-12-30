@@ -1633,11 +1633,14 @@ class Page(unittest.TestCase):
         for shown in ("dataset.appearance", "prefers-color-scheme: dark", "appearanceRow()",
                       "segment('Appearance', Object.entries(APPEARANCES), appearanceNow, pickAppearance, false)",
                       "APPEARANCES[appearanceNow]", "THEME_RGB[name][schemeNow].page",
+                      # The dots/rings are inline colours in the scheme in
+                      # effect, so Settings' redraw signature carries it:
+                      # the system turning redraws them at once, no tap.
+                      "of: [schemeNow, S.account,",
                       ".appearance-seg button", "act('scheme', {scheme: schemeNow}, true)",
                       "appearanceNow === 'system' ? 'light dark' : schemeNow",
                       'html[data-appearance="system"] { color-scheme: light dark; }',
                       'html[data-scheme="dark"] { color-scheme: dark; }',
-                      "window.__sibootScheme = scheme => {",
                       "ping(); pollSoon(); repaint(); recheckScheme();",
                       "window.addEventListener('pageshow', () => { repaint(); recheckScheme(); });",
                       "act('scheme_ask', null, true)"):
@@ -1697,12 +1700,6 @@ class Page(unittest.TestCase):
         assert.strictEqual(schemeNow, 'dark');
         assert.strictEqual(renders, 1);
         assert.deepStrictEqual(acts, [['scheme', {scheme: 'dark'}]]);
-        // The host pushing the turn (traitCollectionDidChange): the
-        // same repaint, and a repeat or a bad value does nothing.
-        systemDarkObj.matches = false; window.__sibootScheme('light');
-        assert.strictEqual(schemeNow, 'light');
-        window.__sibootScheme('light'); window.__sibootScheme('blue');
-        assert.strictEqual(renders, 2);
         // Fixed light and fixed dark ignore the system turning.
         applyTheme('mist', 'light');
         assert.strictEqual(meta.content, 'light');
@@ -1712,13 +1709,11 @@ class Page(unittest.TestCase):
         assert.strictEqual(meta.content, 'dark');
         listeners.forEach(f => f());
         assert.strictEqual(schemeNow, 'dark');
-        assert.strictEqual(acts.length, 2);
-        // Fixed mode hears the host push and stays.
-        window.__sibootScheme('light');
-        assert.strictEqual(schemeNow, 'dark');
+        assert.strictEqual(acts.length, 1);
         (async () => {
           // Back in front with the change event never delivered and the
           // page's own reading pinned light: the window's answer wins.
+          systemDarkObj.matches = false;
           applyTheme('original', 'system');
           assert.strictEqual(schemeNow, 'light');
           backendAnswer = 'dark';

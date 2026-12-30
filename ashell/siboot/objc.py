@@ -64,30 +64,6 @@ class ObjC:
     def new(self, name):
         return self.call(ID, self.call(ID, self.cls(name), "alloc"), "init")
 
-    def subclass(self, name, superclass, selector, callback, types):
-        """A class of siboot's own under `superclass`, overriding
-        `selector` with the Python `callback(self, _cmd, arg)`; its
-        name, or `superclass` where it can't be made. Made once per
-        process: an update's next build finds the class already there
-        (its callback kept alive on ctypes, below), so the callback
-        must work from the object it's handed, not from its build."""
-        if self.lib.objc_getClass(name.encode()):
-            return name
-        allocate = self.lib.objc_allocateClassPair
-        allocate.restype, allocate.argtypes = ID, [ID, ctypes.c_char_p, ctypes.c_size_t]
-        made = allocate(self.cls(superclass), name.encode(), 0)
-        if not made:
-            return superclass
-        imp = ctypes.CFUNCTYPE(None, ID, ID, ID)(callback)
-        _kept.append(imp)                   # the runtime calls it for the life of the process
-        add = self.lib.class_addMethod
-        add.restype, add.argtypes = ctypes.c_bool, [ID, ID, ID, ctypes.c_char_p]
-        if not add(made, self.sel(selector), ctypes.cast(imp, ID).value, types.encode()):
-            self.lib.objc_disposeClassPair(made)
-            return superclass
-        self.lib.objc_registerClassPair(made)
-        return name
-
     def responds(self, obj, selector):
         return bool(obj) and self.call(ctypes.c_bool, obj, "respondsToSelector:", (ID, self.sel(selector)))
 

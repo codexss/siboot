@@ -1371,15 +1371,6 @@ function applyTheme(name, appearance = appearanceNow) {
 /* The system turning under a page that follows it: repaint in the other
    palette at once, and tell siboot so the view's ground follows. A fixed
    mode hears the same event and stays as it is. */
-/* The host pushing the system's turn (bridge.py's traitCollectionDidChange,
-   as a native shell does): the same repaint, whichever notice lands first. */
-window.__sibootScheme = scheme => {
-  if (appearanceNow !== 'system' || (scheme !== 'light' && scheme !== 'dark') || scheme === schemeNow) return;
-  backendScheme = scheme;
-  applyTheme(themeNow, 'system');
-  render();
-  act('scheme', {scheme: schemeNow}, true);
-};
 systemDark.addEventListener('change', () => {
   backendScheme = '';
   if (appearanceNow !== 'system' || schemeFor('system') === schemeNow) return;
@@ -4391,7 +4382,11 @@ function settingsPage() {
             of: [S.settings.anisette_client, ui.client, ui.asking, ui.importing, S.account.email, busy()]};
   }
   const wg = S.loopback.wireguard;
-  return {title: 'Settings', body: settingsBody, of: [S.account, S.accounts, S.anisette, S.anisette_servers, S.device, S.downloads,
+  // schemeNow too: the theme dots and colour rings are drawn in the
+  // scheme in effect, so the system turning must redraw this page even
+  // though nothing in S changed (Ann: they stayed the other scheme's
+  // colours until a tap forced a redraw).
+  return {title: 'Settings', body: settingsBody, of: [schemeNow, S.account, S.accounts, S.anisette, S.anisette_servers, S.device, S.downloads,
     S.settings, S.signing, ui.pair, ui.importing, ui.log, ui.aniOpen, ui.cmdOpen, ui.dlOpen, ui.iphoneOpen, ui.lookOpen, ui.homeHelp, ui.iconSaving, ui.anisetteUrl,
     taskFor('settings'), taskFor('signing'), taskFor('about'), S.version, busy(), ui.acctList,
     wg && wg.error]};
