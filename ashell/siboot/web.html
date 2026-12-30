@@ -1980,7 +1980,7 @@ async function copyText(text) {
 // paused video first, then it plays, inside it: both only in the tap, never
 // a play() outside one (BariStore, device-proven).
 const pipCv = document.getElementById('pipcv'), pipCtx = pipCv.getContext('2d'), pipVid = document.getElementById('pipvid');
-let pipWanted = '', pipSince = 0, pipWentHidden = false, pipShown = false, pipSeen = false;
+let pipWanted = '', pipSince = 0, pipWentHidden = false, pipShown = false, pipSeen = false, pipClose = false;
 pipVid.srcObject = pipCv.captureStream(8);        // attached at load, not played
 const pipLogo = new Image();
 pipLogo.src = 'assets/SibootLogo.png';
@@ -2064,38 +2064,55 @@ function toPip() {
 }
 /** Called straight from a tap: kind "pair" or "certs". */
 function startPip(kind) {
-  pipWanted = kind; pipSince = Date.now(); pipWentHidden = false; pipSeen = false;
-  if (!pipVid.parentNode) {          // stopPip took it out; put it back with a fresh stream
-    document.getElementById('pipwrap').appendChild(pipVid);
+  pipWanted = kind; pipSince = Date.now(); pipWentHidden = false; pipSeen = false; pipClose = false;
+  if (!pipVid.parentNode || !pipVid.srcObject) {   // stopPip emptied it; back in with a fresh stream
+    if (!pipVid.parentNode) document.getElementById('pipwrap').appendChild(pipVid);
     pipVid.srcObject = pipCv.captureStream(8);
   }
   pipDraw(); toPip(); pipVid.play().catch(() => {});
 }
+/** Dismiss the window itself: the video is already paused and emptied
+ *  in its 2px wrap, so inline has nothing to restore and no player
+ *  to show — it just takes the window away. exitPictureInPicture is
+ *  the true close where it exists; inline after emptying is what
+ *  dismisses it on iPhone. */
+function closePipWindow() {
+  pipClose = false;
+  try {
+    if (pipVid.webkitPresentationMode === 'picture-in-picture' || pipVid.webkitPresentationMode === 'fullscreen'
+        || document.pictureInPictureElement === pipVid) {
+      if (document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {});
+      pipVid.webkitSetPresentationMode('inline');
+    }
+  } catch (e) { /* gone already */ }
+}
 function stopPip() {
   if (!pipWanted) return;
   pipWanted = ''; pipShown = false;
-  // Close it, do not restore it: webkitSetPresentationMode('inline')
-  // is the restore button, and asked for behind Settings it is what
-  // brought the full-screen player back over the page on return.
-  // Behind another app, pause and take the video away altogether,
-  // so there is nothing left for iOS to restore; only a full-screen
-  // player already in front is left through inline.
-  try {
-    if (!document.hidden && pipVid.webkitPresentationMode === 'fullscreen')
-      pipVid.webkitSetPresentationMode('inline');
-  } catch (e) { /* gone already */ }
+  // The window closes the moment the wait ends — pairing done
+  // behind Settings, certificate exported behind SideStore, cancel
+  // tapped in front — not when the user comes back. inline is the
+  // restore button, and asked for behind Settings with the stream
+  // still playing it is what brought the full-screen player back
+  // on return; emptying alone only turned the window black and
+  // left it hanging (Ann, 2026-12-30). So: pause and empty first,
+  // then close — nothing left to restore, no player to show. The
+  // return to the front is only a fallback: if the window is
+  // somehow still up then, it is dismissed there.
+  const wasInPip = inPip();
   pipVid.pause();
   pipVid.srcObject = null;
   pipVid.removeAttribute('src');
   pipVid.load();
-  pipVid.remove();
+  closePipWindow();
+  if (document.hidden && wasInPip) pipClose = true;
   render();
 }
 function inPip() {
   return pipShown || pipVid.webkitPresentationMode === 'picture-in-picture' || document.pictureInPictureElement === pipVid;
 }
 pipVid.addEventListener('enterpictureinpicture', () => { pipShown = pipSeen = true; render(); });
-pipVid.addEventListener('leavepictureinpicture', () => { pipShown = false; render(); });
+pipVid.addEventListener('leavepictureinpicture', () => { pipShown = false; pipClose = false; render(); });
 // An iPhone opens its full-screen player when a video plays outside Picture in Picture: back into it at the
 // start, a-Shell still in front; after a wait behind Settings or SideStore, full screen is the return, and
 // the wait ends there (the page's popup is what the user came back to, and it can show it again).
@@ -2106,8 +2123,8 @@ pipVid.addEventListener('webkitpresentationmodechanged', () => {
   if (mode === 'fullscreen') {
     if (pipWanted && !pipWentHidden) toPip();
     else if (pipWanted) stopPip();
-    else pipVid.webkitSetPresentationMode('inline');
-  }
+    else closePipWindow();
+  } else if (pipShown && !pipWanted && !document.hidden) closePipWindow();
   render();
 });
 // WebKit pauses the video once a-Shell leaves the front: a muted video may play again without a tap, and while it
@@ -2116,6 +2133,7 @@ function keepPlaying() { if (pipWanted && inPip() && pipVid.paused) pipVid.play(
 pipVid.addEventListener('pause', () => setTimeout(keepPlaying, 50));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (pipWanted) pipWentHidden = true; keepPlaying(); setTimeout(keepPlaying, 500); }
+  else if (pipClose) closePipWindow();
   else pipFollow();
 });
 setInterval(keepPlaying, 1000);

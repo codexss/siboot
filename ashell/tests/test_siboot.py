@@ -1010,23 +1010,25 @@ class Page(unittest.TestCase):
                                                  "again and enter their passcode: siboot V shows a new code."])
 
     def test_stopping_picture_in_picture_closes_it_not_restores_it(self):
-        # Ann: the Picture in Picture window itself closed fine once
-        # the pairing code was in; what came back on return to
-        # siboot V was the full-screen player. inline is the restore
-        # button, not close: asked for behind Settings, it is what
-        # iOS restored as full screen. So stopping behind another
-        # app pauses and takes the video away (source cleared,
-        # element removed) with nothing left to restore; inline is
-        # only for a full-screen player already in front. No pile
-        # of return guards or repeated rechecks.
+        # Ann: the window closes the moment the pairing code is in,
+        # while she is still in Settings; closing on return is only
+        # a fallback. inline is the restore button: asked for behind
+        # Settings with the stream still playing, it brought the
+        # full-screen player back on return. Emptying and removing
+        # alone only turned the window black and left it hanging.
+        # So stopping pauses and empties first, then closes
+        # (exitPictureInPicture, then inline with nothing left to
+        # restore), wherever the user is; the return re-checks once.
+        # No pile of return guards or repeated rechecks.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
-        self.assertIn("if (!document.hidden && pipVid.webkitPresentationMode === 'fullscreen')", page)
+        self.assertIn("function closePipWindow() {", page)
+        self.assertIn("document.exitPictureInPicture().catch(() => {});", page)
         self.assertIn("pipVid.srcObject = null;", page)
         self.assertIn("pipVid.removeAttribute('src');", page)
         self.assertIn("pipVid.load();", page)
-        self.assertIn("pipVid.remove();", page)
-        self.assertIn("document.getElementById('pipwrap').appendChild(pipVid);", page)
+        self.assertIn("else if (pipClose) closePipWindow();", page)
+        self.assertNotIn("pipVid.remove();", page)
         self.assertNotIn("function leavePip() {", page)
         self.assertNotIn("for (const delay of [400, 1000, 2000, 4000])", page)
         self.assertNotIn("window.addEventListener('focus', pipFollow);", page)
@@ -1034,12 +1036,13 @@ class Page(unittest.TestCase):
 
     def test_picture_in_picture_close_sequence_in_node(self):
         # The real order, run in Node against the page's own Picture
-        # in Picture code: stopped behind Settings, the video is
-        # paused, emptied and removed without an inline restore;
-        # starting again puts it back. Full screen on return stops
-        # and removes it; a full-screen player already in front
-        # leaves through inline first. The start's own flash goes
-        # back into Picture in Picture, wait untouched.
+        # in Picture code: stopped behind Settings the moment the
+        # wait ends, the video is paused and emptied, then the
+        # window is closed there and then (exitPictureInPicture,
+        # then inline with nothing to restore); the return to the
+        # front only re-checks once. Starting again rebuilds the
+        # stream. The start's own flash goes back into Picture in
+        # Picture, wait untouched.
         node = shutil.which("node")
         if not node:
             self.skipTest("no node")
@@ -1047,7 +1050,7 @@ class Page(unittest.TestCase):
             page = f.read()
         chunk = page[page.index("function toPip() {"):page.index("/** Its button")]
         script = """
-        let pipWanted = '', pipSince = 0, pipWentHidden = false, pipShown = false, pipSeen = false;
+        let pipWanted = '', pipSince = 0, pipWentHidden = false, pipShown = false, pipSeen = false, pipClose = false;
         let S = {pairing: {code: '123456'}, question: null};
         const busy = () => false, render = () => {}, pipDraw = () => {};
         const setTimeout = () => 0, setInterval = () => 0;
@@ -1055,7 +1058,9 @@ class Page(unittest.TestCase):
         const on = (kind, fn) => (listeners[kind] = listeners[kind] || []).push(fn);
         const fire = kind => (listeners[kind] || []).forEach(fn => fn());
         const pipWrap = {appendChild(el) { el.parentNode = pipWrap; }};
+        let exits = 0;
         const document = {hidden: false, pictureInPictureElement: null,
+                          exitPictureInPicture() { exits++; return Promise.resolve(); },
                           addEventListener: on, getElementById: () => pipWrap};
         const pipCv = {captureStream: () => ({stream: true})};
         const modes = [];
@@ -1078,40 +1083,55 @@ class Page(unittest.TestCase):
         document.hidden = true; fire('visibilitychange');
         pipFollow();
         assert.strictEqual(pipWanted, 'pair');
-        // Stopped behind Settings: closed, not restored — no inline
-        // asked for, source cleared, element out of the page.
-        modes.length = 0;
+        // Pairing done behind Settings: the window closes there and
+        // then — paused, emptied, exit asked, inline dismisses it.
+        modes.length = 0; exits = 0;
         stopPip();
         assert.strictEqual(pipWanted, '');
-        assert.deepStrictEqual(modes, []);
+        assert.strictEqual(exits, 1);
+        assert.deepStrictEqual(modes, ['inline']);
+        assert.strictEqual(pipVid.webkitPresentationMode, 'inline');
         assert.strictEqual(pipVid.paused, true);
         assert.strictEqual(pipVid.srcObject, null);
-        assert.strictEqual(pipVid.parentNode, null);
-        // Starting again puts the element back with a fresh stream.
-        document.hidden = false;
+        // Back in front with the window already gone: no second close.
+        document.hidden = false; modes.length = 0; exits = 0;
+        fire('visibilitychange');
+        assert.deepStrictEqual(modes, []);
+        assert.strictEqual(exits, 0);
+        // Fallback: stopped behind Settings but the window somehow
+        // still up on return — dismissed then, once.
+        startPip('pair');
+        document.hidden = true; fire('visibilitychange');
+        stopPip();
+        pipVid.webkitPresentationMode = 'picture-in-picture';
+        document.hidden = false; modes.length = 0;
+        fire('visibilitychange');
+        assert.deepStrictEqual(modes, ['inline']);
+        assert.strictEqual(pipVid.webkitPresentationMode, 'inline');
+        // Starting again rebuilds the stream in the wrap.
+
         startPip('pair');
         assert.strictEqual(pipVid.parentNode, pipWrap);
         assert.deepStrictEqual(pipVid.srcObject, {stream: true});
         assert.strictEqual(pipVid.webkitPresentationMode, 'picture-in-picture');
-        // Back from Settings into full screen: stops and removes,
-        // still no inline restore asked for under the player.
+        // Back from Settings into full screen: emptied, then inline
+        // dismisses the player; nothing left to restore.
         document.hidden = true; fire('visibilitychange');
         modes.length = 0;
         pipVid.webkitPresentationMode = 'fullscreen'; pipVid.paused = false;
         fire('webkitpresentationmodechanged');
         assert.strictEqual(pipWanted, '');
-        assert.deepStrictEqual(modes, []);
+        assert.deepStrictEqual(modes, ['inline']);
         assert.strictEqual(pipVid.srcObject, null);
-        assert.strictEqual(pipVid.parentNode, null);
-        // A full-screen player already in front leaves via inline,
-        // then the video is taken away all the same.
+        assert.strictEqual(pipVid.paused, true);
+        // Cancel tapped in front, window up: closed straight away.
         document.hidden = false;
         startPip('pair');
-        pipVid.webkitPresentationMode = 'fullscreen'; pipVid.paused = false;
-        modes.length = 0;
+        modes.length = 0; exits = 0;
         stopPip();
+        assert.strictEqual(exits, 1);
         assert.deepStrictEqual(modes, ['inline']);
-        assert.strictEqual(pipVid.parentNode, null);
+        assert.strictEqual(pipVid.webkitPresentationMode, 'inline');
         // The start's own full-screen flash, a-Shell still in front:
         // back into Picture in Picture, wait untouched.
         startPip('pair');
@@ -1120,13 +1140,14 @@ class Page(unittest.TestCase):
         assert.strictEqual(pipWanted, 'pair');
         assert.strictEqual(pipVid.webkitPresentationMode, 'picture-in-picture');
         assert.strictEqual(pipVid.parentNode, pipWrap);
-        // Certificates, back from SideStore into full screen: same.
+        // Certificates done behind SideStore: closed there and then.
         startPip('certs');
         document.hidden = true; fire('visibilitychange');
-        pipVid.webkitPresentationMode = 'fullscreen'; pipVid.paused = false;
-        fire('webkitpresentationmodechanged');
+        modes.length = 0; exits = 0;
+        stopPip();
         assert.strictEqual(pipWanted, '');
-        assert.strictEqual(pipVid.parentNode, null);
+        assert.strictEqual(exits, 1);
+        assert.deepStrictEqual(modes, ['inline']);
         console.log('pip close ok');
         """
         done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
