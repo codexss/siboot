@@ -277,6 +277,16 @@ class Client:
             raise
         return cls(conn, way, record, ctx)
 
+    def get_value(self, key):
+        """One value lockdownd holds for this iPhone (GetValue), or None."""
+        try:
+            reply = self.conn.request({"Label": LABEL, "Request": "GetValue", "Key": key})
+        except (OSError, EOFError) as e:
+            raise LockdownError("lockdownd，读取 %s 时：%s" % (key, e)) from e
+        if reply.get("Error"):
+            raise LockdownError("lockdownd 拒绝了读取 %s：%s" % (key, reply["Error"]))
+        return reply.get("Value")
+
     def start_service(self, name):
         """(port, in TLS) for the service `name`."""
         try:

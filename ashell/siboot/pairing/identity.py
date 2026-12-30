@@ -114,7 +114,8 @@ class PairingRecord:
         idevicepair leave it out; SideInstaller's placementPairingFile)."""
         if self.raw is None:
             return self.remote_only_xml()
-        udid = udid or self.peer.udid
+        # Only a UDID proved on this iPhone is put in: the file's own claim
+        # may be another iPhone's (pairing/verify.py).
         if self.lockdown is None or self.lockdown.get("UDID") or not udid:
             return self.raw
         d = plistlib.loads(self.raw)
@@ -132,7 +133,6 @@ class PairingRecord:
         lockdown = None
         if self.lockdown is not None:
             lockdown = dict(self.lockdown)
-            udid = udid or self.peer.udid
             if udid and not lockdown.get("UDID"):
                 lockdown["UDID"] = udid
         xml = lambda v: plistlib.dumps(v, fmt=plistlib.FMT_XML) if v is not None else None

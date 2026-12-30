@@ -16,7 +16,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402
-from siboot import app as app_mod, ashell, bridge, objc, web  # noqa: E402
+from siboot import app as app_mod, ashell, bridge, objc, state, web  # noqa: E402
 
 URL = "http://127.0.0.1:50000/%s/" % ("k" * 32)
 WINDOW = "6A1C2B7E-0000-4000-8000-0123456789AB"
@@ -161,7 +161,8 @@ class FullScreen(unittest.TestCase):
         self.assertIs(self.shown(), controller)
         self.assertEqual(web_view.answers["URL"].answers["absoluteString"], URL)
         self.assertEqual([e[2:] for e in ui.sent("setModalPresentationStyle:")], [(0,)])
-        self.assertEqual([e[2:] for e in ui.sent("setOverrideUserInterfaceStyle:")], [(1,)])  # mist, the default theme, is light
+        self.assertEqual([e[2:] for e in ui.sent("setOverrideUserInterfaceStyle:")], [(0,)],
+                         "a fresh install follows the system: no override")
         self.assertEqual(ui.sent("colorWithRed:green:blue:alpha:")[0][2:], (247 / 255, 238 / 255, 241 / 255, 1.0),
                          "mist's own #f7eef1")
         self.assertEqual(len(ui.sent("setActive:")), 4)
@@ -181,6 +182,30 @@ class FullScreen(unittest.TestCase):
         self.bridge.load(URL)
         self.bridge.reload(URL)
         self.assertEqual(len(ui.log), said, "nothing's sent to a view that's gone")
+
+    def test_restyle_fixed_and_following_appearance(self):
+        # Fixed light/dark override the system in the view; following it
+        # leaves the override unspecified (so the page keeps tracking the
+        # system) and only the ground colour follows the reported scheme.
+        before = state.settings()
+        self.addCleanup(state.save_settings, before)
+        self.assertTrue(self.bridge.present(URL, WINDOW))
+        ui = self.ui
+        state.save_settings({"theme": "original", "appearance": "dark"})
+        self.bridge.restyle()
+        self.assertEqual(ui.sent("setOverrideUserInterfaceStyle:")[-1][2:], (2,))
+        self.assertEqual(ui.sent("colorWithRed:green:blue:alpha:")[-1][2:],
+                         (5 / 255, 11 / 255, 24 / 255, 1.0))
+        state.save_settings({"appearance": "light"})
+        self.bridge.restyle()
+        self.assertEqual(ui.sent("setOverrideUserInterfaceStyle:")[-1][2:], (1,))
+        self.assertEqual(ui.sent("colorWithRed:green:blue:alpha:")[-1][2:],
+                         (238 / 255, 244 / 255, 255 / 255, 1.0))
+        state.save_settings({"appearance": "system"})
+        self.bridge.restyle("dark")
+        self.assertEqual(ui.sent("setOverrideUserInterfaceStyle:")[-1][2:], (0,))
+        self.assertEqual(ui.sent("colorWithRed:green:blue:alpha:")[-1][2:],
+                         (5 / 255, 11 / 255, 24 / 255, 1.0))
 
     def test_the_window_it_goes_over(self):
         other = "0F000000-0000-4000-8000-000000000000"

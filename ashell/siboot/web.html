@@ -6,6 +6,20 @@
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f7eef1">
+<script>
+/* The saved theme and appearance are on <html> (web.py); following the
+   system is settled here, before the style below paints anything. */
+(function () {
+  var d = document.documentElement.dataset;
+  var pages = {original: ['#eef4ff', '#050b18'], mist: ['#f7eef1', '#2b1c24']};
+  var scheme = d.appearance === 'light' || d.appearance === 'dark' ? d.appearance
+    : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  d.scheme = scheme;
+  document.querySelector('meta[name="color-scheme"]').content = scheme;
+  document.querySelector('meta[name="theme-color"]').content =
+    (pages[d.theme] || pages.mist)[scheme === 'dark' ? 1 : 0];
+})();
+</script>
 <link rel="icon" href="assets/SibootLogo.png">
 <link rel="apple-touch-icon" href="assets/SibootLogo.png">
 <title>siboot V</title>
@@ -33,7 +47,7 @@
 <style>
 :root {
   /* siboot's own blue, until other colors are picked in Settings: `paint` sets these two lines. */
-  /* Ann's mist theme by default (warm and cocoa below); `paint` sets the -c lines. */
+  /* Ann's mist theme by default; `paint` sets the -c lines. */
   --fill-c: 194 86 122; --onFill-c: 255 255 255; --accent-c: 184 74 110; --wash-c: 232 162 180;
   --card-c: 255 255 255; --raised-c: 255 255 255; --ice-c: 160 90 110; --muted-c: 141 107 118;
   --page: #f7eef1; --card: rgb(var(--card-c)); --raised: rgb(var(--raised-c)); --muted: rgb(var(--muted-c));
@@ -51,7 +65,7 @@
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: light;
 }
-html[data-theme="original"] {
+html[data-theme="original"][data-scheme="dark"] {
   /* Upstream siboot's own default palette (FrizzleM/siboot web.html :root). */
   --fill-c: 38 105 237; --onFill-c: 255 255 255; --accent-c: 96 167 253; --wash-c: 9 50 143;
   --card-c: 13 21 36; --raised-c: 20 30 49; --ice-c: 185 211 249; --muted-c: 127 141 165;
@@ -64,28 +78,31 @@ html[data-theme="original"] {
   --thumb: #1c2a44; --seg: rgb(185 211 249 / .12); --positive-rgb: 76 195 138; --warning-rgb: 229 161 64; --negative-rgb: 229 72 77;
   color-scheme: dark;
 }
-html[data-theme="warm"] {
-  --fill-c: 196 106 132; --accent-c: 232 162 180; --wash-c: 196 106 132;
-  --card-c: 50 36 42; --raised-c: 61 44 52; --ice-c: 249 185 205; --muted-c: 176 138 150;
-  --page: #241a1e; --control: rgb(var(--accent-c) / .08);
-  --hairline: rgb(var(--ice-c) / .14); --hairline2: rgb(var(--ice-c) / .26);
-  --positive: #3ecf8e; --warning: #f0a840; --negative: #ff6b6b;
-  --text: #fbf3f6; --secondary: rgb(245 226 233 / .64);
-  --tint: 232 162 180; --glow: 196 106 132; --shadow: 0 0 0; --scrim: 0 0 0;
-  --bar: rgb(36 26 30 / .88);
-  --thumb: #4a3540; --seg: rgb(249 185 205 / .12); --positive-rgb: 62 207 142; --warning-rgb: 240 168 64; --negative-rgb: 255 107 107;
-  color-scheme: dark;
+
+html[data-theme="original"][data-scheme="light"] {
+  /* The native blue on a pale ground: the same fill, darkened links. */
+  --fill-c: 38 105 237; --onFill-c: 255 255 255; --accent-c: 29 88 205; --wash-c: 185 211 249;
+  --card-c: 255 255 255; --raised-c: 248 251 255; --ice-c: 120 155 205; --muted-c: 82 102 132;
+  --page: #eef4ff; --control: rgb(var(--tint) / .07);
+  --hairline: rgb(var(--ice-c) / .18); --hairline2: rgb(var(--ice-c) / .3);
+  --positive: #147a45; --warning: #9a5b06; --negative: #c81e2b;
+  --text: #10203a; --secondary: rgb(38 58 88 / .72);
+  --tint: 38 105 237; --glow: 185 211 249; --shadow: 50 90 150; --scrim: 20 40 80;
+  --bar: rgb(248 251 255 / .88);
+  --thumb: #ffffff; --seg: rgb(120 155 205 / .16); --positive-rgb: 20 122 69; --warning-rgb: 154 91 6; --negative-rgb: 200 30 43;
+  color-scheme: light;
 }
-html[data-theme="cocoa"] {
-  --fill-c: 209 138 95; --accent-c: 237 162 126; --wash-c: 209 138 95;
-  --card-c: 58 42 36; --raised-c: 70 52 44; --ice-c: 245 200 170; --muted-c: 189 154 134;
-  --page: #2a1e1a; --control: rgb(var(--accent-c) / .08);
+html[data-theme="mist"][data-scheme="dark"] {
+  /* Mist by night: deep bean-paste pink. */
+  --fill-c: 176 72 108; --onFill-c: 255 255 255; --accent-c: 240 168 192; --wash-c: 176 72 108;
+  --card-c: 59 38 49; --raised-c: 72 47 60; --ice-c: 249 205 220; --muted-c: 205 170 185;
+  --page: #2b1c24; --control: rgb(var(--accent-c) / .08);
   --hairline: rgb(var(--ice-c) / .14); --hairline2: rgb(var(--ice-c) / .26);
   --positive: #3ecf8e; --warning: #f0a840; --negative: #ff6b6b;
-  --text: #fdf4ee; --secondary: rgb(248 232 220 / .64);
-  --tint: 237 162 126; --glow: 209 138 95; --shadow: 0 0 0; --scrim: 0 0 0;
-  --bar: rgb(42 30 26 / .88);
-  --thumb: #543e33; --seg: rgb(245 200 170 / .12); --positive-rgb: 62 207 142; --warning-rgb: 240 168 64; --negative-rgb: 255 107 107;
+  --text: #fdf2f6; --secondary: rgb(245 220 230 / .68);
+  --tint: 240 168 192; --glow: 176 72 108; --shadow: 0 0 0; --scrim: 0 0 0;
+  --bar: rgb(43 28 36 / .88);
+  --thumb: #54384a; --seg: rgb(249 205 220 / .12); --positive-rgb: 62 207 142; --warning-rgb: 240 168 64; --negative-rgb: 255 107 107;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -359,15 +376,25 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .acct-check .icon { width: 16px; height: 16px; stroke-width: 2.4; }
 .row.choice.account.add { padding: 10px 14px; background: none; border: 1px solid var(--hairline);
                           border-radius: var(--r-control); color: var(--accent); font-weight: 600; }
-.rows.theme-row { flex-direction: row; }
-.theme-row .row { flex: 1; width: auto; flex-direction: column; justify-content: center; gap: 6px; padding: 10px 4px;
-                  border-bottom: 0; border-right: 1px solid var(--hairline); text-align: center; }
-.theme-row .row:last-child { border-right: 0; }
-.theme-row .grow { flex: none; font-size: 15px; line-height: 1.25; }
-.theme-row .row.on .grow { font-weight: 600; }
-.theme-dot { flex: none; width: 24px; height: 24px; border-radius: 50%;
+/* Ann: built-in themes, the saved ones and a + to save the colours in
+   use, in one row that scrolls sideways -- more themes never make the
+   card taller. Each item is a fixed width; a long name truncates. */
+.theme-scroll { display: flex; gap: 2px; overflow-x: auto; padding: 6px 2px 8px;
+                scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.theme-scroll::-webkit-scrollbar { display: none; }
+.theme-item { flex: 0 0 78px; min-width: 0; display: flex; flex-direction: column; align-items: center;
+              justify-content: center; gap: 7px; padding: 8px 4px; background: none; border: 0;
+              border-radius: 16px; text-align: center; -webkit-user-select: none; user-select: none;
+              -webkit-touch-callout: none; }
+.theme-name { max-width: 100%; font-size: 15px; line-height: 1.25; white-space: nowrap;
+              overflow: hidden; text-overflow: ellipsis; }
+.theme-item.on .theme-name { font-weight: 600; }
+.theme-dot { flex: none; width: 30px; height: 30px; border-radius: 50%;
              border: 1px solid var(--hairline2); }
-.theme-row .row.on .theme-dot { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+.theme-item.on .theme-dot { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+.theme-dot.add { display: grid; place-items: center; border-style: dashed; color: var(--accent); }
+.theme-dot.add .icon { width: 17px; height: 17px; }
+.appearance-seg button { min-width: 0; padding: 7px 4px; line-height: 1.2; overflow-wrap: anywhere; }
 button.switch { width: 51px; height: 31px; border-radius: 999px; flex: none; padding: 0; position: relative;
                 background: var(--control); border: 1px solid var(--hairline2); transition: background .25s; }
 button.switch .knob { position: absolute; top: 1px; left: 1px; width: 27px; height: 27px; border-radius: 50%;
@@ -381,6 +408,7 @@ button.switch:disabled { opacity: .4; }
 .record-mark .mark { fill: none; stroke: #fff; stroke-width: 2.6; }
 .record-mark.on { color: var(--positive); }
 .record-mark.off { color: var(--negative); }
+.record-mark.wait { color: var(--warning); }
 .row.record-missing .v { color: var(--muted); }
 .cmd { font: 600 15px/1.35 var(--mono); overflow-wrap: anywhere; }
 .cmd-copy { color: var(--accent); font-size: 13px; flex: none; }
@@ -755,7 +783,7 @@ input[type=color]::-webkit-color-swatch { border: 1px solid var(--hairline2); bo
 // ------------------------------------------------------------------ pieces
 
 const SVG = 'http://www.w3.org/2000/svg';
-const EVENTS = ['click', 'input', 'change', 'keydown', 'error', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave'];
+const EVENTS = ['click', 'input', 'change', 'keydown', 'error', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave', 'contextmenu'];
 
 // siboot writes its texts in English, here and in Python, and each is looked up as it's drawn: in WORDS, where page()
 // (web.py) puts the table of the page's language (language.py says what its keys are). One that isn't there stays English.
@@ -1006,12 +1034,12 @@ function icon(name, cls) {
 }
 
 /** A pairing record's badge: a filled seal, green with a white check or red with a white cross. */
-function recordMark(present) {
+function recordMark(present, verdict) {
   const s = document.createElementNS(SVG, 'svg');
   s.setAttribute('viewBox', '0 0 24 24');
   s.setAttribute('class', 'icon');
   s.setAttribute('aria-hidden', 'true');
-  for (const [cls, d] of [['seal', SEAL], ['mark', present ? 'M9 12l2 2 4-4' : 'M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6']]) {
+  for (const [cls, d] of [['seal', SEAL], ['mark', verdict === 'pending' ? 'M9.6 9.4a2.6 2.6 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.7M12 17h.01' : present && verdict !== 'refused' ? 'M9 12l2 2 4-4' : 'M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6']]) {
     const p = document.createElementNS(SVG, 'path');
     p.setAttribute('class', cls);
     p.setAttribute('d', d);
@@ -1283,23 +1311,42 @@ const downloadLabel = f => f.build === 'custom'
 function hostOf(url) { try { return new URL(url).host; } catch (e) { return url; } }
 
 // ---------------------------------------------------------------- theme
-// Four themes: upstream siboot's original blue first, then Ann's three
-// (mist by default, warm and cocoa dark). A theme is a whole palette;
-// picking colors in Settings replaces it (the two are alternatives,
-// `colorMode`), and Restore theme goes back to it. First in the row is
-// only the order shown: the saved theme (mist when none is saved, see
-// state.py) is still the one in use until another is picked.
+// Two built-in themes, each a colour family with a light and a dark
+// palette, and an appearance mode over them: follow the system, or fixed
+// light or dark. The theme says which colours, the mode says how bright.
+// Picked colours can be saved as themes of their own (Settings, saved in
+// `saved_themes`); Restore theme goes back to the built-in underneath,
+// keeping the mode and the saved list.
 
-const THEMES = {original: 'Native', warm: 'Warm grey pink', mist: 'Mist pink', cocoa: 'Milk-tea pink'};
-const THEME_META = {original: ['dark', '#050b18'], warm: ['dark', '#241a1e'], mist: ['light', '#f7eef1'], cocoa: ['dark', '#2a1e1a']};
+const THEMES = {original: 'Native', mist: 'Mist pink'};
+const APPEARANCES = {system: 'Follow system', light: 'Light', dark: 'Dark'};
+const THEME_META = {
+  original: {light: '#eef4ff', dark: '#050b18'}, mist: {light: '#f7eef1', dark: '#2b1c24'}};
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
 let themeNow = THEMES[document.documentElement.dataset.theme] ? document.documentElement.dataset.theme : 'mist';
-function applyTheme(name) {
+let appearanceNow = APPEARANCES[document.documentElement.dataset.appearance]
+  ? document.documentElement.dataset.appearance : 'system';
+let schemeNow = document.documentElement.dataset.scheme === 'dark' ? 'dark' : 'light';
+const schemeFor = appearance => appearance === 'light' || appearance === 'dark'
+  ? appearance : systemDark.matches ? 'dark' : 'light';
+function applyTheme(name, appearance = appearanceNow) {
   themeNow = THEMES[name] ? name : 'mist';
-  document.documentElement.dataset.theme = themeNow;
-  const [scheme, colour] = THEME_META[themeNow];
-  document.querySelector('meta[name="color-scheme"]').content = scheme;
-  document.querySelector('meta[name="theme-color"]').content = colour;
+  appearanceNow = APPEARANCES[appearance] ? appearance : 'system';
+  schemeNow = schemeFor(appearanceNow);
+  const d = document.documentElement.dataset;
+  d.theme = themeNow; d.appearance = appearanceNow; d.scheme = schemeNow;
+  document.querySelector('meta[name="color-scheme"]').content = schemeNow;
+  document.querySelector('meta[name="theme-color"]').content = THEME_META[themeNow][schemeNow];
 }
+/* The system turning under a page that follows it: repaint in the other
+   palette at once, and tell siboot so the view's ground follows. A fixed
+   mode hears the same event and stays as it is. */
+systemDark.addEventListener('change', () => {
+  if (appearanceNow !== 'system' || schemeFor('system') === schemeNow) return;
+  applyTheme(themeNow, 'system');
+  render();
+  act('scheme', {scheme: schemeNow}, true);
+});
 
 // ----------------------------------------------------------------- colors
 // The two colors picked in Settings, drawn as SideInstaller 2.7.0 does, but over Ann's themes: nothing picked
@@ -1310,22 +1357,28 @@ function applyTheme(name) {
 // buttons and gives text, icons and the glow their shade, moved only as
 // far as they have to be to read on the theme's cards; the secondary one
 // gives the page, cards, popups and quiet buttons their hue, kept as
-// light (mist) or as dark (warm, cocoa) as the theme's own.
+// as light or as dark as the appearance mode in effect.
 
 const WHITE = [255, 255, 255], BLACK = [0, 0, 0];
 const THEME_RGB = {
-  original: {page: [5, 11, 24], card: [13, 21, 36], raised: [20, 30, 49], muted: [127, 141, 165],
-             text: [243, 246, 251], fill: [38, 105, 237], onFill: WHITE, accent: [96, 167, 253], shade: [9, 51, 147],
-             wash: [9, 50, 143], pip: [20, 30, 49], ice: [185, 211, 249]},
-  mist: {page: [247, 238, 241], card: [255, 255, 255], raised: [255, 255, 255], muted: [141, 107, 118],
-         text: [51, 34, 42], fill: [194, 86, 122], onFill: WHITE, accent: [184, 74, 110], shade: [166, 61, 95],
-         wash: [232, 162, 180], pip: [249, 227, 234], ice: [160, 90, 110]},
-  warm: {page: [36, 26, 30], card: [50, 36, 42], raised: [61, 44, 52], muted: [176, 138, 150],
-         text: [251, 243, 246], fill: [196, 106, 132], onFill: WHITE, accent: [232, 162, 180], shade: [138, 74, 94],
-         wash: [196, 106, 132], pip: [61, 44, 52], ice: [249, 185, 205]},
-  cocoa: {page: [42, 30, 26], card: [58, 42, 36], raised: [70, 52, 44], muted: [189, 154, 134],
-          text: [253, 244, 238], fill: [209, 138, 95], onFill: WHITE, accent: [237, 162, 126], shade: [150, 96, 74],
-          wash: [209, 138, 95], pip: [70, 52, 44], ice: [245, 200, 170]},
+  original: {
+    light: {page: [238, 244, 255], card: [255, 255, 255], raised: [248, 251, 255], muted: [82, 102, 132],
+            text: [16, 32, 58], sec: [38, 58, 88], secAlpha: .72, fill: [38, 105, 237], onFill: WHITE,
+            accent: [29, 88, 205], shade: [29, 78, 180], wash: [185, 211, 249], pip: [219, 232, 255],
+            ice: [120, 155, 205]},
+    dark: {page: [5, 11, 24], card: [13, 21, 36], raised: [20, 30, 49], muted: [127, 141, 165],
+           text: [243, 246, 251], sec: [226, 233, 245], secAlpha: .64, fill: [38, 105, 237], onFill: WHITE,
+           accent: [96, 167, 253], shade: [9, 51, 147], wash: [9, 50, 143], pip: [20, 30, 49],
+           ice: [185, 211, 249]}},
+  mist: {
+    light: {page: [247, 238, 241], card: [255, 255, 255], raised: [255, 255, 255], muted: [141, 107, 118],
+            text: [51, 34, 42], sec: [80, 52, 62], secAlpha: .68, fill: [194, 86, 122], onFill: WHITE,
+            accent: [184, 74, 110], shade: [166, 61, 95], wash: [232, 162, 180], pip: [249, 227, 234],
+            ice: [160, 90, 110]},
+    dark: {page: [43, 28, 36], card: [59, 38, 49], raised: [72, 47, 60], muted: [205, 170, 185],
+           text: [253, 242, 246], sec: [245, 220, 230], secAlpha: .68, fill: [176, 72, 108], onFill: WHITE,
+           accent: [240, 168, 192], shade: [130, 50, 80], wash: [176, 72, 108], pip: [72, 47, 60],
+           ice: [249, 205, 220]}}
 };
 /** The presets, the same nine for main and secondary. */
 const PRESETS = [['Bean-paste pink', 'C2567A'], ['Blue', '2669ED'], ['Purple', '824AE4'], ['Pink', 'DB2C87'],
@@ -1363,17 +1416,9 @@ function toned(c, like) {
 }
 /** Everything drawn from the two, each six hex digits or '' (the theme's
  *  own), over the theme `themeNow` names. */
-function shadesOf(main, secondary) {
-  const base = THEME_RGB[themeNow] || THEME_RGB.mist, dark = themeNow !== 'mist';
+function shadesOf(main, secondary, theme = themeNow, scheme = schemeNow) {
+  const base = (THEME_RGB[theme] || THEME_RGB.mist)[scheme], dark = scheme === 'dark';
   const s = Object.assign({}, base);
-  if (main) {
-    s.fill = toward(rgbOf(main), dark ? WHITE : BLACK, c => contrast(c, base.card) >= 2);
-    s.onFill = contrast(s.fill, WHITE) >= 3 ? WHITE : dark ? base.page : base.text;
-    s.accent = toward(s.fill, dark ? WHITE : BLACK, c => contrast(c, base.card) >= 4.5);
-    s.shade = mixRgb(s.fill, BLACK, 25);
-    s.wash = mixRgb(s.fill, WHITE, dark ? 15 : 45);
-    s.pip = s.wash;
-  }
   if (secondary) {
     const sec = rgbOf(secondary);
     if (dark) {
@@ -1381,10 +1426,21 @@ function shadesOf(main, secondary) {
       s.muted = toned(sec, base.muted); s.ice = toned(sec, base.ice); s.text = toned(sec, base.text);
     } else {
       s.page = mixRgb(sec, WHITE, 90); s.card = mixRgb(sec, WHITE, 94); s.raised = mixRgb(sec, WHITE, 97);
-      s.muted = toward(mixRgb(sec, [120, 120, 120], 25), BLACK, c => contrast(c, s.card) >= 4);
+      s.muted = toward(mixRgb(sec, [120, 120, 120], 25), BLACK, c => contrast(c, s.card) >= 4.5);
       s.ice = mixRgb(sec, BLACK, 20);
       s.text = toward(mixRgb(sec, BLACK, 78), BLACK, c => contrast(c, s.card) >= 7);
     }
+    s.sec = s.text; s.secAlpha = dark ? .64 : .72;
+  }
+  if (main) {
+    /* After the secondary, so the contrast is against the card as drawn. */
+    s.fill = toward(rgbOf(main), dark ? WHITE : BLACK, c => contrast(c, s.card) >= 2);
+    s.onFill = [WHITE, BLACK, s.page, s.text]
+      .reduce((best, c) => contrast(c, s.fill) > contrast(best, s.fill) ? c : best, WHITE);
+    s.accent = toward(s.fill, dark ? WHITE : BLACK, c => contrast(c, s.card) >= 4.5);
+    s.shade = mixRgb(s.fill, BLACK, 25);
+    s.wash = mixRgb(s.fill, WHITE, dark ? 15 : 45);
+    s.pip = s.wash;
   }
   return s;
 }
@@ -1436,23 +1492,24 @@ function recolored(img, black, blue, to) {
   return cv.toDataURL();
 }
 
-let shades = THEME_RGB.mist, painted = '', paintedTint = '', tileTimer = 0;
+let shades = THEME_RGB.mist.light, painted = '', paintedTint = '', tileTimer = 0;
 /** Draws the page in the colors picked, when they changed: those siboot sent the page with, then its state's. The
  *  pictures follow once the color rests (a color picker sends one for each move in it). As the page starts they're
  *  hidden until they're ready, so siboot's blue doesn't flash up. */
 function paint() {
-  if (S && S.settings && S.settings.theme && S.settings.theme !== themeNow) applyTheme(S.settings.theme);
+  if (S && S.settings && (S.settings.theme !== themeNow || S.settings.appearance !== appearanceNow))
+    applyTheme(S.settings.theme, S.settings.appearance);
   const [main, secondary] = S ? [(S.settings || {}).main_color || '', (S.settings || {}).secondary_color || '']
                               : (document.documentElement.dataset.colors || ',').split(',');
-  const now = themeNow + '|' + main + ',' + secondary;
+  const now = themeNow + '|' + appearanceNow + '|' + schemeNow + '|' + main + ',' + secondary;
   if (now === painted) return;
   painted = now;
   shades = shadesOf(main, secondary);
-  const css = document.documentElement.style, dark = themeNow !== 'mist';
+  const css = document.documentElement.style, dark = schemeNow === 'dark';
   for (const k of ['fill', 'onFill', 'accent', 'wash', 'card', 'raised', 'ice', 'muted'])
     css.setProperty(`--${k}-c`, shades[k].join(' '));
   const set = (k, c, alpha) => css.setProperty(k, alpha == null ? `rgb(${c.join(' ')})` : `rgb(${c.join(' ')} / ${alpha})`);
-  set('--page', shades.page); set('--text', shades.text); set('--secondary', shades.text, dark ? .64 : .68);
+  set('--page', shades.page); set('--text', shades.text); set('--secondary', shades.sec, shades.secAlpha);
   css.setProperty('--tint', shades.fill.join(' '));
   css.setProperty('--glow', shades.wash.join(' '));
   if (secondary) {
@@ -1464,12 +1521,12 @@ function paint() {
       '#' + shades.page.map(v => v.toString(16).padStart(2, '0')).join('');
   } else {
     for (const k of ['--shadow', '--scrim', '--bar', '--seg', '--thumb']) css.removeProperty(k);
-    document.querySelector('meta[name="theme-color"]').content = THEME_META[themeNow][1];
+    document.querySelector('meta[name="theme-color"]').content = THEME_META[themeNow][schemeNow];
   }
   // The pictures are tinted with the main colour in effect: the theme's
   // own (mist's bean-paste pink) when none is picked, never the pale
   // secondary the page stands on.
-  const tint = main || COLOR_DEFAULT.main_color[themeNow];
+  const tint = main || COLOR_DEFAULT.main_color[themeNow][schemeNow];
   paintedTint = tint;
   clearTimeout(tileTimer);
   if (S) { tileTimer = setTimeout(paintTiles, 150, tint); return; }
@@ -1580,6 +1637,10 @@ const reachStatus = d => !d.paired ? ['Pair first', 'muted',
     'Not paired with this iPhone yet. Pair first so siboot V can connect to it.']
   : !d.reach ? ['Checking connection', 'muted',
     'Checking whether siboot V can reach this iPhone. Wait a moment.']
+  : verdictOf(d, 'lockdown') === 'refused' && !d.backup && d.reach === 'failed' ? ['Pairing file is not for this iPhone', 'negative',
+    'This pairing file was made for another iPhone, or this one was erased or its computers’ trust reset since. Import a pairing file made for this iPhone.']
+  : d.reach === 'verify' ? ['Direct connection to verify', 'warning',
+    'The pairing file has a Lockdown record, but it hasn’t been verified on this iPhone yet. Check the connection, or install and siboot V verifies it then.']
   : d.reach === 'direct' ? ['Wi-Fi direct', 'positive',
     'On Wi-Fi, so siboot V can connect directly without Loopback software.']
   : d.reach === 'backup' && d.mobile ? ['Loopback needs Airplane Mode', 'warning',
@@ -1587,13 +1648,16 @@ const reachStatus = d => !d.paired ? ['Pair first', 'muted',
   : d.reach === 'backup' ? ['Wi-Fi Loopback', 'positive',
     'On Wi-Fi and Loopback is ready. Installing and refreshing work as usual.']
   : d.reach === 'network' && d.direct ? ['Direct needs hotspot', 'warning',
-    'On cellular only. Turn on Personal Hotspot to connect directly without Loopback; the hotspot turns itself off after 90 seconds idle. Or turn on “Turn Personal Hotspot on automatically” so it opens when needed.']
+    verdictOf(d, 'lockdown') === 'pending'
+      ? 'On cellular only. The pairing file still has to be verified on this iPhone: turn on Personal Hotspot and siboot V verifies it, then connects directly without Loopback.'
+      : 'On cellular only. Turn on Personal Hotspot to connect directly without Loopback; the hotspot turns itself off after 90 seconds idle. Or turn on “Turn Personal Hotspot on automatically” so it opens when needed.']
   : d.reach === 'network' ? ['Loopback not connected', 'warning',
     'Not on Wi-Fi yet. Loopback works once Wi-Fi is connected.']
   : d.reach === 'loopback' ? ['Loopback is off', 'negative',
     'Loopback software is off. Turn it on to connect.']
   : ['Check pairing file', 'negative',
     'The connection failed. The pairing file may be wrong; import it again or pair again.'];
+const verdictOf = (d, kind) => (d.verification || {})[kind];
 const reachText = d => reachStatus(d)[0];
 /** Settings › iPhone's connection row: the state, and a ? that says what it means. */
 const reachRow = d => {
@@ -1694,11 +1758,17 @@ function directLocal() {
 // a requirement card already says the same state, this one stays
 // away so the two never repeat.
 const NOTE_LOOK = {'Pair first': ['warn', 'negative'], 'Direct needs hotspot': ['link', 'warning'],
+  'Direct connection to verify': ['warn', 'warning'], 'Pairing file is not for this iPhone': ['warn', 'negative'],
   'Loopback needs Airplane Mode': ['airplane', 'warning'], 'Loopback is off': ['link', 'warning'],
   'Loopback not connected': ['wifi', 'warning'], 'Check pairing file': ['warn', 'negative']};
 // Where a state can be fixed in siboot V, a jump button beside
 // “I understand”; the rest are fixed in system settings, so no jump.
+// Airplane Mode's button is picked in statusNote itself: with a
+// Lockdown record it turns the hotspot on (direct, no Airplane
+// Mode), without one it says how to set the direct connection up.
 const NOTE_JUMP = {'Pair first': ['Go pair', () => go('tools/pairing')],
+  'Direct connection to verify': ['Check connection', () => checkConnection()],
+  'Pairing file is not for this iPhone': ['Import this iPhone’s pairing file', () => go('tools/pairing')],
   'Loopback is off': ['Set up Loopback', () => loopbackLocal()],
   'Check pairing file': ['Pair again', () => go('tools/pairing')]};
 /** Apps in the local install records expiring within two days, or already
@@ -1730,8 +1800,21 @@ function statusNote() {
     if (requirement()) return null;
     if (ui.noteDismissed !== title) {
       const jump = NOTE_JUMP[title];
-      return note(look, title, help,
-        jump && secondary(jump[0], jump[1], {small: true}),
+      // Ann: on cellular with Loopback ready, the card offers the
+      // way out of Airplane Mode too — turn the hotspot on when the
+      // pairing file can connect directly, set that up when it
+      // can't (one short sentence added, the rest of the words stay).
+      const airplane = title === 'Loopback needs Airplane Mode';
+      const action = airplane
+        ? S.device.direct
+          ? primary('Turn on Personal Hotspot', turnOnHotspot,
+                    {small: true, icon: 'wifi', disabled: ui.hotspotTurning})
+          : primary('Set up direct connection', directLocal, {small: true, icon: 'bolt'})
+        : jump && secondary(jump[0], jump[1], {small: true});
+      const text = airplane && !S.device.direct
+        ? help + ' Set up a direct connection, and Personal Hotspot connects without Loopback.'
+        : help;
+      return note(look, title, text, action,
         secondary('I understand', () => { ui.noteDismissed = title; render(); }, {small: true}));
     }
   }
@@ -1751,7 +1834,9 @@ async function checkConnection() {
   if (j && j.ok) {
     const direct = {ready: 'Direct connection ready', network: 'Direct connection needs Wi-Fi or Personal Hotspot',
                     failed: "Direct connection couldn't connect",
-                    unsupported: 'Direct connection needs a lockdown pairing file'}[j.direct];
+                    unsupported: 'Direct connection needs a lockdown pairing file',
+                    pending: 'Direct connection is still to verify',
+                    refused: 'Pairing file is not for this iPhone'}[j.direct];
     const loop = j.loopback === 'on' ? 'Backup connection on' : j.loopback === 'off' ? 'Backup connection is off' : null;
     toast([direct, loop].filter(Boolean).map(t => tr(t)).join(LANG === 'zh-Hans' || LANG === 'ja' ? '，' : ', ') + (LANG === 'zh-Hans' || LANG === 'ja' ? '。' : '.'),
           j.direct !== 'ready' && j.loopback !== 'on');
@@ -1900,27 +1985,31 @@ pipVid.srcObject = pipCv.captureStream(8);        // attached at load, not playe
 const pipLogo = new Image();
 pipLogo.src = 'assets/SibootLogo.png';
 const PIP_FONT = '-apple-system, "SF Pro Display", system-ui, sans-serif';
-const PIP_GOOD = '#4cc38a', PIP_BAD = '#ff8a8e', PIP_SOFT = 'rgba(243,246,251,.78)';
+const pipGood = () => schemeNow === 'dark' ? '#3ecf8e' : '#147a45';
+const pipBad = () => schemeNow === 'dark' ? '#ff8a8e' : '#c81e2b';
+const pipText = () => `rgb(${shades.text.join(' ')})`;
+const pipSoft = () => `rgba(${shades.text.join(' ')},.78)`;
 
 /** What the Picture in Picture shows: lines [text, px, colour, weight]. */
 function pipFace() {
-  const L = (text, px, colour = '#f3f6fb', weight = 700) => [text, px, colour, weight];
+  const L = (text, px, colour = pipText(), weight = 700) => [text, px, colour, weight];
   if (pipWanted === 'pair') {
     const code = S && S.pairing && S.pairing.code;
-    if (code) return [L('Pairing code', 28, PIP_SOFT, 600), L(code.slice(0, 3) + ' ' + code.slice(3), 112)];
+    if (code) return [L('Pairing code', 28, pipSoft(), 600), L(code.slice(0, 3) + ' ' + code.slice(3), 112)];
     if (S && S.pairing && S.pairing.left) {
-      return [L('That code didn’t match', 44, PIP_BAD), L('Tap Pair with siboot V again for a new one.', 26, '#f3f6fb', 500)];
+      return [L('That code didn’t match', 44, pipBad()), L('Tap Pair with siboot V again for a new one.', 26, pipText(), 500),
+              L('Then enter your iPhone passcode', 26, pipSoft(), 500)];
     }
     if (S && !S.pairing) {
-      return S.device.paired ? [L('✓ Paired', 76, PIP_GOOD), L('Go back to ' + APP() + '.', 26, PIP_SOFT, 500)]
-                             : [L('Not paired', 56, PIP_BAD), L('See siboot V for why.', 26, PIP_SOFT, 500)];
+      return S.device.paired ? [L('✓ Paired', 76, pipGood()), L('Go back to ' + APP() + '.', 26, pipSoft(), 500)]
+                             : [L('Not paired', 56, pipBad()), L('See siboot V for why.', 26, pipSoft(), 500)];
     }
-    return [L('Settings › Privacy & Security', 28, '#f3f6fb', 600), L('› Developer Mode', 28, '#f3f6fb', 600),
-            L('Tap Pair with siboot V', 34)];
+    return [L('Settings › Privacy & Security', 28, pipText(), 600), L('› Developer Mode', 28, pipText(), 600),
+            L('Tap Pair with siboot V', 34), L('Then enter your iPhone passcode', 28, pipSoft(), 600)];
   }
   if (pipWanted === 'certs') {
-    if (S && S.task && S.task.tool === 'certs') return [L('SideStore answered', 44), L('Go back to ' + APP() + '.', 26, PIP_SOFT, 500)];
-    return [L('Waiting for SideStore', 44), L('Export its certificate there.', 26, PIP_SOFT, 500)];
+    if (S && S.task && S.task.tool === 'certs') return [L('SideStore answered', 44), L('Go back to ' + APP() + '.', 26, pipSoft(), 500)];
+    return [L('Waiting for SideStore', 44), L('Export its certificate there.', 26, pipSoft(), 500)];
   }
   return [L('siboot V', 44)];
 }
@@ -1940,17 +2029,17 @@ function pipWrap(text, width, max) {
   return out;
 }
 
-/** siboot's look: its navy, its logo and name at the top left, the system font. */
+/** siboot's look in the palette in effect: its logo and name at the top left, the system font. */
 function pipDraw() {
   const lines = pipFace(), c = pipCtx, W = pipCv.width, H = pipCv.height;
   const bg = c.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, `rgb(${shades.pip})`); bg.addColorStop(1, '#050b18');
+  bg.addColorStop(0, `rgb(${shades.pip})`); bg.addColorStop(1, `rgb(${shades.page})`);
   c.fillStyle = bg; c.fillRect(0, 0, W, H);
   const glow = c.createRadialGradient(W * .2, 0, 0, W * .2, 0, W * .9);
   glow.addColorStop(0, `rgba(${shades.accent},.18)`); glow.addColorStop(1, `rgba(${shades.accent},0)`);
   c.fillStyle = glow; c.fillRect(0, 0, W, H);
   if (pipLogo.complete && pipLogo.naturalWidth) c.drawImage(pipLogo, 24, 20, 44, 44);
-  c.fillStyle = '#f3f6fb'; c.textAlign = 'left'; c.textBaseline = 'middle';
+  c.fillStyle = pipText(); c.textAlign = 'left'; c.textBaseline = 'middle';
   c.font = `700 28px ${PIP_FONT}`; c.fillText('siboot V', 78, 43);
   c.textAlign = 'center';
   const rows = [];
@@ -1962,7 +2051,7 @@ function pipDraw() {
   const top = 76;
   let y = top + (H - top - 20 - rows.reduce((sum, [, px]) => sum + px * 1.25, 0)) / 2;
   for (const [r, px, colour, font] of rows) { c.font = font; c.fillStyle = colour; c.fillText(r, W / 2, y + px * .62); y += px * 1.25; }
-  c.fillStyle = (Date.now() / 500 | 0) % 2 ? '#050b18' : '#050b19'; c.fillRect(W - 1, H - 1, 1, 1);   // a new frame each time
+  c.fillStyle = (Date.now() / 500 | 0) % 2 ? `rgb(${shades.page})` : `rgba(${shades.page},.99)`; c.fillRect(W - 1, H - 1, 1, 1);   // a new frame each time
 }
 let pipTick = 0;
 setInterval(() => { if (pipWanted || ++pipTick % 4 === 0) pipDraw(); }, 250);
@@ -1976,26 +2065,30 @@ function toPip() {
 /** Called straight from a tap: kind "pair" or "certs". */
 function startPip(kind) {
   pipWanted = kind; pipSince = Date.now(); pipWentHidden = false; pipSeen = false;
+  if (!pipVid.parentNode) {          // stopPip took it out; put it back with a fresh stream
+    document.getElementById('pipwrap').appendChild(pipVid);
+    pipVid.srcObject = pipCv.captureStream(8);
+  }
   pipDraw(); toPip(); pipVid.play().catch(() => {});
-}
-/** Out of Picture in Picture and out of the full-screen player alike:
- * coming back to a-Shell can turn one into the other before the wait
- * is seen to be over, and stopping only Picture in Picture then left
- * the full-screen player sitting over the page. */
-function leavePip() {
-  try {
-    if (pipVid.webkitPresentationMode && pipVid.webkitPresentationMode !== 'inline') pipVid.webkitSetPresentationMode('inline');
-    else if (document.pictureInPictureElement === pipVid && document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {});
-  } catch (e) { /* gone already */ }
 }
 function stopPip() {
   if (!pipWanted) return;
-  pipWanted = '';
+  pipWanted = ''; pipShown = false;
+  // Close it, do not restore it: webkitSetPresentationMode('inline')
+  // is the restore button, and asked for behind Settings it is what
+  // brought the full-screen player back over the page on return.
+  // Behind another app, pause and take the video away altogether,
+  // so there is nothing left for iOS to restore; only a full-screen
+  // player already in front is left through inline.
+  try {
+    if (!document.hidden && pipVid.webkitPresentationMode === 'fullscreen')
+      pipVid.webkitSetPresentationMode('inline');
+  } catch (e) { /* gone already */ }
   pipVid.pause();
-  leavePip();
-  // The system can still be mid-turn from Picture in Picture to full
-  // screen: look once more shortly, unless a new wait has begun.
-  setTimeout(() => { if (!pipWanted) { pipVid.pause(); leavePip(); } }, 400);
+  pipVid.srcObject = null;
+  pipVid.removeAttribute('src');
+  pipVid.load();
+  pipVid.remove();
   render();
 }
 function inPip() {
@@ -2003,14 +2096,17 @@ function inPip() {
 }
 pipVid.addEventListener('enterpictureinpicture', () => { pipShown = pipSeen = true; render(); });
 pipVid.addEventListener('leavepictureinpicture', () => { pipShown = false; render(); });
-// An iPhone opens its full-screen player when a video plays outside Picture in Picture: back into it while it's
-// wanted, out of it otherwise.
+// An iPhone opens its full-screen player when a video plays outside Picture in Picture: back into it at the
+// start, a-Shell still in front; after a wait behind Settings or SideStore, full screen is the return, and
+// the wait ends there (the page's popup is what the user came back to, and it can show it again).
 pipVid.addEventListener('webkitpresentationmodechanged', () => {
   const mode = pipVid.webkitPresentationMode;
   pipShown = mode === 'picture-in-picture';
   if (pipShown) pipSeen = true;
   if (mode === 'fullscreen') {
-    if (pipWanted) toPip(); else pipVid.webkitSetPresentationMode('inline');
+    if (pipWanted && !pipWentHidden) toPip();
+    else if (pipWanted) stopPip();
+    else pipVid.webkitSetPresentationMode('inline');
   }
   render();
 });
@@ -2278,7 +2374,7 @@ function render() {
   // The note slot every page but My apps carries (see skeleton):
   // expiry everywhere, connection states on Install alone.
   if (slots.note) fill('note', J([S.device.paired, S.device.reach, S.device.direct, S.device.mobile,
-                    S.self_pair, S.run.running, r, ui.noteDismissed, expiringApps(), ui.expiryDismissed, (S.settings || {}).hotspot_tip]), statusNote);
+                    S.self_pair, S.run.running, r, ui.noteDismissed, ui.hotspotTurning, expiringApps(), ui.expiryDismissed, (S.settings || {}).hotspot_tip]), statusNote);
   const dirty = jobs.filter(([el, sig]) => el._sig !== sig);
   if (dirty.length) {
     const at = entering ? null : measure(view);
@@ -2547,15 +2643,29 @@ function requirement() {
       (S.to_27 ? ' Or update to iOS 27 in Settings › General › Software Update: this iPhone then pairs with itself, with no computer.' : ''),
       [importPairingButton({small: true})]);
   }
+  if (verdictOf(d, 'lockdown') === 'refused' && !d.backup && d.reach === 'failed') {
+    if (ui.noteDismissed === 'Pairing file is not for this iPhone') return null;
+    return note('warn', 'negative', 'Pairing file is not for this iPhone',
+      'This pairing file was made for another iPhone, or this one was erased or its computers’ trust reset since. Import a pairing file made for this iPhone.',
+      [importPairingButton({small: true, primary: true, label: 'Import this iPhone’s pairing file'}),
+       secondary('I understand', () => { ui.noteDismissed = 'Pairing file is not for this iPhone'; render(); }, {small: true})]);
+  }
+  if (d.reach === 'verify') {
+    if (ui.noteDismissed === 'Direct connection to verify') return null;
+    return note('warn', 'warning', 'Direct connection to verify',
+      'The pairing file has a Lockdown record, but it hasn’t been verified on this iPhone yet. Check the connection, or install and siboot V verifies it then.',
+      [primary('Check connection', checkConnection, {small: true, disabled: ui.checking}),
+       secondary('I understand', () => { ui.noteDismissed = 'Direct connection to verify'; render(); }, {small: true})]);
+  }
   if (d.reach === 'network') {
     // Ann: with a direct pairing file this card is about the hotspot,
     // with its button and the automatic switch (the same setting as
-    // Settings › iPhone); a Loopback pairing still just needs Wi-Fi,
-    // so it keeps the old words and no hotspot controls. Its second
-    // button is “I understand”, closing the card for this state as
-    // the reminder card does (the same dismissal
-    // record: gone for this run, back when the state changes) — not
-    // Check again, which the Loopback card below keeps.
+    // Settings › iPhone); a Loopback pairing keeps the Join Wi-Fi
+    // words plus one short sentence, and offers Set up direct
+    // connection beside “I understand” — no Check again on either
+    // card. Both write the reminder card's dismissal record (gone
+    // for this run, back when the state changes, and the expiry
+    // card can show once this one is understood).
     if (d.direct) {
       if (hotspotTipOff() || ui.noteDismissed === 'Direct needs hotspot') return null;
       return note('link', 'warning', 'Direct needs hotspot',
@@ -2569,8 +2679,15 @@ function requirement() {
                    v => saveSetting({auto_hotspot: v}))),
       (S.settings || {}).auto_hotspot ? neverHotspotTip : null);
     }
+    // The dismissal is keyed by the reminder card's title for this
+    // state, so once understood neither card shows it again and
+    // statusNote falls through to the expiry card.
+    if (ui.noteDismissed === 'Loopback not connected') return null;
     return note('wifi', 'warning', 'Join Wi-Fi',
-      'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again]);
+      'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again. ' +
+      'To connect without Loopback, set up a direct connection first.',
+      [primary('Set up direct connection', directLocal, {small: true, icon: 'bolt'}),
+       secondary('I understand', () => { ui.noteDismissed = 'Loopback not connected'; render(); }, {small: true})]);
   }
   if (d.reach === 'loopback') {
     return note('link', 'warning', 'Turn on Loopback', WHY_LOOPBACK,
@@ -3169,7 +3286,22 @@ function importPairing(file) {
   if (file.size > 1 << 20) return toast(file.name + ' isn’t a pairing file.', true);
   readFile(file, async data => {
     const j = await act('import_pairing', {name: file.name, data});
-    if (j.ok) toast(j.message);
+    if (!j.ok) return;
+    const notice = j.pairing_notice;
+    if (!notice) return toast(j.message);
+    // Ann: not this iPhone's file gets its own popup, and only these
+    // buttons -- no Pair again, which makes no Lockdown record.
+    if (notice.kind === 'mismatch') {
+      localPopup({build: () => popup({icon: 'warn', tone: 'negative', title: 'Pairing file is not for this iPhone',
+        body: h('p', {class: 'msg'}, 'It wasn’t imported, and the pairing before it is unchanged.'),
+        actions: [importPairingButton({primary: true, label: 'Choose again'}), closing('Cancel', closeLocal)]})});
+    } else {
+      localPopup({build: () => popup({icon: 'warn', tone: 'negative', title: 'Pairing file is not for this iPhone',
+        body: h('p', {class: 'msg'}, notice.rolled_back ? 'The pairing before it has been put back.'
+          : 'This pairing file was made for another iPhone, or this one was erased or its computers’ trust reset since. Import a pairing file made for this iPhone.'),
+        actions: [primary('Import this iPhone’s pairing file', () => { closeLocal(); go('tools/pairing'); }, {icon: 'file'}),
+                  closing('I understand', closeLocal)]})});
+    }
   });
 }
 
@@ -3181,21 +3313,28 @@ const PAIRING_FILE = 'On a computer, open iLoader, choose Manage Pairing File, t
 /** The two records a pairing file can hold, and what each is for. */
 function recordRows(d) {
   const records = d.records || {};
-  const row = (name, present, yes, no) => h('div', {class: 'row' + (present ? '' : ' record-missing'), 'data-k': name},
-    h('span', {class: 'k'}, name),
-    h('span', {class: 'v'}, present ? yes : no,
-      h('span', {class: 'record-mark ' + (present ? 'on' : 'off')}, recordMark(present))));
-  return [row('Lockdown record', records.lockdown,
-              'Connects with no VPN', 'Direct connection not supported'),
-          row('RemotePairing record', records.remote,
-              'Connects through the VPN', 'No VPN connection')];
+  const row = (name, present, verdict, yes, no) => {
+    const text = !present ? no
+      : verdict === 'verified' ? yes
+      : verdict === 'refused' ? 'Not this iPhone · can’t be used'
+      : 'Record held · still to verify';
+    const tone = !present || verdict === 'refused' ? 'off' : verdict === 'verified' ? 'on' : 'wait';
+    return h('div', {class: 'row' + (present ? '' : ' record-missing'), 'data-k': name},
+      h('span', {class: 'k'}, name),
+      h('span', {class: 'v'}, text,
+        h('span', {class: 'record-mark ' + tone}, recordMark(present, verdict))));
+  };
+  return [row('Lockdown record', records.lockdown, verdictOf(d, 'lockdown'),
+              'Connects with no VPN · verified on this iPhone', 'Direct connection not supported'),
+          row('RemotePairing record', records.remote, verdictOf(d, 'remote'),
+              'Connects through the VPN · verified on this iPhone', 'No VPN connection')];
 }
 function pairingBody() {
   const d = S.device, t = S.targets, own = S.self_pair;
   return [
     taskBox('pairing'),
     card(sectionTitle('phone', 'This iPhone'),
-      d.paired ? h('div', {class: 'rows'}, kv('Name', raw(d.name || 'iPhone')), kv('Model', d.model), kv('iOS', d.ios), kv('UDID', d.udid),
+      d.paired ? h('div', {class: 'rows'}, kv('Name', raw(d.name || 'iPhone')), kv('Model', d.model), kv('iOS', d.ios), kv('UDID', d.udid), d.file_udid && d.file_udid !== d.udid && kv('UDID in the file', raw(d.file_udid)),
                    kv('Pairing file', raw(d.imported)), recordRows(d))
                : meta(own ? 'Not paired yet.' : 'iOS ' + S.this_ios + ' can’t pair with itself: that takes iOS 27. Import a pairing file made on a computer instead.'),
       h('div', {class: 'btns'},
@@ -3205,7 +3344,7 @@ function pairingBody() {
           const j = await act('export_pairing');
           if (j.ok && j.file) offerFile(j.file);
         }, {icon: 'share'})),
-      own ? !d.direct && meta('With a pairing file made on a computer (iLoader’s, or idevice_pair’s “Lockdown”), siboot V connects ' +
+      own ? !(d.records || {}).lockdown && meta('With a pairing file made on a computer (iLoader’s, or idevice_pair’s “Lockdown”), siboot V connects ' +
                               'with no VPN, over Wi-Fi or Personal Hotspot.')
           : meta(PAIRING_FILE)),
     card(sectionTitle('share', 'Apps'),
@@ -4043,7 +4182,7 @@ function sideAsks(r) {
   return card(h('div', {class: 'strong'}, code ? 'Type this into the prompt on their iPhone' : r.left ? 'That code didn’t match'
       : 'Pair their iPhone in Settings'),
     code ? h('div', {class: 'bigcode', 'data-k': 'code', 'aria-label': 'Code ' + code.split('').join(' ')}, code.slice(0, 3) + ' ' + code.slice(3))
-      : [meta(r.left ? 'Tap “Pair with siboot V (Side by Side)” on their iPhone again: siboot V shows a new code.'
+      : [meta(r.left ? 'Tap “Pair with siboot V (Side by Side)” on their iPhone again and enter their passcode: siboot V shows a new code.'
                      : 'Their iPhone won’t ask by itself. Pairing starts from its Settings.'),
          !r.left && steps(['On their iPhone, open Settings › Privacy & Security › Developer Mode.', 'Tap “Pair with siboot V (Side by Side)”.',
                            'Enter their iPhone’s passcode if it asks for it.', 'Type the code that appears here into the prompt on their iPhone.'])],
@@ -4225,16 +4364,23 @@ function deviceIp() {
 
 /** The theme's own colors, and what a picked color stands for until the
  *  other side is picked too: picking either fills the other with the
- *  theme's, so the pair is what's drawn and the theme steps aside.
- *  Restore theme clears both. */
+ *  theme's, so the pair is what's drawn. Picked colours can be saved as
+ *  a theme of their own; Restore theme clears them back to the built-in
+ *  underneath, keeping the appearance mode and the saved list. */
 const COLOR_DEFAULT = {
-  main_color: {original: '2669ED', mist: 'C2567A', warm: 'E8A2B4', cocoa: 'EDA27E'},
-  secondary_color: {original: '050B18', mist: 'F7EEF1', warm: '241A1E', cocoa: '2A1E1A'},
+  main_color: {original: {light: '2669ED', dark: '2669ED'}, mist: {light: 'C2567A', dark: 'B0486C'}},
+  secondary_color: {original: {light: 'EEF4FF', dark: '050B18'}, mist: {light: 'F7EEF1', dark: '2B1C24'}},
 };
 const colorMode = () => !!((S.settings || {}).main_color || (S.settings || {}).secondary_color);
-const colorNow = key => (S.settings || {})[key] || COLOR_DEFAULT[key][themeNow];
+const colorNow = key => (S.settings || {})[key] || COLOR_DEFAULT[key][themeNow][schemeNow];
+/** The themes saved from picked colours (state.py keeps them clean). */
+const savedThemes = () => Array.isArray((S.settings || {}).saved_themes) ? S.settings.saved_themes : [];
+const selectedSaved = () => savedThemes().find(t => t.id === (S.settings || {}).saved_theme) || null;
 let colorTimer = 0;
 function saveColors(picked) {
+  // The built-in underneath goes along, so a legacy theme's migration
+  // (state.py) is written down with the first save of any kind.
+  if (!('theme' in picked)) picked = Object.assign({theme: themeNow}, picked);
   S.settings = Object.assign({}, S.settings, picked);
   ui.unsaved = Object.assign({}, ui.unsaved, picked);
   render();
@@ -4245,64 +4391,187 @@ function saveColors(picked) {
     if (ui.unsaved === saving) ui.unsaved = null;
   }, 300);
 }
-/** Shown at once, and kept once the picker rests: it sends a color for each move in it. */
+/** Shown at once, and kept once the picker rests: it sends a color for each move in it.
+ *  Picking over a saved theme makes it unsaved custom again; the saved
+ *  theme itself is not changed. */
 function pickColor(key, hex) {
   const other = key === 'main_color' ? 'secondary_color' : 'main_color';
-  const picked = {[key]: hex};
-  if (!(S.settings || {})[other]) picked[other] = COLOR_DEFAULT[other][themeNow];
+  const picked = {[key]: hex, saved_theme: ''};
+  if (!(S.settings || {})[other]) picked[other] = COLOR_DEFAULT[other][themeNow][schemeNow];
   saveColors(picked);
 }
 function pickTheme(name) {
   applyTheme(name);
-  saveColors({theme: name, main_color: '', secondary_color: ''});
+  saveColors({theme: name, main_color: '', secondary_color: '', saved_theme: ''});
 }
-const restoreTheme = () => saveColors({main_color: '', secondary_color: ''});
+function pickSavedTheme(t) {
+  applyTheme(t.base || 'mist');
+  saveColors({theme: t.base || 'mist', main_color: t.main_color,
+              secondary_color: t.secondary_color, saved_theme: t.id});
+}
+function pickAppearance(appearance) {
+  applyTheme(themeNow, appearance);
+  saveColors({appearance});
+}
+const restoreTheme = () => saveColors({main_color: '', secondary_color: '', saved_theme: ''});
+/** `name`, or the first free “name 2”, “name 3”… among the saved themes. */
+function uniqueThemeName(name, exceptId) {
+  const taken = new Set(savedThemes().filter(t => t.id !== exceptId).map(t => t.name));
+  let unique = name, n = 2;
+  while (taken.has(unique)) unique = name + ' ' + n++;
+  return unique;
+}
+function saveThemePopup() {
+  if (savedThemes().length >= 50) { toast('You can save up to 50 themes.', true); return; }
+  const main = colorNow('main_color'), secondary = colorNow('secondary_color');
+  localPopup({icon: 'palette', title: 'Save as theme', ok: 'Save',
+    input: {type: 'text', value: uniqueThemeName(tr('My theme')), placeholder: 'Name',
+            enterkeyhint: 'done'},
+    check: async typed => {
+      const name = String(typed || '').trim().slice(0, 40);
+      if (!name) return false;
+      const t = {id: 'theme-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+                 name: uniqueThemeName(name), main_color: main, secondary_color: secondary,
+                 base: themeNow};
+      saveColors({saved_themes: [...savedThemes(), t], saved_theme: t.id,
+                  main_color: main, secondary_color: secondary});
+      return true;
+    }});
+}
+function renameSavedTheme(t) {
+  localPopup({icon: 'palette', title: 'Rename', ok: 'Rename',
+    input: {type: 'text', value: t.name, placeholder: 'Name', enterkeyhint: 'done'},
+    check: async typed => {
+      const name = String(typed || '').trim().slice(0, 40);
+      if (!name) return false;
+      saveColors({saved_themes: savedThemes().map(x =>
+        x.id === t.id ? Object.assign({}, x, {name: uniqueThemeName(name, t.id)}) : x)});
+      return true;
+    }});
+}
+function deleteSavedTheme(t) {
+  localPopup({icon: 'trash', title: 'Delete “' + t.name + '”?', ok: 'Delete', danger: true,
+    onok: () => {
+      const list = savedThemes().filter(x => x.id !== t.id);
+      if ((S.settings || {}).saved_theme === t.id) {
+        // The one in use goes: back to Mist pink, as Ann settled.
+        applyTheme('mist');
+        saveColors({saved_themes: list, saved_theme: '', theme: 'mist',
+                    main_color: '', secondary_color: ''});
+      } else saveColors({saved_themes: list});
+    }});
+}
+/** A saved theme held down: rename or delete, for whoever finds the hold.
+ *  The same two buttons sit under the row while one is selected, for
+ *  whoever doesn't. */
+function savedThemeMenu(t) {
+  localPopup({build: () => popup({icon: 'palette', title: raw(t.name), body: null,
+    actions: [secondary('Rename', () => renameSavedTheme(t)),
+              secondary('Delete', () => deleteSavedTheme(t), {danger: true}),
+              closing('Close', closeLocal)]})});
+}
+function appearanceRow() {
+  return h('div', {class: 'color-group appearance-seg'},
+    h('div', {class: 'subhead'}, 'Appearance'),
+    segment('Appearance', Object.entries(APPEARANCES), appearanceNow, pickAppearance, false));
+}
+/** A theme's dot as it looks in the scheme in effect (Ann): the page
+ *  colour one half, the main colour the other, both the light palette's
+ *  by day and the dark palette's by night -- a saved theme's through the
+ *  same shades its colours are drawn with. */
+const themeDot = (page, fill) => h('span', {class: 'theme-dot', 'aria-hidden': 'true',
+  style: `background:linear-gradient(135deg,rgb(${page.join(' ')}) 50%,rgb(${fill.join(' ')}) 50%)`});
 function themeRow() {
-  const on = name => !colorMode() && themeNow === name;
-  return h('div', {class: 'rows theme-row', role: 'radiogroup', 'aria-label': 'Theme'},
+  const saved = selectedSaved();
+  const item = (key, label, dot, on, onclick, hold) => {
+    let timer = null, held = false;
+    const stop = () => clearTimeout(timer);
+    return h('button', {class: 'theme-item' + (on ? ' on' : ''), type: 'button', 'data-k': key,
+                        role: 'radio', 'aria-checked': String(on),
+                        onclick: () => { if (!held) onclick(); held = false; },
+                        onpointerdown: hold ? () => { held = false; stop();
+                          timer = setTimeout(() => { held = true; hold(); }, 550); } : null,
+                        onpointerup: hold ? stop : null, onpointercancel: hold ? stop : null,
+                        onpointerleave: hold ? stop : null,
+                        oncontextmenu: hold ? e => { e.preventDefault(); hold(); } : null},
+      dot, h('span', {class: 'theme-name'}, label));
+  };
+  const row = h('div', {class: 'theme-scroll', role: 'radiogroup', 'aria-label': 'Theme'},
     Object.entries(THEMES).map(([name, label]) =>
-      h('button', {class: 'row choice' + (on(name) ? ' on' : ''), type: 'button', 'data-k': name,
-                   role: 'radio', 'aria-checked': String(on(name)), onclick: () => pickTheme(name)},
-        h('span', {class: 'theme-dot', 'aria-hidden': 'true',
-                   style: `background:linear-gradient(135deg,rgb(${THEME_RGB[name].page.join(' ')}) 50%,rgb(${THEME_RGB[name].fill.join(' ')}) 50%)`}),
-        h('span', {class: 'grow'}, label))));
+      item(name, label, themeDot(THEME_RGB[name][schemeNow].page, THEME_RGB[name][schemeNow].fill),
+           !saved && !colorMode() && themeNow === name, () => pickTheme(name))),
+    savedThemes().map(t => {
+      const sh = shadesOf(t.main_color, t.secondary_color, t.base || 'mist', schemeNow);
+      return item('saved-' + t.id, raw(t.name), themeDot(sh.page, sh.fill),
+                  !!saved && saved.id === t.id, () => pickSavedTheme(t), () => savedThemeMenu(t));
+    }),
+    item('save-theme', 'Save',
+         h('span', {class: 'theme-dot add', 'aria-hidden': 'true'}, icon('plus')),
+         false, saveThemePopup));
+  return h('div', {class: 'color-group'},
+    h('div', {class: 'subhead'}, 'Theme'), row,
+    saved && h('div', {class: 'btns'},
+      secondary('Rename', () => renameSavedTheme(saved), {small: true}),
+      secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true})));
 }
 function colorRows(key, title) {
   const now = colorNow(key), picked = colorMode();
   const digits = text => text.toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 6);
+  /* Ann: a ring shows the colour as it actually comes out in the scheme
+     in effect -- the main colour as the fill it becomes, the secondary
+     as the page it becomes -- so the rings turn with the mode. */
+  const shown = hex => {
+    const sh = key === 'main_color' ? shadesOf(hex, (S.settings || {}).secondary_color || '')
+                                    : shadesOf((S.settings || {}).main_color || '', hex);
+    return key === 'main_color' ? sh : {fill: sh.page, onFill: sh.text};
+  };
   return h('div', {class: 'color-group'},
     h('div', {class: 'subhead'}, title),
     h('div', {class: 'color-row'},
       h('div', {class: 'color-swatches', role: 'radiogroup', 'aria-label': title, 'data-k': key},
-        PRESETS.map(([name, hex]) =>
-          h('button', {class: 'color-swatch', type: 'button', role: 'radio', 'aria-label': name,
+        PRESETS.map(([name, hex]) => {
+          const sh = shown(hex);
+          return h('button', {class: 'color-swatch', type: 'button', role: 'radio', 'aria-label': name,
                        'aria-checked': String(picked && now === hex), 'data-k': name,
                        onclick: () => pickColor(key, hex)},
-            h('span', {style: `background:#${hex};color:rgb(${shadesOf(hex, '').onFill.join(' ')})`},
-              picked && now === hex && icon('check')))))),
+            h('span', {style: `background:rgb(${sh.fill.join(' ')});color:rgb(${sh.onFill.join(' ')})`},
+              picked && now === hex && icon('check')));
+        }))),
     h('label', {class: 'custom-color', 'data-k': key + '-custom'},
       h('span', {class: 'grow'}, 'Custom'),
       h('span', {class: 'hexcode'}, raw('#' + now)),
-      h('span', {class: 'swatch-dot', style: `background:#${now}`}),
+      h('span', {class: 'swatch-dot', style: `background:rgb(${shown(now).fill.join(' ')})`}),
       h('input', {type: 'color', value: '#' + now.toLowerCase(), 'aria-label': title,
                   oninput: e => pickColor(key, digits(e.target.value))})));
 }
 function lookCard() {
-  const lang = LANGUAGES.find(([code]) => code === S.settings.language);
-  const value = [colorMode() ? 'Custom' : THEMES[themeNow], ' · ', lang ? raw(lang[1]) : 'Auto'];
+  const saved = selectedSaved();
+  const value = [saved ? raw(saved.name) : colorMode() ? 'Custom' : THEMES[themeNow],
+                 ' · ', APPEARANCES[appearanceNow]];
   const head = entryHead('palette', 'Appearance and language', value, ui.lookOpen,
-    () => { ui.lookOpen = !ui.lookOpen; render(); });
+    () => { ui.lookOpen = !ui.lookOpen; ui.themeScrolled = ''; render(); });
   if (!ui.lookOpen) return card(head);
+  // Opening, or picking another theme: bring the one in use into view in
+  // its sideways row. A hand scroll is left alone until then.
+  const chosen = saved ? 'saved-' + saved.id : colorMode() ? 'custom' : themeNow;
+  if (ui.themeScrolled !== chosen) {
+    ui.themeScrolled = chosen;
+    requestAnimationFrame(() => {
+      const on = document.querySelector('.theme-scroll .theme-item.on');
+      if (on) on.scrollIntoView({block: 'nearest', inline: 'center'});
+    });
+  }
   return card(head,
     h('div', {class: 'rows'}, h('label', {class: 'row'}, h('span', {class: 'grow'}, 'App language'),
       h('select', {class: 'pick', 'aria-label': 'App language', value: S.settings.language, onchange: e => pickLanguage(e.target.value)},
         h('option', {value: ''}, 'Auto'), LANGUAGES.map(([code, name]) => h('option', {value: code, selected: code === S.settings.language}, raw(name)))))),
     themeRow(),
+    appearanceRow(),
     colorRows('main_color', 'Main color · Buttons and links'),
     colorRows('secondary_color', 'Secondary color · Page and card backgrounds'),
+    h('div', {class: 'btns'}, primary('Save as theme', saveThemePopup)),
     colorMode() && h('div', {class: 'btns'}, secondary('Restore theme', restoreTheme)));
 }
-
 /** Every command, as `sibootv --help` has them; a tap copies the line. */
 const COMMANDS = [
   ['sibootv', 'Open siboot V'],
@@ -4447,6 +4716,7 @@ function settingsBody() {
           (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'Turned on (beta)' : 'Offered when needed'),
           kv('Developer Mode', d.devmode == null ? 'Not checked' : d.devmode ? 'Turned on' : 'Turned off')),
         (d.paired || S.self_pair) && meta(d.reach === 'network' && !d.direct ? 'Not on Wi-Fi'
+          : verdictOf(d, 'lockdown') === 'pending' ? 'Direct connection is still to verify'
           : d.direct
           ? (d.backup ? 'Direct without Loopback over Wi-Fi or cellular hotspot; until it is set up, Loopback software is still used.'
                       : 'Direct without Loopback over Wi-Fi or cellular hotspot — no Loopback software needed.')
@@ -5157,6 +5427,12 @@ function questionPopup(q) {
                   actions: [q.options.map(o => secondary(o, () => answer(q.id, o), {danger: o.startsWith('Revoke ')})),
                             closing('Cancel', cancel)]});
   }
+  if (q.kind === 'pairing_refused') {
+    return popup({icon: 'warn', tone: 'negative', title: q.title,
+      body: h('p', {class: 'msg'}, q.message),
+      actions: [primary(q.button, () => { answer(q.id, true); go('tools/pairing'); }, {icon: 'file'}),
+                closing('I understand', () => answer(q.id, false))]});
+  }
   if (q.kind === 'mobile') return mobilePopup(q);
   if (q.kind === 'connection') return connectionPopup(q);
   if (q.kind === 'loopback') {
@@ -5186,7 +5462,7 @@ function pairingPopup() {
   return popup({art: 'PairingLogo', title: code ? 'Enter this code in Settings' : left ? 'That code didn’t match' : 'Waiting for Settings',
     body: code ? [h('div', {class: 'bigcode', 'aria-label': 'Code ' + code.split('').join(' ')}, code.slice(0, 3) + ' ' + code.slice(3)),
                   h('p', {class: 'msg'}, 'It’s in the Picture in Picture too.')]
-               : [steps(left ? ['In Settings, tap Pair with siboot V again.',
+               : [steps(left ? ['In Settings, tap Pair with siboot V again.', 'Enter your iPhone passcode.',
                                 'Type the new 6-digit code siboot V shows you. It isn’t your iPhone’s passcode, and the old code no longer works.']
                              : ['Open Settings › Privacy & Security › Developer Mode.', 'Tap Pair with siboot V at the bottom.',
                                 'Enter your passcode, then the code shown here.']),

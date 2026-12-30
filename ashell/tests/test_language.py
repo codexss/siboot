@@ -78,8 +78,8 @@ def straight(text):
 def page_texts():
     """[(line, text)]: the script's strings, those added to each other as one."""
     html = page()
-    at = html.index("<script>") + len("<script>")
-    js, line, tokens, i = html[at:html.index("</script>")], html[:at].count("\n") + 1, [], 0
+    at = html.rindex("<script>") + len("<script>")   # the main script; a small one in <head> settles appearance
+    js, line, tokens, i = html[at:html.index("</script>", at)], html[:at].count("\n") + 1, [], 0
     escape = {"n": "\n", "t": "\t"}
 
     def string(i, end):

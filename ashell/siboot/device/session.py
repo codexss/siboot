@@ -39,7 +39,7 @@ import uuid
 
 from .. import state
 from ..log import line as log
-from ..pairing import flow, mdns, netinfo
+from ..pairing import flow, mdns, netinfo, verify
 from . import lockdown, rppairing, tls_psk, wireguard, xpc
 from .tcp import Reassembler, Stack, TcpError
 
@@ -245,6 +245,66 @@ def direct_probe(timeout=3):
         return True
     direct_ended(False, ways)
     return False
+
+
+def verify_lockdown(record, ways=None):
+    """Proves the lockdown record belongs to this iPhone, or that it doesn't:
+    (state, udid) -- verify.VERIFIED with the UDID lockdownd itself reports,
+    verify.REFUSED when StartSession answers InvalidHostID, verify.PENDING
+    when nothing could be proved (no Wi-Fi/hotspot address, a timeout, a
+    refusal to connect: Ann's rule is those never read as another iPhone's
+    file). QueryType, StartSession and one GetValue, then closed: no
+    heartbeat is started for a check."""
+    if record is None or record.lockdown is None:
+        return verify.PENDING, ""
+    ways = direct_endpoints() if ways is None else ways
+    if not ways:
+        return verify.PENDING, ""
+    for at in ways:
+        way = lockdown.Dial(at.host) if at.iface == "lo0" else lockdown.DirectDial(at.host)
+        try:
+            client = lockdown.Client.open(way, at.port, record.lockdown)
+        except lockdown.NotPaired:
+            log("配对验证：lockdownd 不认识这个 lockdown 记录（不是本机）")
+            return verify.REFUSED, ""
+        except Exception as e:
+            log("配对验证：%s 没验成（%s）" % (at.host, e))
+            continue
+        try:
+            udid = client.get_value("UniqueDeviceID")
+        except Exception as e:
+            # StartSession itself was accepted: the record is this iPhone's
+            # even when the UDID read doesn't come back.
+            log("配对验证：会话已接受，UDID 没读到（%s）" % e)
+            udid = ""
+        finally:
+            client.conn.close()
+        log("配对验证：lockdown 记录已验证本机")
+        return verify.VERIFIED, udid if isinstance(udid, str) else ""
+    return verify.PENDING, ""
+
+
+def verify_remote(record):
+    """The same proof for the RemotePairing record, through the loopback
+    when it's on: pair-verify accepted is verified, the pairing service
+    refusing the record is refused, anything else (loopback off, no answer)
+    is pending."""
+    if record is None or record.host is None or not vpn_up(quiet=True):
+        return verify.PENDING, ""
+    try:
+        host, port = endpoint()
+        control = rppairing.Control.open(host, port, record)
+    except rppairing.NotPaired:
+        log("配对验证：配对服务不认识这个远程记录（不是本机）")
+        return verify.REFUSED, ""
+    except Exception as e:
+        log("配对验证：远程记录没验成（%s）" % e)
+        return verify.PENDING, ""
+    info = control.peer_info if isinstance(control.peer_info, dict) else {}
+    udid = info.get("remotepairing_udid") or info.get("udid") or ""
+    control.close()
+    log("配对验证：远程记录已验证本机")
+    return verify.VERIFIED, udid if isinstance(udid, str) else ""
 
 
 def direct_failed(now):
@@ -877,7 +937,7 @@ class Session:
             self.close()
             raise
         udid = self.properties.get("UniqueDeviceID")
-        self.udid = udid if isinstance(udid, str) and udid else record.peer.udid
+        self.udid = udid if isinstance(udid, str) and udid else ("" if record.imported else record.peer.udid)
 
     def discover(self):
         """Asks RSD for the device's services, through this tunnel. Asked

@@ -14,7 +14,9 @@ import io
 import json
 import os
 import plistlib
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -807,7 +809,8 @@ class Page(unittest.TestCase):
         # offers its download), “I understand” closing the card for
         # this state on the reminder card's own dismissal record, and
         # the automatic switch linked to Settings. A Loopback pairing
-        # keeps Join Wi-Fi, Check again, and no hotspot controls.
+        # keeps Join Wi-Fi, with Set up direct connection and
+        # “I understand” instead of Check again, and no hotspot controls.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertIn("class: 'req note'", page)
@@ -851,8 +854,8 @@ class Page(unittest.TestCase):
         self.assertIn("(S.settings || {}).auto_hotspot, (S.settings || {}).hotspot_tip]), requirement)", page)
         # “I understand” on the hotspot card writes the same dismissal
         # the reminder card uses, the card stays away while it holds,
-        # and the req slot rebuilds when it changes; Join Wi-Fi keeps
-        # Check again.
+        # and the req slot rebuilds when it changes; Join Wi-Fi
+        # writes the same record under its reminder title.
         self.assertIn("secondary('I understand', () => { ui.noteDismissed = 'Direct needs hotspot'; render(); }", page)
         self.assertIn("ui.importing, ui.noteDismissed, (S.settings || {}).auto_hotspot, (S.settings || {}).hotspot_tip]), requirement)", page)
         # Ann: with the automatic switch on, the hotspot card's top-right
@@ -872,14 +875,17 @@ class Page(unittest.TestCase):
         with open(os.path.join(helpers.ROOT, "siboot", "state.py"), encoding="utf-8") as f:
             self.assertIn('"hotspot_tip": True', f.read())
         self.assertIn("note('wifi', 'warning', 'Join Wi-Fi',", page)
-        self.assertIn("'siboot V connects to this iPhone over Wi-Fi. Join a network, then try again.', [again])", page)
+        self.assertIn("'To connect without Loopback, set up a direct connection first.'", page)
+        self.assertIn("ui.noteDismissed = 'Loopback not connected'; render();", page)
+        self.assertIn("if (ui.noteDismissed === 'Loopback not connected') return null;", page)
 
     def test_turn_on_loopback_offers_set_up_direct_connection(self):
         # Ann: no Lockdown record, the Turn on Loopback card's second
         # button is Set up direct connection (bolt), opening a popup
         # that says where a Lockdown pairing file comes from (iLoader
         # on a computer, no sign-in, export, import here) instead of
-        # Check again. Join Wi-Fi / Couldn't connect keep Check again.
+        # Check again. Join Wi-Fi offers the same direct setup;
+        # Couldn't connect keeps Check again.
         # The popup's Import pairing file jumps to Tools › Pairing;
         # I understand just closes it.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
@@ -908,7 +914,7 @@ class Page(unittest.TestCase):
             page = f.read()
         self.assertIn("const SEAL = 'M3.85 8.62a4 4 0 0 1 4.78-4.77", page)
         self.assertIn("seal: SEAL + 'M9 12l2 2 4-4'", page)
-        self.assertIn("['mark', present ? 'M9 12l2 2 4-4'", page)
+        self.assertIn("present && verdict !== 'refused' ? 'M9 12l2 2 4-4'", page)
         self.assertNotIn("M12 3l2.2 1.6", page)
         with open(os.path.join(helpers.ROOT, "THIRD_PARTY_NOTICES.md"), encoding="utf-8") as f:
             notices = f.read()
@@ -965,7 +971,7 @@ class Page(unittest.TestCase):
         self.assertNotIn("Pair with siboot (Side by Side)", page)
         self.assertNotIn("Pair with siboot again", page)
         self.assertNotIn("Pair with siboot at", page)
-        self.assertIn("'Connects with no VPN', 'Direct connection not supported'", page)
+        self.assertIn("'Connects with no VPN · verified on this iPhone', 'Direct connection not supported'", page)
         self.assertNotIn("No direct connection", page)
         with open(os.path.join(helpers.ROOT, "siboot", "assets", "lang", "zh-Hans.json"),
                   encoding="utf-8") as f:
@@ -975,23 +981,157 @@ class Page(unittest.TestCase):
         self.assertNotIn("Pair with siboot”", zh)
         self.assertNotIn("Pair with siboot (Side by Side)", zh)
 
-    def test_stopping_picture_in_picture_also_closes_full_screen(self):
-        # Ann: pairing done, back in siboot V, the full-screen player
-        # sat over the page. Coming back turns Picture in Picture
-        # into full screen before the wait is seen to be over, and
-        # stopPip only left picture-in-picture, so full screen
-        # stayed. It leaves any non-inline mode now, and looks once
-        # more shortly in case the system was still mid-turn —
-        # unless a new wait has begun by then.
+    def test_pairing_guides_include_the_passcode_step(self):
+        # Ann, on her iPhone: after tapping “Pair with siboot V” in
+        # Settings, iOS asks for the iPhone passcode before the
+        # pairing code. The Picture in Picture waiting face and the
+        # wrong-code retries (this iPhone and Side by Side) skipped
+        # that step; the first-time steps already had it.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
-        self.assertIn("function leavePip() {", page)
-        self.assertIn("pipVid.webkitPresentationMode !== 'inline'", page)
-        self.assertIn("pipVid.webkitSetPresentationMode('inline')", page)
-        self.assertNotIn("if (pipVid.webkitPresentationMode === 'picture-in-picture') "
-                         "pipVid.webkitSetPresentationMode('inline')", page)
-        self.assertIn("setTimeout(() => { if (!pipWanted) { pipVid.pause(); leavePip(); } }, 400);",
-                      page)
+        # Picture in Picture: waiting face and wrong-code face both
+        # say the passcode comes after the tap.
+        self.assertIn("L('Tap Pair with siboot V', 34), L('Then enter your iPhone passcode', 28", page)
+        self.assertIn("L('Tap Pair with siboot V again for a new one.', 26, pipText(), 500),\n"
+                      "              L('Then enter your iPhone passcode', 26", page)
+        # Pairing popup, wrong code: tap again, passcode, new code.
+        self.assertIn("'In Settings, tap Pair with siboot V again.', 'Enter your iPhone passcode.'", page)
+        # Side by Side, wrong code: same step on their iPhone.
+        self.assertIn("again and enter their passcode: siboot V shows a new code.", page)
+        # First-time steps already had the passcode; not duplicated.
+        self.assertIn("'Enter your passcode, then the code shown here.'", page)
+        self.assertIn("'Enter their iPhone’s passcode if it asks for it.'", page)
+        with open(os.path.join(helpers.ROOT, "siboot", "assets", "lang", "zh-Hans.json"),
+                  encoding="utf-8") as f:
+            zh = json.load(f)
+        self.assertEqual(zh["Then enter your iPhone passcode"], "然后输入手机锁屏密码")
+        self.assertEqual(zh["Enter your iPhone passcode."], "输入手机锁屏密码。")
+        self.assertIn("输入对方的锁屏密码", zh["Tap “Pair with siboot V (Side by Side)” on their iPhone "
+                                                 "again and enter their passcode: siboot V shows a new code."])
+
+    def test_stopping_picture_in_picture_closes_it_not_restores_it(self):
+        # Ann: the Picture in Picture window itself closed fine once
+        # the pairing code was in; what came back on return to
+        # siboot V was the full-screen player. inline is the restore
+        # button, not close: asked for behind Settings, it is what
+        # iOS restored as full screen. So stopping behind another
+        # app pauses and takes the video away (source cleared,
+        # element removed) with nothing left to restore; inline is
+        # only for a full-screen player already in front. No pile
+        # of return guards or repeated rechecks.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("if (!document.hidden && pipVid.webkitPresentationMode === 'fullscreen')", page)
+        self.assertIn("pipVid.srcObject = null;", page)
+        self.assertIn("pipVid.removeAttribute('src');", page)
+        self.assertIn("pipVid.load();", page)
+        self.assertIn("pipVid.remove();", page)
+        self.assertIn("document.getElementById('pipwrap').appendChild(pipVid);", page)
+        self.assertNotIn("function leavePip() {", page)
+        self.assertNotIn("for (const delay of [400, 1000, 2000, 4000])", page)
+        self.assertNotIn("window.addEventListener('focus', pipFollow);", page)
+        self.assertNotIn("window.addEventListener('pageshow', pipFollow);", page)
+
+    def test_picture_in_picture_close_sequence_in_node(self):
+        # The real order, run in Node against the page's own Picture
+        # in Picture code: stopped behind Settings, the video is
+        # paused, emptied and removed without an inline restore;
+        # starting again puts it back. Full screen on return stops
+        # and removes it; a full-screen player already in front
+        # leaves through inline first. The start's own flash goes
+        # back into Picture in Picture, wait untouched.
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("no node")
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        chunk = page[page.index("function toPip() {"):page.index("/** Its button")]
+        script = """
+        let pipWanted = '', pipSince = 0, pipWentHidden = false, pipShown = false, pipSeen = false;
+        let S = {pairing: {code: '123456'}, question: null};
+        const busy = () => false, render = () => {}, pipDraw = () => {};
+        const setTimeout = () => 0, setInterval = () => 0;
+        const listeners = {};
+        const on = (kind, fn) => (listeners[kind] = listeners[kind] || []).push(fn);
+        const fire = kind => (listeners[kind] || []).forEach(fn => fn());
+        const pipWrap = {appendChild(el) { el.parentNode = pipWrap; }};
+        const document = {hidden: false, pictureInPictureElement: null,
+                          addEventListener: on, getElementById: () => pipWrap};
+        const pipCv = {captureStream: () => ({stream: true})};
+        const modes = [];
+        const pipVid = {
+          webkitPresentationMode: 'inline', paused: true, parentNode: pipWrap,
+          srcObject: {stream: true},
+          webkitSupportsPresentationMode: () => true,
+          webkitSetPresentationMode(mode) { modes.push(mode); this.webkitPresentationMode = mode; },
+          addEventListener: on,
+          play() { this.paused = false; return Promise.resolve(); },
+          pause() { this.paused = true; },
+          removeAttribute() {}, load() { this.loaded = true; },
+          remove() { this.parentNode = null; },
+        };
+        const assert = require('assert');
+        """ + chunk + """
+        // Behind Settings, pairing still waiting: kept alive.
+        startPip('pair');
+        assert.strictEqual(pipVid.webkitPresentationMode, 'picture-in-picture');
+        document.hidden = true; fire('visibilitychange');
+        pipFollow();
+        assert.strictEqual(pipWanted, 'pair');
+        // Stopped behind Settings: closed, not restored — no inline
+        // asked for, source cleared, element out of the page.
+        modes.length = 0;
+        stopPip();
+        assert.strictEqual(pipWanted, '');
+        assert.deepStrictEqual(modes, []);
+        assert.strictEqual(pipVid.paused, true);
+        assert.strictEqual(pipVid.srcObject, null);
+        assert.strictEqual(pipVid.parentNode, null);
+        // Starting again puts the element back with a fresh stream.
+        document.hidden = false;
+        startPip('pair');
+        assert.strictEqual(pipVid.parentNode, pipWrap);
+        assert.deepStrictEqual(pipVid.srcObject, {stream: true});
+        assert.strictEqual(pipVid.webkitPresentationMode, 'picture-in-picture');
+        // Back from Settings into full screen: stops and removes,
+        // still no inline restore asked for under the player.
+        document.hidden = true; fire('visibilitychange');
+        modes.length = 0;
+        pipVid.webkitPresentationMode = 'fullscreen'; pipVid.paused = false;
+        fire('webkitpresentationmodechanged');
+        assert.strictEqual(pipWanted, '');
+        assert.deepStrictEqual(modes, []);
+        assert.strictEqual(pipVid.srcObject, null);
+        assert.strictEqual(pipVid.parentNode, null);
+        // A full-screen player already in front leaves via inline,
+        // then the video is taken away all the same.
+        document.hidden = false;
+        startPip('pair');
+        pipVid.webkitPresentationMode = 'fullscreen'; pipVid.paused = false;
+        modes.length = 0;
+        stopPip();
+        assert.deepStrictEqual(modes, ['inline']);
+        assert.strictEqual(pipVid.parentNode, null);
+        // The start's own full-screen flash, a-Shell still in front:
+        // back into Picture in Picture, wait untouched.
+        startPip('pair');
+        pipVid.webkitPresentationMode = 'fullscreen';
+        fire('webkitpresentationmodechanged');
+        assert.strictEqual(pipWanted, 'pair');
+        assert.strictEqual(pipVid.webkitPresentationMode, 'picture-in-picture');
+        assert.strictEqual(pipVid.parentNode, pipWrap);
+        // Certificates, back from SideStore into full screen: same.
+        startPip('certs');
+        document.hidden = true; fire('visibilitychange');
+        pipVid.webkitPresentationMode = 'fullscreen'; pipVid.paused = false;
+        fire('webkitpresentationmodechanged');
+        assert.strictEqual(pipWanted, '');
+        assert.strictEqual(pipVid.parentNode, null);
+        console.log('pip close ok');
+        """
+        done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("pip close ok", done.stdout)
 
     def test_connection_notes_only_on_install_expiry_everywhere(self):
         # Ann: a reminder card like the install page's requirement
@@ -1027,7 +1167,8 @@ class Page(unittest.TestCase):
         self.assertLess(req.index("if (!d.paired)"), req.index("d.reach === 'network'"))
         self.assertLess(req.index("if (!d.paired)"), req.index("d.reach === 'loopback'"))
         # Jump buttons where the state can be fixed in siboot V; the
-        # hotspot / Airplane Mode / Wi-Fi states have none.
+        # hotspot / Wi-Fi states have none (Airplane Mode's button
+        # is picked in statusNote: hotspot or direct setup).
         self.assertIn("'Pair first': ['Go pair', () => go('tools/pairing')]", page)
         self.assertIn("'Loopback is off': ['Set up Loopback', () => loopbackLocal()]", page)
         self.assertIn("'Check pairing file': ['Pair again', () => go('tools/pairing')]", page)
@@ -1061,6 +1202,107 @@ class Page(unittest.TestCase):
         self.assertIn("https://www.icloud.com/shortcuts/47d65a28218c49b68eaa25b7608d1531", page)
         self.assertNotIn("c5b13623ff974713be8de1ac61e1d1bd", page)
         self.assertIn("https://www.icloud.com/shortcuts/cac6c05dab5d404c9f403784f61b96bb", page)
+
+    def test_cellular_cards_offer_the_direct_way_out(self):
+        # Ann: on cellular without a Lockdown record, both cards say
+        # how to get direct — Airplane Mode (Loopback on) and Join
+        # Wi-Fi (Loopback off) each gain one short sentence and a
+        # Set up direct connection button beside “I understand”
+        # (Join Wi-Fi drops Check again). With a Lockdown record the
+        # Airplane Mode card turns the hotspot on instead, words
+        # unchanged. Join Wi-Fi writes the reminder dismissal, so
+        # neither card repeats it and the expiry card can show.
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("no node")
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        chunks = (page[page.index("const reachStatus"):page.index("const reachText")]
+                  + page[page.index("const NOTE_LOOK"):page.index("const busy =")]
+                  + page[page.index("function requirement()"):page.index("function surface()")])
+        script = """
+        let S, ui;
+        const render = () => {}, go = () => {}, act = () => {};
+        const directLocal = () => 'direct', turnOnHotspot = () => 'hotspot', checkConnection = () => {};
+        const loopbackLocal = () => {}, hotspotTipOff = () => false;
+        const importPairingButton = o => ({label: (o || {}).label || 'Import pairing file'}), knobSwitch = () => ({}), h = () => ({});
+        const neverHotspotTip = () => {}, PAIRING_FILE = '', WHY_LOOPBACK = 'why', TRY_OTHER = 'try';
+        const primary = (label, onclick, o) => ({label, onclick, o});
+        const secondary = (label, onclick, o) => ({label, onclick, o});
+        const noteCard = (ic, tone, title, text, buttons, extra, close) =>
+          ({ic, tone, title, text, buttons: (buttons || []).filter(Boolean), extra});
+        const assert = require('assert');
+        const setup = device => {
+          S = {device, run: {running: false}, settings: {}, self_pair: true,
+               this_ios: '27.0', to_27: false,
+               installed: [{expires: Date.now() / 1000}]};
+          ui = {route: 'install', noteDismissed: null, expiryDismissed: 0, hotspotTurning: false};
+        };
+        const labels = card => card.buttons.map(b => b.label);
+        """ + chunks + """
+        // Cellular, Loopback on, no Lockdown record.
+        setup({paired: true, reach: 'backup', mobile: true, direct: false});
+        let card = statusNote();
+        assert.strictEqual(card.title, 'Loopback needs Airplane Mode');
+        assert.ok(card.text.endsWith(
+          'Set up a direct connection, and Personal Hotspot connects without Loopback.'));
+        assert.deepStrictEqual(labels(card), ['Set up direct connection', 'I understand']);
+        assert.strictEqual(card.buttons[0].o.icon, 'bolt');
+        assert.strictEqual(requirement(), null);
+        // Cellular, Loopback on, Lockdown record: hotspot button, no
+        // added sentence, disabled while it is turning on.
+        setup({paired: true, reach: 'backup', mobile: true, direct: true});
+        card = statusNote();
+        assert.deepStrictEqual(labels(card), ['Turn on Personal Hotspot', 'I understand']);
+        assert.ok(!card.text.includes('Set up a direct connection'));
+        ui.hotspotTurning = true;
+        assert.strictEqual(statusNote().buttons[0].o.disabled, true);
+        // Cellular, Loopback off, no Lockdown record: Join Wi-Fi
+        // with direct setup, no Check again; the reminder card and
+        // the expiry card both wait behind it.
+        setup({paired: true, reach: 'network', mobile: true, direct: false});
+        card = requirement();
+        assert.strictEqual(card.title, 'Join Wi-Fi');
+        assert.ok(card.text.endsWith(
+          'To connect without Loopback, set up a direct connection first.'));
+        assert.deepStrictEqual(labels(card), ['Set up direct connection', 'I understand']);
+        assert.strictEqual(statusNote(), null);
+        // Understood: neither card repeats the state, expiry shows.
+        card.buttons[1].onclick();
+        assert.strictEqual(ui.noteDismissed, 'Loopback not connected');
+        assert.strictEqual(requirement(), null);
+        assert.strictEqual(statusNote().title, 'Apps expiring soon');
+        // A new state brings its card back.
+        S.device = {paired: true, reach: 'backup', mobile: true, direct: false};
+        assert.strictEqual(statusNote().title, 'Loopback needs Airplane Mode');
+        // Other states unchanged.
+        setup({paired: true, reach: 'network', mobile: true, direct: true});
+        assert.strictEqual(requirement().title, 'Direct needs hotspot');
+        setup({paired: true, reach: 'loopback', mobile: false, direct: false});
+        assert.deepStrictEqual(labels(requirement()),
+                               ['Set up Loopback', 'Set up direct connection']);
+        setup({paired: true, reach: 'failed', mobile: false, direct: false, backup: true});
+        card = requirement();
+        assert.strictEqual(card.title, 'Couldn’t connect to this iPhone');
+        assert.ok(labels(card).includes('Check again'));
+        // Ann: a Lockdown record still to verify never reads as Wi-Fi
+        // direct; proved another iPhone's, the card says so and offers
+        // importing this iPhone's file, never Pair again.
+        setup({paired: true, reach: 'verify', mobile: false, direct: true,
+               verification: {lockdown: 'pending', remote: 'pending'}});
+        card = requirement();
+        assert.strictEqual(card.title, 'Direct connection to verify');
+        assert.deepStrictEqual(labels(card), ['Check connection', 'I understand']);
+        setup({paired: true, reach: 'failed', mobile: false, direct: false, backup: false,
+               verification: {lockdown: 'refused', remote: null}});
+        card = requirement();
+        assert.strictEqual(card.title, 'Pairing file is not for this iPhone');
+        assert.deepStrictEqual(labels(card), ['Import this iPhone’s pairing file', 'I understand']);
+        console.log('cellular cards ok');
+        """
+        done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("cellular cards ok", done.stdout)
 
     def test_about_and_the_portal_are_full_screen_pages(self):
         # Ann: About and the developer portal are full-screen pages like
@@ -1254,30 +1496,273 @@ class Page(unittest.TestCase):
                 self.assertIn("masked_team(", f.read())
 
     def test_the_original_blue_theme_comes_first_and_mist_stays_default(self):
-        # Ann: upstream siboot's own default palette as a fourth theme,
-        # first in the row; the saved theme (mist when none is saved) is
-        # still the one in use, so nobody's theme changes under them.
+        # Ann: only Native and Mist pink stay built in, Native first;
+        # mist is still the default when none is saved.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
-        self.assertIn("const THEMES = {original: 'Native', warm: 'Warm grey pink', "
-                      "mist: 'Mist pink', cocoa: 'Milk-tea pink'};", page)
+        self.assertIn("const THEMES = {original: 'Native', mist: 'Mist pink'};", page)
+        self.assertNotIn("data-theme=\"warm\"", page)
+        self.assertNotIn("data-theme=\"cocoa\"", page)
         # Upstream's :root colours, as they are there.
-        for colour in ('html[data-theme="original"] {',
+        for colour in ('html[data-theme="original"][data-scheme="dark"] {',
                        "--fill-c: 38 105 237;", "--accent-c: 96 167 253;", "--wash-c: 9 50 143;",
                        "--card-c: 13 21 36;", "--raised-c: 20 30 49;", "--ice-c: 185 211 249;",
                        "--muted-c: 127 141 165;", "--page: #050b18;", "--text: #f3f6fb;",
-                       "original: {page: [5, 11, 24], card: [13, 21, 36], raised: [20, 30, 49], "
-                       "muted: [127, 141, 165],",
-                       "main_color: {original: '2669ED',", "secondary_color: {original: '050B18',",
+                       "dark: {page: [5, 11, 24], card: [13, 21, 36], raised: [20, 30, 49], muted: [127, 141, 165],",
+                       "main_color: {original: {light: '2669ED', dark: '2669ED'}",
+                       "secondary_color: {original: {light: 'EEF4FF', dark: '050B18'}",
                        "class: 'theme-dot'"):
             self.assertIn(colour, page)
         self.assertEqual(state.DEFAULTS["theme"], "mist")
         with open(os.path.join(helpers.ROOT, "siboot", "state.py"), encoding="utf-8") as f:
-            self.assertIn('s["theme"] not in ("original", "warm", "mist", "cocoa")', f.read())
+            self.assertIn('s["theme"] not in ("original", "mist")', f.read())
         with open(os.path.join(helpers.ROOT, "siboot", "web.py"), encoding="utf-8") as f:
-            self.assertIn('"original": ("dark", "#050b18")', f.read())
+            self.assertIn('"original": {"light": "#eef4ff", "dark": "#050b18"}', f.read())
         with open(os.path.join(helpers.ROOT, "siboot", "bridge.py"), encoding="utf-8") as f:
-            self.assertIn('"original": (DARK, (5, 11, 24))', f.read())
+            self.assertIn('"original": {"light": (238, 244, 255), "dark": (5, 11, 24)}', f.read())
+
+    def test_appearance_migration_keeps_old_installs_as_they_looked(self):
+        # Ann: proper light/dark. An old settings file (no appearance)
+        # lands on the fixed scheme its theme always was; no file at all
+        # is a fresh install following the system; a saved mode is kept.
+        target = state.path("settings.json")
+        before = None
+        if os.path.exists(target):
+            with open(target, "rb") as f:
+                before = f.read()
+        def restore():
+            if before is None:
+                if os.path.exists(target):
+                    os.remove(target)
+            else:
+                with open(target, "wb") as f:
+                    f.write(before)
+        self.addCleanup(restore)
+        if os.path.exists(target):
+            os.remove(target)
+        fresh = state.settings()
+        self.assertEqual((fresh["theme"], fresh["appearance"]), ("mist", "system"))
+        for theme, appearance in (("mist", "light"), ("original", "dark")):
+            with open(target, "w", encoding="utf-8") as f:
+                json.dump({"theme": theme}, f)
+            got = state.settings()
+            self.assertEqual((got["theme"], got["appearance"]), (theme, appearance), theme)
+            self.assertEqual(got["saved_themes"], [], theme)
+        # Ann: whoever is on Warm grey pink / Milk-tea pink keeps the
+        # picture -- it becomes a saved theme, selected, over mist.
+        for theme, ident in (("warm", "warm-grey-pink"), ("cocoa", "milk-tea-pink")):
+            with open(target, "w", encoding="utf-8") as f:
+                json.dump({"theme": theme, "language": "zh-Hans"}, f)
+            got = state.settings()
+            self.assertEqual((got["theme"], got["appearance"]), ("mist", "dark"), theme)
+            self.assertEqual(got["saved_theme"], ident, theme)
+            self.assertEqual([t["id"] for t in got["saved_themes"]], [ident], theme)
+            self.assertEqual(got["main_color"], got["saved_themes"][0]["main_color"], theme)
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump({"theme": "mist", "appearance": "dark"}, f)
+        self.assertEqual(state.settings()["appearance"], "dark")
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump({"theme": "warm", "appearance": "system"}, f)
+        got = state.settings()
+        self.assertEqual((got["theme"], got["appearance"], got["saved_theme"]),
+                         ("mist", "system", "warm-grey-pink"))
+        self.assertEqual(state.DEFAULTS["appearance"], "system")
+
+    def test_appearance_modes_and_palettes_in_node(self):
+        # The page's own theme code in Node: following the system tracks
+        # it and tells siboot, fixed light/dark ignore it, both
+        # themes have both palettes reading at 4.5+,
+        # and picked colours stay readable in either scheme.
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("no node")
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        for shown in ("dataset.appearance", "prefers-color-scheme: dark", "appearanceRow()",
+                      "segment('Appearance', Object.entries(APPEARANCES), appearanceNow, pickAppearance, false)",
+                      "APPEARANCES[appearanceNow]", "THEME_RGB[name][schemeNow].page",
+                      ".appearance-seg button", "act('scheme', {scheme: schemeNow}, true)"):
+            self.assertIn(shown, page)
+        chunk = page[page.index("const THEMES ="):page.index("/** siboot's own pictures")]
+        script = """
+        let listeners = [];
+        const systemDarkObj = {matches: false, addEventListener: (k, f) => listeners.push(f)};
+        const matchMedia = () => systemDarkObj;
+        const document = {documentElement: {dataset: {theme: 'original', appearance: 'system', scheme: 'light'}},
+                          querySelector: () => ({content: ''})};
+        let renders = 0; const acts = [];
+        const render = () => renders++;
+        const act = (a, args) => acts.push([a, args]);
+        const assert = require('assert');
+        """ + chunk + """
+        const comp = (fg, a, bg) => fg.map((v, i) => Math.round(v * a + bg[i] * (1 - a)));
+        assert.deepStrictEqual(Object.keys(THEME_RGB).sort(), ['mist', 'original']);
+        for (const schemes of Object.values(THEME_RGB))
+          assert.deepStrictEqual(Object.keys(schemes).sort(), ['dark', 'light']);
+        // The palettes that already existed, unchanged.
+        assert.deepStrictEqual(THEME_RGB.original.dark.page, [5, 11, 24]);
+        assert.deepStrictEqual(THEME_RGB.mist.light.page, [247, 238, 241]);
+        // The palettes appearance mode added: text, secondary, muted,
+        // links and the button's white read at 4.5 or better on the card.
+        for (const [theme, scheme] of [['original', 'light'], ['mist', 'dark']]) {
+          const p = THEME_RGB[theme][scheme];
+          for (const [what, ratio] of [['text', contrast(p.text, p.card)],
+              ['secondary', contrast(comp(p.sec, p.secAlpha, p.card), p.card)],
+              ['muted', contrast(p.muted, p.card)], ['accent', contrast(p.accent, p.card)],
+              ['onFill', contrast(p.onFill, p.fill)]])
+            assert.ok(ratio >= 4.5, `${theme} ${scheme} ${what} ${ratio}`);
+        }
+        assert.deepStrictEqual(THEME_RGB.original.light.fill, [38, 105, 237]);
+        // Picked colours, every preset pair in every palette.
+        for (const theme of Object.keys(THEMES)) for (const scheme of ['light', 'dark']) {
+          themeNow = theme; schemeNow = scheme;
+          for (const [, main] of PRESETS) for (const [, secondary] of PRESETS) {
+            const sh = shadesOf(main, secondary);
+            assert.ok(contrast(sh.accent, sh.card) >= 4.5, `${theme} ${scheme} accent`);
+            assert.ok(contrast(sh.onFill, sh.fill) >= 4.5, `${theme} ${scheme} onFill`);
+            assert.ok(contrast(sh.text, sh.card) >= 4.5, `${theme} ${scheme} text`);
+            assert.ok(contrast(sh.muted, sh.card) >= 4.5, `${theme} ${scheme} muted`);
+            assert.ok(contrast(comp(sh.sec, sh.secAlpha, sh.card), sh.card) >= 4.5,
+                      `${theme} ${scheme} secondary`);
+          }
+        }
+        // Following the system: light, then the system turns dark.
+        applyTheme('original', 'system');
+        assert.strictEqual(schemeNow, 'light');
+        systemDarkObj.matches = true; listeners.forEach(f => f());
+        assert.strictEqual(schemeNow, 'dark');
+        assert.strictEqual(renders, 1);
+        assert.deepStrictEqual(acts, [['scheme', {scheme: 'dark'}]]);
+        // Fixed light and fixed dark ignore the system turning.
+        applyTheme('mist', 'light');
+        systemDarkObj.matches = false; listeners.forEach(f => f());
+        assert.strictEqual(schemeNow, 'light');
+        applyTheme('mist', 'dark');
+        listeners.forEach(f => f());
+        assert.strictEqual(schemeNow, 'dark');
+        assert.strictEqual(acts.length, 1);
+        console.log('appearance ok');
+        """
+        done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("appearance ok", done.stdout)
+
+    def test_appearance_first_paint_and_bridge_notice(self):
+        # web.py puts theme and appearance on the page (a fixed scheme
+        # known at once), and a settings/scheme action restyles the view.
+        before = state.settings()
+        self.addCleanup(state.save_settings, before)
+        state.save_settings({"theme": "original", "appearance": "light"})
+        page = web.page()
+        self.assertIn(b'data-theme="original" data-appearance="light" data-scheme="light"', page)
+        self.assertIn(b'<meta name="theme-color" content="#eef4ff">', page)
+        seen = []
+        class FakeBridge:
+            def restyle(self, scheme=None):
+                seen.append(scheme)
+        fake_web = type("W", (), {"bridge": FakeBridge()})()
+        self.assertTrue(web.action(None, {"action": "settings",
+                                          "settings": {"appearance": "dark"}}, fake_web)["ok"])
+        self.assertEqual(state.settings()["appearance"], "dark")
+        self.assertTrue(web.action(None, {"action": "scheme", "scheme": "light"}, fake_web)["ok"])
+        self.assertEqual(seen, [None, "light"])
+
+    def test_saved_themes_and_legacy_migration(self):
+        # Ann: picked colours save as a theme in a sideways row; a saved
+        # theme selected shows visible Rename/Delete (not long-press
+        # alone); Warm/Milk-tea users keep their picture as a saved theme.
+        target = state.path("settings.json")
+        before = None
+        if os.path.exists(target):
+            with open(target, "rb") as f:
+                before = f.read()
+        def restore():
+            if before is None:
+                if os.path.exists(target):
+                    os.remove(target)
+            else:
+                with open(target, "wb") as f:
+                    f.write(before)
+        self.addCleanup(restore)
+        def put(saved):
+            with open(target, "w", encoding="utf-8") as f:
+                json.dump(saved, f)
+            return state.settings()
+        # On warm with picked colours: the colours are kept as-is, saved
+        # under a plain name and selected; appearance mode untouched.
+        got = put({"theme": "warm", "appearance": "light", "language": "zh-Hans",
+                   "main_color": "118a41", "secondary_color": "e8f5ec"})
+        self.assertEqual((got["theme"], got["appearance"]), ("mist", "light"))
+        self.assertEqual(got["saved_themes"][0]["name"], "我的主题")
+        self.assertEqual((got["main_color"], got["secondary_color"]), ("118A41", "E8F5EC"))
+        self.assertEqual(got["saved_theme"], got["saved_themes"][0]["id"])
+        # A saved theme already selected is the picture: nothing added.
+        mine = {"id": "mine", "name": "Mine", "main_color": "2669ED",
+                "secondary_color": "EEF4FF", "base": "warm"}
+        got = put({"theme": "cocoa", "appearance": "dark", "saved_themes": [mine],
+                   "saved_theme": "mine", "main_color": "2669ED", "secondary_color": "EEF4FF"})
+        self.assertEqual([t["id"] for t in got["saved_themes"]], ["mine"])
+        self.assertEqual(got["saved_themes"][0]["base"], "mist")
+        self.assertEqual(got["saved_theme"], "mine")
+        # Bad data is cleaned, capped at 50, never a crash.
+        bad = [{"id": "t%d" % i, "name": "T%d" % i, "main_color": "2669ED",
+                "secondary_color": "EEF4FF", "base": "mist"} for i in range(60)]
+        bad += [{"id": "t0", "name": "dup", "main_color": "2669ED", "secondary_color": "EEF4FF"},
+                {"id": "bad id!", "name": "x", "main_color": "2669ED", "secondary_color": "EEF4FF"},
+                {"id": "ok", "name": "", "main_color": "2669ED", "secondary_color": "EEF4FF"},
+                "junk", 42]
+        got = put({"theme": "mist", "saved_themes": bad, "saved_theme": "nope"})
+        self.assertEqual(len(got["saved_themes"]), 50)
+        self.assertEqual(got["saved_theme"], "")
+        got = put({"theme": "mist", "saved_themes": "junk", "saved_theme": 7})
+        self.assertEqual((got["saved_themes"], got["saved_theme"]), ([], ""))
+        # The page: sideways row, + and Save as theme, visible Rename/
+        # Delete while a saved theme is selected, long-press kept, the
+        # selected one scrolled into view, dots and rings drawn in the
+        # scheme in effect.
+        with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
+            page = f.read()
+        for shown in (".theme-scroll { display: flex;", "overflow-x: auto",
+                      "primary('Save as theme', saveThemePopup)",
+                      "secondary('Rename', () => renameSavedTheme(saved), {small: true})",
+                      "secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true})",
+                      "timer = setTimeout(() => { held = true; hold(); }, 550)",
+                      "on.scrollIntoView({block: 'nearest', inline: 'center'})",
+                      "shadesOf(t.main_color, t.secondary_color, t.base || 'mist', schemeNow)",
+                      "THEME_RGB[name][schemeNow].page",
+                      "const shown = hex => {",
+                      "saved_theme: ''});",
+                      "applyTheme('mist');"):
+            self.assertIn(shown, page)
+        # The legacy colours read in both schemes over mist.
+        node = shutil.which("node")
+        if node:
+            chunk = page[page.index("const THEMES ="):page.index("/** siboot's own pictures")]
+            script = """
+            const systemDarkObj = {matches: false, addEventListener: () => {}};
+            const matchMedia = () => systemDarkObj;
+            const document = {documentElement: {dataset: {theme: 'mist', appearance: 'system', scheme: 'light'}},
+                              querySelector: () => ({content: ''})};
+            const render = () => {}; const act = () => {};
+            const assert = require('assert');
+            """ + chunk + """
+            for (const [main, secondary] of [['C46A84', 'D98AA0'], ['D18A5F', 'E0A878']])
+              for (const scheme of ['light', 'dark']) {
+                const sh = shadesOf(main, secondary, 'mist', scheme);
+                assert.ok(contrast(sh.accent, sh.card) >= 4.5, scheme + ' accent');
+                assert.ok(contrast(sh.onFill, sh.fill) >= 4.5, scheme + ' onFill');
+                assert.ok(contrast(sh.text, sh.card) >= 4.5, scheme + ' text');
+                assert.ok(contrast(sh.muted, sh.card) >= 4.5, scheme + ' muted');
+              }
+            // A ring's colour turns with the scheme.
+            const light = shadesOf('F5BF0D', 'F7EEF1', 'mist', 'light').fill;
+            const dark = shadesOf('F5BF0D', 'F7EEF1', 'mist', 'dark').fill;
+            assert.notDeepStrictEqual(light, dark);
+            console.log('saved themes ok');
+            """
+            done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn("saved themes ok", done.stdout)
 
     def test_a_masked_value_taps_shown_and_long_press_selects(self):
         # Ann: a masked team ID (and the email likewise) -- a tap shows
@@ -1296,7 +1781,7 @@ class Page(unittest.TestCase):
         self.assertIn("-webkit-user-select: text; user-select: text;", page)
         self.assertIn("if (held) { held = false; return; }", page)
         self.assertIn("onclick: e => { e.stopPropagation(); e.preventDefault();", page)
-        self.assertIn("'pointerdown', 'pointerup', 'pointercancel', 'pointerleave']", page)
+        self.assertIn("'pointerdown', 'pointerup', 'pointercancel', 'pointerleave', 'contextmenu']", page)
         self.assertIn("const emailValue = email => maskedValue(String(email || ''), maskedEmail(email));", page)
         self.assertIn("const teamValue = team => maskedValue(String(team || '').trim(), maskedTeam(team));", page)
         # No masked value is drawn as plain text any more: the only

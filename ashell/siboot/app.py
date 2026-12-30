@@ -9,6 +9,7 @@ thread stops at its next step, question or download piece."""
 
 import base64
 import os
+import re
 import threading
 import time
 import traceback
@@ -18,7 +19,7 @@ from . import (VERSION, ashell, awake, catalog, devicekind, customize, devportal
 from .apple import accounts, anisette, gsa, portal as portal_mod
 from .device import dvt, jit, services, session as session_mod, tcp, tls_psk, xpc
 from .log import line as log
-from .pairing import flow, imported, netinfo
+from .pairing import flow, imported, netinfo, verify
 from .redact import masked_email, masked_team
 from .sign import bundle, p12
 
@@ -76,7 +77,13 @@ AGAIN = "again"
 # direct dialling has no such limit (Ann's route).
 DIRECT_BOUND = 20
 # How this iPhone is reached (reach_of).
-DIRECT, BACKUP, NETWORK, LOOPBACK, FAILED_HERE = "direct", "backup", "network", "loopback", "failed"
+DIRECT, BACKUP, NETWORK, LOOPBACK, FAILED_HERE, VERIFY = "direct", "backup", "network", "loopback", "failed", "verify"
+# Ann: a pairing record proved to be another iPhone's stops the task with
+# this, and only these two buttons (pairing again makes no Lockdown record,
+# so it can't bring direct connection back).
+NOT_THIS_IPHONE = "This pairing file is not for this iPhone."
+NOT_THIS_IPHONE_WHY = ("It was made for another iPhone, or this one was erased or its computers' trust reset since. "
+                       "Import a pairing file made for this iPhone.")
 # How long a Shortcut's task waits for Loopback, which its Set VPN turned on
 # just before: the WireGuard app tries a server that didn't answer (siboot,
 # not running yet) again after 5 s.
@@ -112,20 +119,45 @@ def unpaired_device():
     """What the page knows of the iPhone before a pairing. `imported`: the
     pairing file's name when siboot connects with one imported. `reach`: how
     it's reached now (reach_of), None before the first look."""
-    return dict({"paired": False, "name": "", "udid": "", "model": "", "ios": "", "devmode": None, "vpn": None,
-                 "via": None, "mobile": None, "imported": "", "reach": None}, **ways_of(None))
+    return dict({"paired": False, "name": "", "udid": "", "file_udid": "", "model": "", "ios": "", "devmode": None,
+                 "vpn": None, "via": None, "mobile": None, "imported": "", "reach": None}, **ways_of(None))
 
 
 def ways_of(record):
     """How a pairing file (or none yet) connects, for the page: `direct`, with
     no VPN (flow.opens_directly); `backup`, through the loopback on this iOS
-    (flow.backup_opens)."""
-    return {"direct": flow.opens_directly(record), "backup": record is None or flow.backup_opens(record),
+    (flow.backup_opens); and each record's verdict (pairing/verify.py). A
+    record proved another iPhone's opens nothing, so it doesn't count as a
+    way at all; one still to verify counts, but `direct_ready` won't call it
+    ready (Ann: another iPhone's file must never read as direct available)."""
+    verdicts = verify.states(record)
+    direct = flow.opens_directly(record) and verdicts[verify.LOCKDOWN] != verify.REFUSED
+    backup = record is None or (
+        (record.host is not None and verdicts[verify.REMOTE] != verify.REFUSED)
+        or (record.lockdown is not None and verdicts[verify.LOCKDOWN] != verify.REFUSED
+            and flow.lockdown_works()))
+    return {"direct": direct, "backup": backup, "verification": verdicts,
             "records": {"lockdown": record is not None and record.lockdown is not None,
                         "remote": record is not None and record.host is not None}}
 
 
-def reach_of(direct, failed, backup, wifi, opens_directly):
+def device_of(record, was=None):
+    """The page's device for `record`: the UDID shown is this iPhone's as
+    actually known (proved by a connection, or siboot's own pairing), never
+    the file's own claim -- that rides separately as `file_udid` until the
+    record holding it is verified."""
+    d = dict(unpaired_device(), paired=record is not None,
+             udid=verify.known_udid(record),
+             file_udid=(record.peer.udid if record is not None and record.imported else ""),
+             name=record.peer.name if record is not None else "",
+             model=record.peer.model if record is not None else "",
+             imported=(record.imported or "") if record is not None else "", **ways_of(record))
+    if was:
+        d.update({n: was.get(n) for n in ("vpn", "via", "mobile", "ios", "devmode", "reach")})
+    return d
+
+
+def reach_of(direct, failed, backup, wifi, opens_directly, verdict=None):
     """How things stand between siboot and this iPhone (SideInstaller's
     Engine.reach). `direct`: it has an address of its own to dial with no
     VPN, and `failed` when no tunnel opened there the last time; `backup`:
@@ -135,8 +167,10 @@ def reach_of(direct, failed, backup, wifi, opens_directly):
     it, and it's off. FAILED_HERE: it didn't open on this network and the
     backup isn't on; a Wi-Fi that gives no IPv4 address leaves only the
     backup too."""
+    if verdict == verify.REFUSED:
+        return BACKUP if backup else FAILED_HERE
     if direct and not failed:
-        return DIRECT
+        return VERIFY if verdict == verify.PENDING else DIRECT
     if backup:
         return BACKUP
     if not opens_directly:
@@ -377,8 +411,7 @@ class App:
         }
         record = flow.load_record()
         if record is not None:
-            self.i["device"].update(paired=True, udid=record.peer.udid, name=record.peer.name,
-                                    model=record.peer.model, imported=record.imported or "", **ways_of(record))
+            self.i["device"] = device_of(record)
         self._show_accounts()
         self.developer.show_cached()
         try:
@@ -799,33 +832,74 @@ class App:
 
         threading.Thread(target=look, daemon=True, name="route").start()
 
-    def check_connection(self):
-        """设置页「检查连接」手动检查：免回环真拨一次、本机回环真查一次，
-        两行状态更新后把结果给页面报一句。"""
+    def refresh_device(self, record=None):
+        """The page's device again from `record` (the saved one by default),
+        keeping what the network last said."""
+        record = flow.load_record() if record is None else record
         with self.lock:
-            opens, backup = self.i["device"]["direct"], self.i["device"]["backup"]
-        if opens:
-            got = session_mod.direct_probe()
-            direct = "ready" if got else "network" if got is None else "failed"
-        else:
-            direct = "unsupported"
+            was = self.i["device"]
+            self.i["device"] = device_of(record, was)
+        return record
+
+    def verify_records(self, record):
+        """Really connects with each record that can be reached now and keeps
+        the verdicts (pairing/verify.py): Lockdown over Wi-Fi/hotspot,
+        RemotePairing through Loopback when it's on. Returns the verdicts.
+        A network that doesn't answer proves nothing and leaves a record
+        still to verify, never another iPhone's."""
+        verdicts = verify.states(record)
+        if record is None:
+            return verdicts
+        if record.lockdown is not None and session_mod.direct_endpoints():
+            state, udid = session_mod.verify_lockdown(record)
+            if state != verify.PENDING or verdicts[verify.LOCKDOWN] == verify.PENDING:
+                verify.mark(record, verify.LOCKDOWN, state, udid)
+                verdicts[verify.LOCKDOWN] = state
+            if state == verify.VERIFIED:
+                session_mod.direct_ended(True)
+        if record.host is not None and record.imported:
+            state, udid = session_mod.verify_remote(record)
+            if state != verify.PENDING or verdicts[verify.REMOTE] == verify.PENDING:
+                verify.mark(record, verify.REMOTE, state, udid)
+                verdicts[verify.REMOTE] = state
+        self.refresh_device(record)
+        return verdicts
+
+    def check_connection(self):
+        """设置页「检查连接」手动检查：免回环真连验本机（StartSession）、
+        回环开着时远程记录 pair-verify，两行状态更新后把结果给页面报一句。"""
+        record = flow.load_record()
+        with self.lock:
+            backup = self.i["device"]["backup"]
         if backup:
             self.note_route(session_mod.route())
             with self.lock:
                 on, via = self.i["device"]["vpn"], self.i["device"]["via"]
             loopback = "on" if on else "off"
         else:
-            self.note_reach(False)
-            loopback, via = "unsupported", None
+            on, loopback, via = False, "unsupported", None
+        verdicts = self.verify_records(record) if record is not None else verify.states(None)
+        if record is None or record.lockdown is None:
+            direct = "unsupported"
+        elif verdicts[verify.LOCKDOWN] == verify.VERIFIED:
+            direct = "ready" if session_mod.direct_endpoints() else "network"
+        elif verdicts[verify.LOCKDOWN] == verify.REFUSED:
+            direct = "refused"
+        else:
+            direct = "pending" if session_mod.direct_endpoints() else "network"
+        self.note_reach(bool(on))
         log("检查连接：免回环 %s，本机回环 %s" % (direct, loopback))
-        return {"direct": direct, "loopback": loopback, "via": via}
+        return {"direct": direct, "loopback": loopback, "via": via, "verification": verdicts}
 
     def direct_ready(self):
         """Whether this iPhone is reached with no VPN as things are, kept for
-        the page when it is."""
-        with self.lock:
-            opens = self.i["device"]["direct"]
-        ways = session_mod.direct_endpoints() if opens else []
+        the page when it is. Only a Lockdown record verified on this iPhone
+        counts: one still to verify is dialled by the task itself, which is
+        where it gets verified (Ann's priority-direct order)."""
+        record = flow.load_record()
+        if verify.state_of(record, verify.LOCKDOWN) != verify.VERIFIED:
+            return False
+        ways = session_mod.direct_endpoints()
         if not ways or session_mod.direct_failed(ways):
             return False
         with self.lock:
@@ -849,10 +923,11 @@ class App:
         `carries`: whether the loopback is on and carries a tunnel here."""
         with self.lock:
             opens, backup = self.i["device"]["direct"], self.i["device"]["backup"]
+            verdict = (self.i["device"].get("verification") or {}).get(verify.LOCKDOWN)
         ways = session_mod.direct_endpoints() if opens else []
         links = netinfo.links()
         reach = reach_of(bool(ways), session_mod.direct_failed(ways), carries and backup,
-                         links.wifi or not links.known, opens)
+                         links.wifi or not links.known, opens, verdict)
         with self.lock:
             self.i["device"]["reach"] = reach
         return reach
@@ -910,7 +985,7 @@ class App:
         The addresses to dial then, [] when it's the backup that came on.
         Where nothing can be asked (a page's own load, `siboot refresh`
         without the page), NoRoute says it."""
-        backup = flow.backup_opens(record)
+        backup = ways_of(record)["backup"]
         reach = self.note_reach(False)
         if not self.mobile.can_ask():
             raise session_mod.NoRoute(session_mod.NO_NETWORK if reach == NETWORK else
@@ -972,6 +1047,29 @@ class App:
             time.sleep(0.5)
         return True
 
+    def mark_connected(self, record, s):
+        """A real tunnel opened: the record it opened with is this iPhone's."""
+        route = getattr(getattr(s, "tunnel", None), "route", "")
+        kind = verify.REMOTE if route == "RemotePairing" else verify.LOCKDOWN
+        if record is not None and (record.host if kind == verify.REMOTE else record.lockdown) is not None:
+            verify.mark(record, kind, verify.VERIFIED, getattr(s, "udid", "") or "")
+        verify.remember_device(getattr(s, "udid", "") or "")
+        self.refresh_device(record)
+
+    def stop_not_this_iphone(self, record):
+        """Ann: a record proved another iPhone's stops the task here, before
+        any signing, with the one popup: import this iPhone's file, or
+        I understand. No Pair again -- that makes no Lockdown record."""
+        self.refresh_device(record)
+        self.note_reach(False)
+        if self.mobile.can_ask():
+            self.ask("pairing_refused", NOT_THIS_IPHONE, NOT_THIS_IPHONE_WHY,
+                     button="Import this iPhone's pairing file")
+            raise Cancelled(NOT_THIS_IPHONE)
+        raise Failure(NOT_THIS_IPHONE, {"title": "Import this iPhone's pairing file",
+                                        "action": ["Open Tools › Pairing", "#tools/pairing"],
+                                        "steps": [NOT_THIS_IPHONE_WHY]})
+
     def device(self):
         """A live session (reused while it answers), or why there's none. On
         mobile data alone, a new one asks for Mobile Data Mode first."""
@@ -994,6 +1092,7 @@ class App:
             if record is None:
                 raise NotPairedYet(not_paired())
             s = self._dial(record, kept)
+            self.mark_connected(record, s)
             self.set_network_title(getattr(s, "direct", None) is not None)
             try:
                 values = services.device_values(s)
@@ -1012,7 +1111,8 @@ class App:
 
             with self.lock:
                 d = self.i["device"]
-                d.update(devmode=dm, paired=True, udid=field("UniqueDeviceID", "UniqueDeviceID") or s.udid,
+                d.update(devmode=dm, paired=True,
+                         udid=field("UniqueDeviceID", "UniqueDeviceID") or s.udid or verify.known_udid(record),
                          name=field("DeviceName", "DeviceName") or record.peer.name,
                          model=field("ProductType", "ProductType") or record.peer.model,
                          ios=field("ProductVersion", "OSVersion"), imported=record.imported or "",
@@ -1027,15 +1127,23 @@ class App:
         """A new tunnel. With a pairing file that holds a lockdown record it
         opens with no VPN, on Wi-Fi or Personal Hotspot (`_open_direct`), and
         the loopback is only the backup, where it takes the file: used when
-        that doesn't open, and first where it didn't the last time. While
-        neither is there, a popup asks for one (`wait_for_way`). Any other
-        file opens it through the loopback alone (`_dial_loopback`). The
-        order SideInstaller goes by (DeviceConnection.connect). A JIT
-        session's own tunnel is dialled the same way (jit.enable). `kept`:
-        the tunnel siboot kept has closed."""
+        that doesn't open, and first where it didn't the last time. On mobile
+        data alone with no hotspot bridge yet, Ann's order is direct first:
+        Personal Hotspot is turned on (or asked for) before the backup, even
+        while the loopback is on; cancelling that leaves the backup and its
+        Mobile Data Mode offer. While neither is there, a popup asks for one
+        (`wait_for_way`). Any other file opens it through the loopback alone
+        (`_dial_loopback`). A JIT session's own tunnel is dialled the same
+        way (jit.enable). `kept`: the tunnel siboot kept has closed."""
         if not flow.opens_directly(record) or session_mod.override_endpoint():
             return self._dial_loopback(record, kept)
-        backup, ways, said = flow.backup_opens(record), session_mod.direct_endpoints(), None
+        if verify.state_of(record, verify.LOCKDOWN) == verify.REFUSED:
+            # Proved another iPhone's: never dialled again. Its RemotePairing
+            # record may still be this iPhone's; without one, stop and say so.
+            if record.host is not None and verify.state_of(record, verify.REMOTE) != verify.REFUSED:
+                return self._dial_loopback(record, kept)
+            self.stop_not_this_iphone(record)
+        backup, ways, said = ways_of(record)["backup"], session_mod.direct_endpoints(), None
         if backup and session_mod.direct_failed(ways) and self.backup_on():
             log("device: no connection opened with no VPN on this network before, and the backup connection is on: "
                 "using that first")
@@ -1048,30 +1156,34 @@ class App:
             try:
                 s = self._open_direct(record, ways)
             except session_mod.NotPaired:
-                if record.host is None:
-                    raise
-                log("device: lockdownd doesn't know this file's lockdown record; trying its RemotePairing one, "
-                    "through Loopback")
-                return self._dial_loopback(record, kept)
+                # StartSession refused the record (InvalidHostID): not this
+                # iPhone's. Ann: the task stops with the not-this-iPhone
+                # popup; it doesn't quietly carry on signing over Loopback.
+                verify.mark(record, verify.LOCKDOWN, verify.REFUSED)
+                self.stop_not_this_iphone(record)
             if s is not None:
                 return s
             if said is not None:
                 raise said
-            if backup and (self.backup_on(tries=2) or (self._alone_waits() and self.backup_on())):
-                log("device: using the backup connection")
-                return self._dial_loopback(record, kept)
             if not ways and netinfo.links().mobile_only and self.mobile.can_ask():
-                # Mobile data alone and nowhere to dial from: Personal
-                # Hotspot's bridge is what's missing (Ann's popup, or
-                # turning it on automatically). Cancelled, the backup
-                # connection takes over where there is one.
+                # Ann: direct first. Mobile data alone and nowhere to dial
+                # from, the loopback on or not: Personal Hotspot's bridge is
+                # what's missing (her popup, or turning it on automatically),
+                # and the loopback is only the backup -- cancelling the
+                # hotspot leaves it, Mobile Data Mode offer and all, instead
+                # of it jumping ahead of the hotspot. Quiet and Shortcut
+                # tasks can't ask (`can_ask`), so they keep the order below.
                 hot = self._wait_hotspot()
                 if hot is None:
                     if backup:
+                        self.mobile.hotspot_declined()
                         return self._dial_loopback(record, kept)
                 elif hot:
                     ways = hot
                     continue
+            if backup and (self.backup_on(tries=2) or (self._alone_waits() and self.backup_on())):
+                log("device: using the backup connection")
+                return self._dial_loopback(record, kept)
             ways = self.wait_for_way(record, ways)
 
     def _hotspot_notice(self, title, seconds):
@@ -1221,6 +1333,8 @@ class App:
                 log("device: no connection over %s (%s) with no VPN: %s" % (network, way.iface, e))
                 continue
             session_mod.direct_ended(True)
+            verify.mark(record, verify.LOCKDOWN, verify.VERIFIED, getattr(s, "udid", "") or "")
+            self.refresh_device(record)
             self.mobile.leave("Connected over %s with no VPN" % network)
             with self.lock:
                 self.i["device"].update(reach=DIRECT, mobile=False)
@@ -1268,18 +1382,38 @@ class App:
         # first, then the other; what the first said is what's reported,
         # unless the loopback itself doesn't carry it (NoRoute), which the
         # other wouldn't change.
-        ways = flow.routes(record)
+        verdicts = verify.states(record)
+        ways = [w for w in flow.routes(record)
+                if verdicts[verify.LOCKDOWN if w == flow.LOCKDOWN else verify.REMOTE] != verify.REFUSED]
+        if not ways:
+            if record.imported:
+                self.stop_not_this_iphone(record)
+            raise session_mod.NotPaired()
         first = None
         for at, way in enumerate(ways):
+            kind = verify.LOCKDOWN if way == flow.LOCKDOWN else verify.REMOTE
             where = session_mod.lockdown_endpoint() if way == flow.LOCKDOWN else session_mod.endpoint(searching)
             try:
-                return bounded(lambda: session_mod.Session(record, where), 45, session_mod.NO_ANSWER)
+                s = bounded(lambda: session_mod.Session(record, where), 45, session_mod.NO_ANSWER)
             except session_mod.NoRoute:
+                raise
+            except session_mod.NotPaired as e:
+                verify.mark(record, kind, verify.REFUSED)
+                first = first or e
+                if at + 1 < len(ways):
+                    log("device: this iPhone doesn't know the %s record; trying %s" % (way, ways[at + 1]))
+                    continue
+                if record.imported:
+                    self.stop_not_this_iphone(record)
                 raise
             except session_mod.OpenError as e:
                 first = first or e
                 if at + 1 < len(ways):
                     log("device: the %s route didn't open (%s); trying %s" % (way, e, ways[at + 1]))
+            else:
+                verify.mark(record, kind, verify.VERIFIED, getattr(s, "udid", "") or "")
+                self.refresh_device(record)
+                return s
         raise first or session_mod.OpenError("this pairing file holds no record siboot V can use")
 
     def drop_session(self):
@@ -1369,9 +1503,8 @@ class App:
             with self.lock:
                 self.i["pairing"] = None
         self.drop_session()
+        self.refresh_device(record)
         with self.lock:
-            self.i["device"].update(paired=True, udid=record.peer.udid, name=record.peer.name,
-                                    model=record.peer.model, imported="", **ways_of(record))
             self.i["targets"] = None
         return record
 
@@ -1999,7 +2132,7 @@ class App:
         waits for one of them. Whether it opens is step 3's (`_dial`)."""
         if session_mod.override_endpoint() or self.direct_ready() or session_mod.direct_endpoints():
             return
-        if not (flow.backup_opens(record) and self.backup_on(tries=2)):
+        if not (ways_of(record)["backup"] and self.backup_on(tries=2)):
             self.wait_for_way(record, [])
 
     def loopback_first(self, build, c):
@@ -2060,8 +2193,11 @@ class App:
         self.set_step("network", ACTIVE)
         self.status("Checking the connection")
         early = None
-        if flow.opens_directly(record):
+        if flow.opens_directly(record) and verify.state_of(record, verify.LOCKDOWN) != verify.REFUSED:
             self.connection_first(record)
+        elif record is not None and record.imported and not ways_of(record)["backup"] \
+                and verify.REFUSED in verify.states(record).values():
+            self.stop_not_this_iphone(record)
         else:
             early = self.loopback_first(build, c)
         self.set_step("network", DONE)
@@ -2229,6 +2365,8 @@ class App:
             signed = handoff.Signed(prepared.info, prepared.source,
                                     prepared.sidestore_executable or prepared.executable)
             try:
+                if verify.REFUSED in verify.states(record).values():
+                    raise Failure(NOT_THIS_IPHONE)
                 notes += handoff.hand_over(session, prepared.build, prepared.bundle_id, record, signed,
                                            sign_in).notes
             except Exception as e:
@@ -2614,6 +2752,8 @@ class App:
         record = flow.load_record()
         if record is None:
             raise Failure(not_paired())
+        if verify.REFUSED in verify.states(record).values():
+            raise Failure(NOT_THIS_IPHONE)
         found = handoff.match_targets(services.installed_apps(s))
         written, failed = [], []
         for target, bid, shown in found:
@@ -2645,51 +2785,113 @@ class App:
         record = flow.load_record()
         if record is None:
             raise Failure(not_paired())
+        if verify.REFUSED in verify.states(record).values():
+            raise Failure(NOT_THIS_IPHONE)
         name = "rp_pairing_file.plist"
         if record.imported:
             stem = os.path.splitext(os.path.basename(record.imported))[0] or "pairing_file"
             name = stem + ".plist"
-        with self.lock:
-            udid = self.i["device"]["udid"]
+        udid = verify.known_udid(record)
         return {"name": name, "type": "application/x-plist",
                 "data": base64.b64encode(record.handed_over(udid)).decode()}
 
+    def pop_import_notice(self):
+        """What the page must pop up about the import just done, once."""
+        notice, self.import_notice = getattr(self, "import_notice", None), None
+        return notice
+
     def import_pairing(self, filename, data):
         """A pairing file picked in Files (the page sends it whole, in base64):
-        the pairing siboot connects with from now on, in place of the one
-        before, as SideInstaller's Import pairing file. Its words for the
-        page."""
+        checked against this iPhone before it replaces anything (Ann). A file
+        whose UDID isn't this iPhone's is refused on the spot and the old
+        pairing stays. Any other file is saved still to verify, then really
+        connected with where the network allows: verified here, proved
+        another iPhone's (the old pairing put back when there was one), or
+        left still to verify when nothing could be proved. Its words for
+        the page; `import_notice` says what to pop up."""
         if self.busy():
             raise Failure(BUSY)
+        self.import_notice = None
         try:
             raw = base64.b64decode(data or "", validate=True)
         except (ValueError, TypeError):
             raise Failure("The file wasn't received whole.")
         try:
-            k = flow.import_file(raw, filename)
-        except ValueError as e:
+            candidate = imported.record_of(raw, filename)
+        except Exception:
+            candidate = None
+        if candidate is None:
             log("pairing: %s isn't a pairing file (%d bytes)" % (os.path.basename(filename or ""), len(raw)))
+            raise Failure(imported.not_a_pairing_file(os.path.basename(filename or "") or "配对文件"))
+        k = imported.kind_of(raw)
+        old = flow.load_record()
+        known = verify.known_udid(old) or self.snapshot_device().get("udid") or ""
+        norm = lambda u: re.sub(r"[^0-9A-Za-z]", "", u or "").upper()
+        if known and k.udid and norm(k.udid) != norm(known):
+            log("pairing: %s carries another iPhone's UDID; not imported" % candidate.imported)
+            self.import_notice = {"kind": "mismatch"}
+            return NOT_THIS_IPHONE + " " + "It wasn't imported, and the pairing before it is unchanged."
+        # The old pairing whole, to put back if this file proves another's.
+        kept = {}
+        for path in (flow.record_path(), imported.path(), imported.name_path()):
+            try:
+                with open(path, "rb") as f:
+                    kept[path] = f.read()
+            except OSError:
+                kept[path] = None
+        kept_verdicts = verify.raw()
+        try:
+            flow.import_file(raw, filename)
+        except ValueError as e:
             raise Failure(str(e))
         record = flow.load_record()
         self.drop_session()
         session_mod.direct_ended(True)      # what didn't open with another file may with this one
         with self.lock:
-            # What the network says (Loopback on or off) stays: only the pairing changed.
-            was = self.i["device"]
-            self.i["device"] = dict(unpaired_device(), paired=True, udid=k.udid, imported=record.imported,
-                                    **dict(ways_of(record), **{n: was.get(n) for n in ("vpn", "via", "mobile")}))
             self.i["targets"] = self.i["apps"] = self.i["jit_apps"] = self.i["lc_apps"] = None
-        log("pairing: imported %s (%d bytes, %s record%s%s)" % (
-            record.imported, len(raw), k.records(), "s" if k.remote and k.lockdown else "",
-            ", UDID %s" % k.udid if k.udid else ""))
-        # An imported file skips the pairing that has iOS ask for the local network,
-        # which it blocks a connection to this iPhone's own address without.
-        threading.Thread(target=flow.ask_local_network, daemon=True, name="local-network").start()
-        self.check_network()
-        return "Imported %s. %s" % (record.imported, (
-            "siboot V connects with it from now on, with no VPN: over Wi-Fi or Personal Hotspot." if k.lockdown else
-            "siboot V connects with it from now on, through Loopback: it has no lockdown record, which is what needs "
-            "no VPN."))
+        self.refresh_device(record)
+        log("pairing: imported %s (%d bytes, %s record%s)" % (
+            record.imported, len(raw), k.records(), "s" if k.remote and k.lockdown else ""))
+        # An imported file skips the pairing that has iOS ask for the local
+        # network, which blocks a connection to this iPhone's own address
+        # without it: ask now, in front, before verifying.
+        try:
+            flow.ask_local_network()
+        except Exception:
+            pass
+        verdicts = self.verify_records(record)
+        self.note_reach(bool(self.snapshot_device().get("vpn")))
+        present = [v for v in verdicts.values() if v is not None]
+        if verify.REFUSED in present and verify.VERIFIED not in present and old is not None:
+            for path, data_kept in kept.items():
+                if data_kept is None:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+                else:
+                    state.write_private(path, data_kept)
+            verify.restore(kept_verdicts)
+            self.refresh_device(old)
+            self.note_reach(bool(self.snapshot_device().get("vpn")))
+            log("pairing: %s proved another iPhone's; the pairing before it is back" % record.imported)
+            self.import_notice = {"kind": "refused", "rolled_back": True}
+            return NOT_THIS_IPHONE + " " + "The pairing before it has been put back."
+        if verify.REFUSED in present:
+            self.import_notice = {"kind": "refused", "rolled_back": False}
+            return NOT_THIS_IPHONE
+        if present and all(v == verify.VERIFIED for v in present):
+            return "Imported %s. Verified on this iPhone." % record.imported
+        if verify.VERIFIED in present:
+            return "Imported %s. Verified on this iPhone; the other record is still to verify." % record.imported
+        if k.lockdown and not session_mod.direct_endpoints():
+            return ("Imported %s. Still to verify: join Wi-Fi or turn on Personal Hotspot, "
+                    "then check the connection." % record.imported)
+        if k.lockdown:
+            return ("Imported %s. It couldn't be verified yet: check the connection, "
+                    "or install and siboot V verifies it then." % record.imported)
+        return ("Imported %s. Still to verify: turn on Loopback, then check the connection."
+                % record.imported)
 
     def pair_again(self):
         if not flow.can_self_pair():
@@ -3016,7 +3218,7 @@ class App:
         except OSError:
             pass
         with self.lock:
-            self.i["device"] = unpaired_device()
+            self.i["device"] = device_of(None)
             self.i["targets"] = self.i["apps"] = self.i["jit_apps"] = self.i["lc_apps"] = None
         self.check_network()
 

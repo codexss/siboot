@@ -119,6 +119,19 @@ def clear():
             pass
 
 
+def record_of(data, filename=""):
+    """`data` as a PairingRecord without saving it (an import checks it
+    against this iPhone first); None when it isn't a pairing file."""
+    k = kind_of(data)
+    if not k.usable:
+        return None
+    d = parse(data)
+    host = identity.HostIdentity.from_dict(d) if k.remote else None
+    lockdown = {key: v for key, v in d.items() if key not in identity.REMOTE_KEYS} if k.lockdown else None
+    return identity.PairingRecord(host, identity.Peer(udid=k.udid), lockdown=lockdown,
+                                  imported=os.path.basename(filename or "") or name() or "配对文件", raw=data)
+
+
 def load_record():
     """The imported file as a PairingRecord (identity.py): `host` from its
     RemotePairing keys (None without), `lockdown` its lockdown keys alone
@@ -129,10 +142,4 @@ def load_record():
             data = f.read()
     except OSError:
         return None
-    k = kind_of(data)
-    if not k.usable:
-        return None
-    d = parse(data)
-    host = identity.HostIdentity.from_dict(d) if k.remote else None
-    lockdown = {key: v for key, v in d.items() if key not in identity.REMOTE_KEYS} if k.lockdown else None
-    return identity.PairingRecord(host, identity.Peer(udid=k.udid), lockdown=lockdown, imported=name(), raw=data)
+    return record_of(data, name())

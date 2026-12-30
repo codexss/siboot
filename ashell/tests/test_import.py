@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers  # noqa: E402  (a scratch SIBOOT_HOME)
 from siboot import app as app_mod, ashell, catalog, crypto, handoff, state  # noqa: E402
 from siboot.device import jit, lockdown, services, session  # noqa: E402
-from siboot.pairing import flow, identity, imported  # noqa: E402
+from siboot.pairing import flow, identity, imported, netinfo, verify  # noqa: E402
 from test_siboot import Afc  # noqa: E402
 
 from cryptography import x509  # noqa: E402
@@ -523,7 +523,7 @@ class Page(unittest.TestCase):
         d = self.app.snapshot()["device"]
         self.assertEqual((d["paired"], d["imported"]), (True, "iPhone.mobiledevicepairing"))
         self.assertIs(d["vpn"], False, "Loopback's state stays: the Turn on Loopback card with it")
-        self.app.i["device"]["udid"] = UDID
+        verify.mark(flow.load_record(), verify.LOCKDOWN, verify.VERIFIED, UDID)
         f = self.app.export_pairing()
         self.assertEqual(f["name"], "iPhone.plist")
         self.assertEqual(plistlib.loads(base64.b64decode(f["data"]))["UDID"], UDID)
@@ -541,13 +541,13 @@ class Page(unittest.TestCase):
         with mock.patch.object(flow, "ask_local_network", asked.set):
             said = self.app.import_pairing("old.plist", base64.b64encode(as_file(KEYS.record())).decode())
             self.assertTrue(asked.wait(2))
-            self.assertIn("with no VPN: over Wi-Fi or Personal Hotspot", said)
+            self.assertIn("Still to verify: join Wi-Fi or turn on Personal Hotspot", said)
             self.assertFalse(session.direct_failed([session.DirectAt("en0", "192.168.1.20", 62078)]))
             d = self.app.snapshot()["device"]
             self.assertEqual((d["direct"], d["backup"]), (True, False), "the loopback takes no lockdown record here")
             _, remote = remote_keys()
             said = self.app.import_pairing("remote.plist", base64.b64encode(as_file(remote)).decode())
-            self.assertIn("through Loopback", said)
+            self.assertIn("turn on Loopback, then check the connection", said)
             d = self.app.snapshot()["device"]
             self.assertEqual((d["direct"], d["backup"]), (False, True))
             self.app.import_pairing("both.plist", base64.b64encode(as_file(dict(KEYS.record(), **remote))).decode())
@@ -558,6 +558,129 @@ class Page(unittest.TestCase):
         os.environ["SIBOOT_IOS"] = "27.2"
         self.assertTrue(self.app.snapshot()["self_pair"])
         self.assertEqual(app_mod.not_paired(), app_mod.NO_DEVICE)
+
+
+class Verify(unittest.TestCase):
+    """Ann: another iPhone's pairing file must never read as direct
+    available. Each record is verified on this iPhone, proved another's, or
+    still to verify -- and a network that proves nothing is never the
+    second of those."""
+
+    OTHER = "00008140-000A1B2C3D4E5F60"
+
+    def setUp(self):
+        flow.forget()
+        verify.restore(None)        # no yardstick UDID from an earlier test
+        self.app = app_mod.App()
+        self.ways = [session.DirectAt("en0", "192.168.1.20", 62078)]
+        self.lockdown = (verify.PENDING, "")
+        self.remote = (verify.PENDING, "")
+        self.stack = []
+        for owner, name, value in (
+                (flow, "ask_local_network", lambda: True),
+                (session, "direct_endpoints", lambda: self.ways),
+                (session, "verify_lockdown", lambda record: self.lockdown),
+                (session, "verify_remote", lambda record: self.remote),
+                (netinfo, "links", lambda: netinfo.Links(wifi=bool(self.ways), mobile=not self.ways))):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.stack.append(patch)
+
+    def tearDown(self):
+        for patch in reversed(self.stack):
+            patch.stop()
+        flow.forget()
+
+    def bring(self, d, name="iPhone.plist"):
+        return self.app.import_pairing(name, base64.b64encode(as_file(d)).decode())
+
+    def device(self):
+        return self.app.snapshot()["device"]
+
+    def test_a_file_for_another_iphone_is_refused_on_the_spot(self):
+        verify.remember_device(UDID)
+        said = self.bring(KEYS.record(udid=self.OTHER), "theirs.plist")
+        self.assertIn("not for this iPhone", said)
+        self.assertEqual(self.app.pop_import_notice(), {"kind": "mismatch"})
+        self.assertIsNone(flow.load_record(), "not imported, nothing replaced")
+
+    def test_verified_on_import_over_wifi(self):
+        self.lockdown = (verify.VERIFIED, UDID)
+        _, remote = remote_keys()
+        said = self.bring(dict(KEYS.record(udid=None), **remote))
+        self.assertIn("Verified on this iPhone", said)
+        d = self.device()
+        self.assertEqual(d["verification"], {"lockdown": "verified", "remote": "pending"})
+        self.assertEqual((d["udid"], d["reach"]), (UDID, "direct"))
+        # Kept across a restart, bound to this record.
+        self.assertEqual(app_mod.App().snapshot()["device"]["verification"]["lockdown"], "verified")
+
+    def test_refused_on_import_puts_the_old_pairing_back(self):
+        self.lockdown = (verify.VERIFIED, UDID)
+        self.bring(KEYS.record(), "mine.plist")
+        self.lockdown = (verify.REFUSED, "")
+        theirs = dict(KEYS.record(udid=None), HostID=str(uuid.uuid4()).upper())
+        said = self.bring(theirs, "theirs.plist")
+        self.assertIn("put back", said)
+        self.assertEqual(self.app.pop_import_notice(), {"kind": "refused", "rolled_back": True})
+        d = self.device()
+        self.assertEqual((d["imported"], d["verification"]["lockdown"]), ("mine.plist", "verified"))
+
+    def test_refused_with_no_old_pairing_is_kept_and_reads_unusable(self):
+        self.lockdown = (verify.REFUSED, "")
+        self.bring(KEYS.record(udid=None), "theirs.plist")
+        self.assertEqual(self.app.pop_import_notice(), {"kind": "refused", "rolled_back": False})
+        d = self.device()
+        self.assertEqual((d["direct"], d["reach"]), (False, "failed"))
+        self.assertFalse(self.app.direct_ready())
+
+    def test_no_address_and_no_answer_are_still_to_verify(self):
+        self.ways = []
+        said = self.bring(KEYS.record(udid=None))
+        self.assertIn("join Wi-Fi or turn on Personal Hotspot", said)
+        d = self.device()
+        self.assertEqual((d["verification"]["lockdown"], d["reach"]), ("pending", "network"))
+        self.assertFalse(self.app.direct_ready(), "pending never reads as ready")
+        self.ways = [session.DirectAt("en0", "192.168.1.20", 62078)]
+        self.lockdown = (verify.PENDING, "")     # timed out / refused to connect
+        said = self.bring(dict(KEYS.record(udid=None), HostID=str(uuid.uuid4()).upper()), "again.plist")
+        self.assertIn("couldn't be verified yet", said)
+        self.assertEqual(self.device()["verification"]["lockdown"], "pending")
+
+    def test_the_files_udid_is_not_this_iphones_until_verified(self):
+        self.ways = []
+        self.bring(KEYS.record(udid=self.OTHER))
+        d = self.device()
+        self.assertEqual((d["udid"], d["file_udid"]), ("", self.OTHER))
+
+    def test_forgetting_clears_the_verdict_not_the_yardstick(self):
+        self.lockdown = (verify.VERIFIED, UDID)
+        self.bring(KEYS.record())
+        self.app.forget_pairing()
+        self.assertEqual(verify.known_udid(), UDID)
+        self.ways = []
+        self.bring(KEYS.record(), "mine.plist")
+        self.assertEqual(self.device()["verification"]["lockdown"], "pending",
+                         "the same file again inherits no verdict")
+
+    def test_verify_lockdown_itself(self):
+        record = imported.record_of(as_file(KEYS.record()), "x.plist")
+        self.stack[2].stop()
+        try:
+            self.assertEqual(session.verify_lockdown(record, []), (verify.PENDING, ""))
+            at = [session.DirectAt("en0", "192.168.1.20", 62078)]
+            with mock.patch.object(lockdown.Client, "open", side_effect=lockdown.NotPaired()):
+                self.assertEqual(session.verify_lockdown(record, at), (verify.REFUSED, ""))
+            with mock.patch.object(lockdown.Client, "open", side_effect=lockdown.LockdownError("timed out")):
+                self.assertEqual(session.verify_lockdown(record, at), (verify.PENDING, ""))
+            client = mock.Mock()
+            client.get_value.return_value = UDID
+            with mock.patch.object(lockdown.Client, "open", return_value=client):
+                self.assertEqual(session.verify_lockdown(record, at), (verify.VERIFIED, UDID))
+            client.conn.close.assert_called_once()
+        finally:
+            self.stack[2].start()
+        return
 
 
 class Handoff(unittest.TestCase):

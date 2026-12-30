@@ -13,7 +13,7 @@ import time
 
 from .. import ashell, state
 from ..log import line as log
-from . import announcer, identity, imported, mdns, netinfo, ways
+from . import announcer, identity, imported, mdns, netinfo, verify, ways
 
 DISPLAY_NAME = "siboot V"
 # What someone else's Settings lists for Side by Side, apart from this
@@ -135,6 +135,7 @@ def import_file(data, name):
     place of the one before (its own too); its imported.Kind. Raises
     ValueError when it isn't a pairing file."""
     k = imported.save(data, name)
+    verify.clear()          # a new file inherits no verdict from the old one
     try:
         os.remove(record_path())
     except OSError:
@@ -150,6 +151,7 @@ def forget():
         except OSError:
             pass
     imported.clear()
+    verify.clear()
 
 
 class Failed(Exception):
@@ -167,6 +169,8 @@ def run(on_event, cancelled=None):
     state.write_private(record_path(), record.to_xml())
     # Pairing with itself replaces a file imported before.
     imported.clear()
+    verify.clear()
+    verify.remember_device(record.peer.udid)
     on_event("paired", record.peer.name)
     return record
 

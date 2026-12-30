@@ -18,7 +18,7 @@ import helpers  # noqa: E402  (a scratch SIBOOT_HOME)
 from siboot import app as app_mod, catalog, handoff, install, main  # noqa: E402
 from siboot.apple import gsa, portal  # noqa: E402
 from siboot.device import lockdown, services, session  # noqa: E402
-from siboot.pairing import flow, identity, netinfo  # noqa: E402
+from siboot.pairing import flow, identity, netinfo, verify  # noqa: E402
 from test_import import KEYS, RSD_PORT, UDID, Keys, MockLockdownd, first_packet  # noqa: E402
 
 DARWIN = sys.platform == "darwin"
@@ -224,6 +224,9 @@ class Dialled:
 
     def __init__(self, where):
         self.where, self.alive, self.properties = where, True, {}
+        self.tunnel = type("T", (), {"route": "direct" if isinstance(where, session.DirectAt)
+                                     else "lockdown" if isinstance(where, session.LockdownAt)
+                                     else "RemotePairing"})()
         # Session.direct: (record, LockdownAt) on the direct route, else None.
         self.direct = (None, where) if isinstance(where, session.DirectAt) else None
 
@@ -266,6 +269,7 @@ class Way(unittest.TestCase):
         self.both = identity.PairingRecord(host, identity.Peer(udid=UDID), lockdown=KEYS.record(),
                                            imported="iLoader.plist")
         self.record = self.both
+        verify.clear()
         self.patch(flow, "load_record", lambda: self.record)
         session.direct_ended(True)
 
@@ -357,18 +361,57 @@ class Way(unittest.TestCase):
         self.assertEqual((self.ended()["error"], self.dials), ("", [REMOTE_AT]))
         self.assertEqual(self.app.snapshot()["device"]["direct"], False)
 
+    def test_no_lockdown_record_mobile_data_still_offers_airplane_mode(self):
+        # No direct way to put first: the loopback's Mobile Data Mode
+        # offer is still the first popup on mobile data alone, Wi-Fi only.
+        self.record = identity.PairingRecord(identity.HostIdentity.generate(), identity.Peer(udid=UDID))
+        self.net, self.up = MOBILE, True
+        self.patch(session, "loopback_kind", lambda: session.LOCALDEVVPN)
+        self.start()
+        q = self.question(kind="mobile", stage="offer")
+        self.assertEqual(q["other"], "Use Wi-Fi Instead")
+        self.assertNotIn("Hotspot", q["tip"])
+        self.app.answer(q["id"], False)
+        self.assertEqual((self.ended()["error"], self.dials), ("Cancelled.", []))
+
     def test_a_record_lockdownd_does_not_know(self):
-        """Another network wouldn't help: a lockdown-only file says so at once;
-        with both records the other one is tried, through Loopback."""
+        """Ann: StartSession refusing the record (InvalidHostID) marks it not
+        this iPhone's and stops the task with the one popup -- it doesn't
+        carry on over Loopback in the same task. A later task may still use
+        the file's RemotePairing record, which is judged on its own."""
         self.fails = {AT_WIFI: session.NotPaired()}
         self.record = self.lockdown_only
         self.start()
-        self.assertEqual(self.ended()["error"], app_mod.IMPORTED_REFUSED % "iPhone.plist")
+        q = self.question(kind="pairing_refused")
+        self.assertEqual(q["button"], "Import this iPhone's pairing file")
+        self.app.answer(q["id"], False)
+        self.assertEqual(self.ended()["error"], app_mod.NOT_THIS_IPHONE)
+        self.assertEqual(verify.state_of(self.record, verify.LOCKDOWN), verify.REFUSED)
         self.assertFalse(session.direct_failed([AT_WIFI]))
         self.record, self.up = self.both, True
         self.dials.clear()
         self.start()
-        self.assertEqual((self.ended()["error"], self.dials), ("", [AT_WIFI, REMOTE_AT]))
+        self.assertEqual((self.ended()["error"], self.dials), ("", [REMOTE_AT]))
+        self.assertEqual(verify.states(self.record),
+                         {verify.LOCKDOWN: verify.REFUSED, verify.REMOTE: verify.VERIFIED})
+
+    def test_hotspot_verification_in_a_task(self):
+        """Ann's order with a file still to verify, on mobile data with
+        Loopback on: the hotspot comes first and the dial itself verifies.
+        Passing carries on with no popup; refused stops the task with the
+        not-this-iPhone popup and Loopback is not used instead."""
+        self.net, self.up = MOBILE_HOTSPOT, True
+        self.start()
+        self.assertEqual((self.ended()["error"], self.dials), ("", [AT_HOTSPOT]))
+        self.assertEqual(verify.state_of(self.record, verify.LOCKDOWN), verify.VERIFIED)
+        verify.clear()
+        self.fails = {AT_HOTSPOT: session.NotPaired()}
+        self.dials.clear()
+        self.app.drop_session()
+        self.start(app=self.app)
+        q = self.question(kind="pairing_refused")
+        self.app.answer(q["id"], False)
+        self.assertEqual((self.ended()["error"], self.dials), (app_mod.NOT_THIS_IPHONE, [AT_HOTSPOT]))
 
     def test_a_stand_in_iphone_is_reached_its_own_way(self):
         with mock.patch.dict(os.environ, SIBOOT_DEVICE="127.0.0.1:1"):
@@ -387,6 +430,35 @@ class Way(unittest.TestCase):
         self.net = MOBILE_HOTSPOT
         self.assertEqual((self.ended()["error"], self.dials), ("", [AT_HOTSPOT]))
         self.assertIsNone(self.app.snapshot()["question"])
+
+    def test_mobile_data_loopback_on_asks_for_the_hotspot_first(self):
+        # Ann: direct first. The loopback on is only the backup, so on
+        # mobile data alone the hotspot popup comes before Mobile Data
+        # Mode; the bridge appearing dials direct, no Airplane Mode offer.
+        self.net, self.up = MOBILE, True
+        self.patch(session, "loopback_kind", lambda: session.LOCALDEVVPN)
+        self.start()
+        self.question(kind="mobile", stage="hotspot")
+        self.assertEqual(self.dials, [])
+        self.net = MOBILE_HOTSPOT
+        self.assertEqual((self.ended()["error"], self.dials), ("", [AT_HOTSPOT]))
+
+    def test_mobile_data_loopback_on_turns_the_hotspot_on_itself(self):
+        # The same, with automatic hotspot on: the shortcut runs (here it
+        # brings the bridge up) and the dial is direct, loopback untouched.
+        self.net, self.up = MOBILE, True
+        self.patch(session, "loopback_kind", lambda: session.LOCALDEVVPN)
+        settings = app_mod.state.settings
+        self.patch(app_mod.state, "settings",
+                   lambda: dict(settings(), auto_hotspot=True, hotspot_delay=0))
+
+        def shortcut(app, url):
+            self.net = MOBILE_HOTSPOT
+            return True
+
+        self.patch(app_mod.App, "open_app", shortcut)
+        self.start()
+        self.assertEqual((self.ended()["error"], self.dials), ("", [AT_HOTSPOT]))
 
     def test_couldnt_connect_waits_for_another_network(self):
         self.fails = {AT_WIFI: session.OpenError("hung up")}
@@ -463,15 +535,20 @@ class Way(unittest.TestCase):
         self.ended()
         self.assertEqual(self.dials, [])
 
-    def test_mobile_data_mode_says_the_hotspot_is_simpler(self):
+    def test_cancelling_the_hotspot_leaves_an_offer_without_it(self):
+        # Direct first (Ann): cancelling the hotspot popup leaves the
+        # backup, whose Mobile Data Mode offer then names Wi-Fi alone --
+        # no hotspot button or tip sending the user back to it.
         self.net, self.up = MOBILE, True
         self.patch(session, "loopback_kind", lambda: session.LOCALDEVVPN)
         self.start()
+        q = self.question(kind="mobile", stage="hotspot")
+        self.app.answer(q["id"], None)
         q = self.question(kind="mobile", stage="offer")
-        self.assertIn("Personal Hotspot is simpler", q["tip"])
-        self.assertEqual(q["other"], "Use Wi-Fi or Hotspot Instead")
+        self.assertNotIn("Hotspot", q["tip"])
+        self.assertEqual(q["other"], "Use Wi-Fi Instead")
         self.app.answer(q["id"], False)
-        self.assertEqual(self.ended()["error"], "Cancelled.")
+        self.assertEqual((self.ended()["error"], self.dials), ("Cancelled.", []))
         # The hotspot is on and didn't do: Wi-Fi only.
         self.net, self.fails = MOBILE_HOTSPOT, {AT_HOTSPOT: session.OpenError("reset")}
         self.start()
@@ -493,6 +570,7 @@ class Way(unittest.TestCase):
 
     def test_the_page_asks_nothing_of_the_loopback_while_ready(self):
         asked = []
+        verify.mark(self.record, verify.LOCKDOWN, verify.VERIFIED, UDID)
         self.patch(session, "vpn_up", lambda tries=2, quiet=False: asked.append(1) or False)
         self.app = app_mod.App()
         self.app.check_network()
@@ -507,16 +585,26 @@ class Way(unittest.TestCase):
         self.until(lambda s: s["device"]["reach"] == "network", "off Wi-Fi")
 
     def test_check_connection_dials_both_ways_and_says(self):
+        """Ann: the check really verifies (StartSession), it doesn't just
+        knock on 62078: verified is ready, no address is network, a network
+        that proves nothing is still to verify, refused is not this iPhone."""
         self.app = app_mod.App()
-        self.patch(session, "direct_probe", lambda: True)
         self.patch(session, "route", lambda: session.NO_VPN)
-        self.assertEqual(self.app.check_connection(),
-                         {"direct": "ready", "loopback": "off", "via": None})
+        self.patch(session, "verify_remote", lambda record: (verify.PENDING, ""))
+        self.patch(session, "verify_lockdown", lambda record: (verify.VERIFIED, UDID))
+        got = self.app.check_connection()
+        self.assertEqual((got["direct"], got["loopback"], got["via"]), ("ready", "off", None))
+        self.assertEqual(got["verification"][verify.LOCKDOWN], verify.VERIFIED)
         self.assertEqual(self.app.snapshot()["device"]["reach"], "direct")
-        self.patch(session, "direct_probe", lambda: None)
+        self.net = LO
         self.assertEqual(self.app.check_connection()["direct"], "network")
-        self.patch(session, "direct_probe", lambda: False)
-        self.assertEqual(self.app.check_connection()["direct"], "failed")
+        self.net = WIFI
+        verify.mark(self.record, verify.LOCKDOWN, verify.PENDING)
+        self.patch(session, "verify_lockdown", lambda record: (verify.PENDING, ""))
+        self.assertEqual(self.app.check_connection()["direct"], "pending")
+        self.assertEqual(self.app.snapshot()["device"]["reach"], "verify")
+        self.patch(session, "verify_lockdown", lambda record: (verify.REFUSED, ""))
+        self.assertEqual(self.app.check_connection()["direct"], "refused")
 
     # ------------------------------------------------------------ an install
 
@@ -608,9 +696,11 @@ class Way(unittest.TestCase):
         self.fails = {AT_WIFI: session.NotPaired()}
         self.patch(app_mod.App, "pair_now", lambda a: self.fail("paired by itself"))
         self.install()
+        q = self.question(kind="pairing_refused")
+        self.app.answer(q["id"], False)
         run = self.finished()
-        self.assertEqual((run["error"], run["guide"]),
-                         (app_mod.IMPORTED_REFUSED % "iPhone.plist", app_mod.NEW_FILE_GUIDE))
+        self.assertEqual(run["error"], app_mod.NOT_THIS_IPHONE)
+        self.assertEqual(self.steps()["sign"], "pending", "stopped before signing")
 
 
 class Terminal(unittest.TestCase):

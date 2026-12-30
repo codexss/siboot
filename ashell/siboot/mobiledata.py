@@ -99,6 +99,7 @@ class Action:
         self.cancelled = cancelled    # what a Cancel ends it with
         self.started = time.monotonic()
         self.accepted = None          # the answer to the offer; None until it's been asked
+        self.hotspot_declined = False  # the hotspot popup was cancelled: don't offer it again in words
         self.skipped = False          # quiet, on mobile data alone: ends without a word
         self.ended = False
         self.tunnels = 0              # tunnels opened in Airplane Mode for it
@@ -139,6 +140,15 @@ class Mode:
     def can_ask(self):
         a = self.action()
         return a is not None and not a.quiet and not a.alone and not self.app.headless
+
+    def hotspot_declined(self):
+        """The hotspot popup was just cancelled (or the shortcut didn't
+        bring it up and that popup was cancelled), so this action fell
+        back to the loopback: the offer that follows names Wi-Fi alone,
+        not the hotspot the user has just turned down (Ann)."""
+        a = self.action()
+        if a is not None:
+            a.hotspot_declined = True
 
     def finish(self, action):
         """At the end of what `begin` started, whichever way it went."""
@@ -281,10 +291,13 @@ class Mode:
             raise self.cancelled(a.cancelled)
         self._log("offered for %s (%s)." % (a.name, links.summary()))
         self._set(note=False)
-        # Not the hotspot where it's on and didn't do, or where the pairing
-        # file can't connect over it. (`direct` is True, or Ann's
-        # "ready"/"hotspot" status word, where the file opens directly.)
-        hotspot = self.app.snapshot_device().get("direct") in (True, "ready", "hotspot") and not links.hotspot
+        # Not the hotspot where it's on and didn't do, where the pairing
+        # file can't connect over it, or where its popup was just cancelled
+        # and this is the fallback (Ann: no sending the user back to it).
+        # (`direct` is True, or Ann's "ready"/"hotspot" status word, where
+        # the file opens directly.)
+        hotspot = (self.app.snapshot_device().get("direct") in (True, "ready", "hotspot")
+                   and not links.hotspot and not a.hotspot_declined)
         answer = self.app.ask(
             "mobile", "Try Mobile Data Mode?",
             "This iPhone is on mobile data, not Wi-Fi, and iOS doesn't accept new connections through the loopback "

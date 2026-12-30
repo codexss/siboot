@@ -92,8 +92,9 @@ def read_text(name, default=""):
 # loopback finds this iPhone ("": session.LOOPBACK), for a LocalDevVPN whose
 # addresses were changed, and the email of the Apple ID in use
 # (apple/accounts.py; "": the first), and the page's language (language.py; "": the iPhone's).
-DEFAULTS = {"jit_scripts": {}, "theme": "mist", "keepalive": True,
+DEFAULTS = {"jit_scripts": {}, "theme": "mist", "appearance": "system", "keepalive": True,
             "pause_for_vpn": False, "main_color": "", "secondary_color": "",
+            "saved_themes": [], "saved_theme": "",
             "auto_hotspot": False, "hotspot_tip": True, "hotspot_delay": 5, "anisette_client": {},
             "signing_certificate": "", "device_ip": "", "apple_id": "",
             "side_app": "", "language": ""}
@@ -116,22 +117,125 @@ def ipv4(text):
     return ".".join(str(int(n)) for n in m[1].split(".")) if m and max(map(int, m[1].split("."))) < 256 else ""
 
 
-def settings():
-    s = json.loads(json.dumps(DEFAULTS))
-    try:
-        with open(path("settings.json"), "rb") as f:
-            _merge(s, json.load(f))
-    except (OSError, ValueError):
-        pass
+def _saved_themes(value):
+    """The themes saved from picked colours, cleaned: at most 50, each a
+    name, the two colours and the built-in theme they were picked over.
+    Anything else in the file is dropped, never a crash."""
+    out, seen = [], set()
+    if not isinstance(value, list):
+        return out
+    for item in value:
+        if len(out) >= 50 or not isinstance(item, dict):
+            continue
+        ident, name = item.get("id"), item.get("name")
+        main, secondary = item.get("main_color"), item.get("secondary_color")
+        if not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ident) or ident in seen:
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if not all(isinstance(c, str) and re.fullmatch("[0-9A-Fa-f]{6}", c)
+                   for c in (main, secondary)):
+            continue
+        seen.add(ident)
+        out.append({"id": ident, "name": name.strip()[:40],
+                    "main_color": main.upper(), "secondary_color": secondary.upper(),
+                    "base": item.get("base") if item.get("base") in ("original", "mist") else "mist"})
+    return out
+
+
+# Ann: Warm grey pink and Milk-tea pink are no longer built in, but
+# whoever is using one keeps it: it becomes a saved theme, selected, in
+# colours as close as one main/secondary pair gets to the old palette in
+# both schemes (the card ground follows Mist's brightness, so it is a
+# touch lighter in the dark than the old themes' own cards were).
+LEGACY_THEMES = {
+    "warm": {"id": "warm-grey-pink", "main_color": "C46A84", "secondary_color": "D98AA0",
+             "names": {"zh-Hans": "暖灰粉", "ja": "ウォームグレーピンク", "ko": "웜 그레이 핑크",
+                       "es": "Rosa gris cálido", "fr": "Rose gris chaud", "it": "Rosa grigio caldo",
+                       "pt-BR": "Rosa cinza quente", "tr": "Sıcak gri pembe", "vi": "Hồng xám ấm"}},
+    "cocoa": {"id": "milk-tea-pink", "main_color": "D18A5F", "secondary_color": "E0A878",
+              "names": {"zh-Hans": "奶茶粉", "ja": "ミルクティーピンク", "ko": "밀크티 핑크",
+                        "es": "Rosa té con leche", "fr": "Rose thé au lait", "it": "Rosa tè al latte",
+                        "pt-BR": "Rosa chá com leite", "tr": "Sütlü çay pembesi", "vi": "Hồng trà sữa"}},
+}
+
+
+def _legacy_theme(s, old_theme):
+    """`old_theme` (warm/cocoa) as a saved theme, selected: the colours in
+    use when there are picked ones, else the old palette's near colours.
+    A saved theme already selected is the picture in use, so it stays and
+    nothing is added. Full list (50): nothing is added either."""
+    legacy = LEGACY_THEMES[old_theme]
+    if s["saved_theme"] or len(s["saved_themes"]) >= 50:
+        return
+    lang = s["language"] or read_text("page-language").strip()
+    if s["main_color"] or s["secondary_color"]:
+        # Picked colours over the old theme: the picture is theirs, not
+        # the old palette's, so it is saved under a plain name.
+        name = {"zh-Hans": "我的主题", "ja": "マイテーマ", "ko": "내 테마", "es": "Mi tema",
+                "fr": "Mon thème", "it": "Il mio tema", "pt-BR": "Meu tema",
+                "tr": "Temam", "vi": "Chủ đề của tôi"}.get(lang, "My theme")
+    else:
+        name = legacy["names"].get(lang, "Warm grey pink" if old_theme == "warm" else "Milk-tea pink")
+    taken = {t["name"] for t in s["saved_themes"]}
+    unique, n = name, 2
+    while unique in taken:
+        unique = "%s %d" % (name, n)
+        n += 1
+    ident, n = legacy["id"], 2
+    while ident in {t["id"] for t in s["saved_themes"]}:
+        ident = "%s-%d" % (legacy["id"], n)
+        n += 1
+    s["main_color"] = s["main_color"] or legacy["main_color"]
+    s["secondary_color"] = s["secondary_color"] or legacy["secondary_color"]
+    s["saved_themes"].append({"id": ident, "name": unique, "main_color": s["main_color"],
+                              "secondary_color": s["secondary_color"], "base": "mist"})
+    s["saved_theme"] = ident
+
+
+def _clean_settings(s, old_theme=None):
     for k in ("jit_scripts", "anisette_client"):
         s[k] = {name: v for name, v in s[k].items() if isinstance(name, str) and isinstance(v, str)}
-    if s["theme"] not in ("original", "warm", "mist", "cocoa"):
+    # Ann: only Native and Mist pink stay built in. Whoever is on Warm
+    # grey pink or Milk-tea pink keeps it as a saved theme (below);
+    # the built-in underneath becomes Mist either way.
+    if s["theme"] not in ("original", "mist"):
         s["theme"] = "mist"
+    if s["appearance"] not in ("system", "light", "dark"):
+        s["appearance"] = "system"
+    s["language"] = s["language"] if s["language"] in language.NAMES else ""
+    if not isinstance(s["hotspot_delay"], (int, float)) or isinstance(s["hotspot_delay"], bool):
+        s["hotspot_delay"] = 5
     s["hotspot_delay"] = max(0, min(10, s["hotspot_delay"]))
     for k in ("main_color", "secondary_color"):
-        s[k] = s[k].upper() if re.fullmatch("[0-9A-Fa-f]{6}", s[k]) else ""
-    s["device_ip"] = ipv4(s["device_ip"])
-    s["language"] = s["language"] if s["language"] in language.NAMES else ""
+        s[k] = s[k].upper() if isinstance(s[k], str) and re.fullmatch("[0-9A-Fa-f]{6}", s[k]) else ""
+    s["saved_themes"] = _saved_themes(s["saved_themes"])
+    if s["saved_theme"] not in {t["id"] for t in s["saved_themes"]}:
+        s["saved_theme"] = ""
+    if old_theme in LEGACY_THEMES:
+        _legacy_theme(s, old_theme)
+    s["device_ip"] = ipv4(s["device_ip"]) if isinstance(s["device_ip"], str) else ""
+    return s
+
+
+def settings():
+    s = json.loads(json.dumps(DEFAULTS))
+    saved = None
+    try:
+        with open(path("settings.json"), "rb") as f:
+            saved = json.load(f)
+            _merge(s, saved)
+    except (OSError, ValueError):
+        pass
+    old_theme = saved.get("theme") if isinstance(saved, dict) else None
+    _clean_settings(s, old_theme)
+    if isinstance(saved, dict) and saved.get("appearance") not in ("system", "light", "dark"):
+        # Before appearance existed each theme was one palette: mist light,
+        # the others dark. A saved settings file without the key is an
+        # old install, so it lands on that fixed scheme; no file at all is
+        # a fresh install, following the system. Warm and cocoa keep
+        # their picture as saved themes, in the dark they always were.
+        s["appearance"] = "light" if old_theme == "mist" else "dark"
     return s
 
 
@@ -139,6 +243,7 @@ def save_settings(patch):
     with _settings_lock:
         s = settings()
         _merge(s, patch)
+        _clean_settings(s, patch.get("theme") if isinstance(patch, dict) else None)
         write_private(path("settings.json"), json.dumps(s))
     return s
 

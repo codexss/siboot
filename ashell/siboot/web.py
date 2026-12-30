@@ -162,14 +162,19 @@ def page(accept=""):
     lang = s["language"] or language.asked(accept)
     state.remember_language(lang)       # a command answers in it too (state.spoken_language)
     words = json.dumps(language.table(lang), ensure_ascii=False).replace("<", "\\u003c")     # never ends the script
-    # The saved theme too, so the dark themes don't flash mist before state lands.
-    scheme, colour = {"original": ("dark", "#050b18"), "warm": ("dark", "#241a1e"),
-                      "cocoa": ("dark", "#2a1e1a")}.get(
-        s["theme"], ("light", "#f7eef1"))
+    # The saved theme and appearance too, so nothing flashes the wrong
+    # palette before state lands: a fixed scheme is known here, following
+    # the system is settled by the page's first script (web.html) from
+    # prefers-color-scheme before its style is read.
+    pages = {"original": {"light": "#eef4ff", "dark": "#050b18"},
+             "mist": {"light": "#f7eef1", "dark": "#2b1c24"}}
+    scheme = s["appearance"] if s["appearance"] in ("light", "dark") else "light"
+    colour = pages.get(s["theme"], pages["mist"])[scheme]
     return pkgutil.get_data(__package__, "web.html").replace(
         b'<html lang="en">',
-        ('<html lang="%s" data-theme="%s" data-colors="%s,%s">'
-         % (lang, s["theme"], s["main_color"], s["secondary_color"])).encode(), 1).replace(
+        ('<html lang="%s" data-theme="%s" data-appearance="%s" data-scheme="%s" data-colors="%s,%s">'
+         % (lang, s["theme"], s["appearance"], scheme,
+            s["main_color"], s["secondary_color"])).encode(), 1).replace(
         b'<meta name="color-scheme" content="light">',
         ('<meta name="color-scheme" content="%s">' % scheme).encode(), 1).replace(
         b'<meta name="theme-color" content="#f7eef1">',
@@ -730,7 +735,8 @@ def action(app, r, web):
             only = r.get("bundle_id") if isinstance(r.get("bundle_id"), str) else None
             return task("pairing", "Writing the pairing", lambda x: x.write_pairing(only))
         if a == "import_pairing":
-            return {"ok": True, "message": app.import_pairing(_s(r, "name"), _s(r, "data"))}
+            message = app.import_pairing(_s(r, "name"), _s(r, "data"))
+            return {"ok": True, "message": message, "pairing_notice": app.pop_import_notice()}
         if a == "export_pairing":
             return {"ok": True, "file": app.export_pairing()}
         if a == "pair_again":
@@ -774,6 +780,13 @@ def action(app, r, web):
             if isinstance(patch.get("device_ip"), str):
                 app.set_device_ip(patch.pop("device_ip"))
             state.save_settings(patch)
+            if {"theme", "appearance"} & patch.keys():
+                web.bridge.restyle()
+            return ok
+        if a == "scheme":
+            # The system changed under a page following it: the page has
+            # already repainted; the view's ground follows (bridge.py).
+            web.bridge.restyle(_s(r, "scheme") or None)
             return ok
         if a == "crashes":
             return task("report", "Looking for crash logs", lambda x: x.find_crashes())

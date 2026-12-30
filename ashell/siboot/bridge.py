@@ -27,12 +27,13 @@ BOOL, LONG, DOUBLE = ctypes.c_bool, ctypes.c_long, ctypes.c_double
 FULL_SCREEN = 0                 # UIModalPresentationFullScreen
 CROSS_DISSOLVE = 2              # UIModalTransitionStyleCrossDissolve
 DARK = 2                        # UIUserInterfaceStyleDark: the status bar's text is light
-LIGHT = 1                       # UIUserInterfaceStyleLight: dark text, on the mist theme
+LIGHT = 1                       # UIUserInterfaceStyleLight: dark text
+UNSPECIFIED = 0                 # UIUserInterfaceStyleUnspecified: follow the system
 IN_FRONT = 0                    # UISceneActivationStateForegroundActive
 # The page themes' own colours (web.html's --page), behind the page until it
-# paints and under it: mist by default, the original blue, warm and cocoa dark.
-THEMES = {"original": (DARK, (5, 11, 24)), "mist": (LIGHT, (247, 238, 241)),
-          "warm": (DARK, (36, 26, 30)), "cocoa": (DARK, (42, 30, 26))}
+# paints and under it: each theme in its light and dark palette.
+THEMES = {"original": {"light": (238, 244, 255), "dark": (5, 11, 24)},
+          "mist": {"light": (247, 238, 241), "dark": (43, 28, 36)}}
 LOOKS, APART = 20, .15          # how often, and how many s apart, it's looked whether the window is free
 
 
@@ -145,6 +146,15 @@ class Bridge:
             self._load(own.web, target)
         self._ask("couldn't load again", again)
 
+    def restyle(self, scheme=None):
+        """The view's interface style and ground colour for the saved theme
+        and appearance: fixed light/dark overrides the system, following it
+        leaves the override unspecified so the page's own
+        prefers-color-scheme keeps tracking the system (an override would
+        freeze it). `scheme`: what the page now shows, when it reports a
+        system change; only the ground colour follows that."""
+        self._ask("couldn't restyle", lambda own: self._restyle(own, scheme))
+
     def _ask(self, failing, work):
         """What `work(own)` answers on the main thread; None when there's no
         view, or no answer."""
@@ -221,8 +231,7 @@ class Bridge:
             if not guide:
                 raise OSError("no view")            # UIKit throws at a nil it's given, and a-Shell would end
             call(BOOL, top, "endEditing:", (BOOL, True))                # the terminal's keyboard
-            from . import state
-            style, page = THEMES.get(state.settings()["theme"], THEMES["mist"])
+            style, page = self._look(top)
             colour = call(ID, o.cls("UIColor"), "colorWithRed:green:blue:alpha:",
                           *((DOUBLE, c / 255) for c in page), (DOUBLE, 1.0))
             call(None, view, "setBackgroundColor:", (ID, colour))       # until the page is drawn, and under it
@@ -249,6 +258,44 @@ class Bridge:
                 if made:
                     call(None, made, "release")
             raise
+
+    def _system_scheme(self, obj):
+        """The system's own scheme as `obj` (a window or view) sees it."""
+        o, call = self.o, self.o.call
+        trait = call(ID, obj, "traitCollection") if obj and o.responds(obj, "traitCollection") else None
+        style = call(LONG, trait, "userInterfaceStyle") if trait and o.responds(trait, "userInterfaceStyle") else LIGHT
+        return "dark" if style == DARK else "light"
+
+    def _look(self, window=None, scheme=None):
+        """(override style, page colour) for the saved theme and appearance.
+        Following the system: no override, and the ground in the scheme the
+        page reports or the window already sees."""
+        from . import state
+        saved = state.settings()
+        theme = THEMES.get(saved["theme"], THEMES["mist"])
+        appearance = saved["appearance"]
+        if appearance in ("light", "dark"):
+            return (LIGHT if appearance == "light" else DARK), theme[appearance]
+        shown = scheme if scheme in ("light", "dark") else self._system_scheme(window)
+        return UNSPECIFIED, theme[shown]
+
+    def _restyle(self, own, scheme=None):
+        o, call = self.o, self.o.call
+        from . import state
+        saved = state.settings()
+        appearance = saved["appearance"]
+        style = LIGHT if appearance == "light" else DARK if appearance == "dark" else UNSPECIFIED
+        # The override first: leaving a fixed scheme for the system's, the
+        # trait only tells the system's own once the override is gone.
+        call(None, own.controller, "setOverrideUserInterfaceStyle:", (LONG, style))
+        view = call(ID, own.controller, "view")
+        window = call(ID, view, "window") if view and o.responds(view, "window") else None
+        shown = appearance if appearance in ("light", "dark") else \
+            scheme if scheme in ("light", "dark") else self._system_scheme(window or view)
+        page = THEMES.get(saved["theme"], THEMES["mist"])[shown]
+        colour = call(ID, o.cls("UIColor"), "colorWithRed:green:blue:alpha:",
+                      *((DOUBLE, c / 255) for c in page), (DOUBLE, 1.0))
+        call(None, view, "setBackgroundColor:", (ID, colour))
 
     def _dismiss(self, own, terminal):
         """`terminal`: a-Shell's own "hideWebView" first, which gives its
