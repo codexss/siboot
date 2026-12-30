@@ -534,6 +534,7 @@
  "identifier": "tanımlayıcı",
  "If neither connects, import a pairing file exported from iLoader: siboot V can use Loopback, a VPN, with that one.": "İkisi de bağlanmazsa iLoader'dan dışa aktarılan bir eşleme dosyası içe aktar: siboot V onunla bir VPN olan Loopback'i kullanabilir.",
  "If neither connects, pair this iPhone with itself in Tools › Pairing: siboot V then connects through Loopback, a VPN.": "İkisi de bağlanmazsa Araçlar › Eşleme'de bu iPhone'u kendisiyle eşle: siboot V o zaman bir VPN olan Loopback üzerinden bağlanır.",
+ "Ignore": "Yoksay",
  "Import": "İçe aktar",
  "Import a GPX, KML or GeoJSON file, or a list of coordinates, and the device moves along it at the speed you pick, then stays at its last point.": "GPX, KML veya GeoJSON dosyası ya da bir koordinat listesi içe aktar; cihaz seçtiğin hızda rota boyunca hareket eder, sonra son noktada kalır.",
  "Import a new pairing file": "Yeni bir eşleme dosyası içe aktar",

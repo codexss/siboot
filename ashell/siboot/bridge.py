@@ -233,7 +233,7 @@ class Bridge:
             raise (Closing if call(BOOL, over, "isBeingDismissed") else OSError)("a-Shell shows something over its window")
         web = controller = None
         try:
-            web, controller = o.new("WKWebView"), o.new("UIViewController")
+            web, controller = o.new("WKWebView"), o.new(self._controller_class())
             view = call(ID, controller, "view") if web and controller else None
             guide = call(ID, view, "keyboardLayoutGuide") if o.responds(view, "keyboardLayoutGuide") else None
             if not guide:
@@ -266,6 +266,22 @@ class Bridge:
                 if made:
                     call(None, made, "release")
             raise
+
+    def _controller_class(self):
+        """The page's controller: a UIViewController subclass of
+        siboot's own whose traitCollectionDidChange pushes the
+        system's turn into the page (`_trait_changed`), as a native
+        shell does. Plain UIViewController where the subclass can't
+        be made; the page's own matchMedia change is the fallback."""
+        subclass = getattr(self.o, "subclass", None)
+        if subclass is None:
+            return "UIViewController"
+        try:
+            return subclass("SibootViewController", "UIViewController",
+                            "traitCollectionDidChange:", _trait_changed, "v@:@")
+        except Exception as e:
+            log("page: no trait notice (%s)" % e)
+            return "UIViewController"
 
     def _system_scheme(self, obj):
         """The system's own scheme as `obj` (a window or view) sees it."""
@@ -339,3 +355,30 @@ class Bridge:
             if web and o.call(BOOL, web, "isKindOfClass:", (ID, o.cls("WKWebView"))) and \
                     self._address(web).startswith(url):
                 o.call(ID, web, "loadHTMLString:baseURL:", (ID, o.string("")), (ID, None))
+
+
+def _trait_changed(controller, _cmd, previous):
+    """UIKit telling the page's controller its traits turned (the
+    system going dark or light under it, Control Center included):
+    push the new scheme into the page. On the main thread, and
+    nothing is raised into it. Works from the controller alone, so
+    a controller handed to the next build still pushes."""
+    try:
+        _push_scheme(ObjC("UIKit", "WebKit"), controller, previous)
+    except Exception:
+        pass
+
+
+def _push_scheme(o, controller, previous):
+    call = o.call
+    def style(trait):
+        return call(LONG, trait, "userInterfaceStyle") if trait and o.responds(trait, "userInterfaceStyle") else LIGHT
+    now = style(call(ID, controller, "traitCollection"))
+    if now == style(previous):
+        return
+    view = call(ID, controller, "view")
+    for sub in o.items(call(ID, view, "subviews")) if view else []:
+        if o.responds(sub, "evaluateJavaScript:completionHandler:"):
+            script = "window.__sibootScheme&&__sibootScheme('%s')" % ("dark" if now == DARK else "light")
+            call(ID, sub, "evaluateJavaScript:completionHandler:", (ID, o.string(script)), (ID, None))
+            return

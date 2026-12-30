@@ -534,6 +534,7 @@
  "identifier": "identificador",
  "If neither connects, import a pairing file exported from iLoader: siboot V can use Loopback, a VPN, with that one.": "Se nenhuma conectar, importe um arquivo de pareamento exportado do iLoader: com ele, o siboot V pode usar o Loopback, uma VPN.",
  "If neither connects, pair this iPhone with itself in Tools › Pairing: siboot V then connects through Loopback, a VPN.": "Se nenhuma conectar, pareie este iPhone consigo mesmo em Ferramentas › Pareamento: o siboot V então se conecta pelo Loopback, uma VPN.",
+ "Ignore": "Ignorar",
  "Import": "Importar",
  "Import a GPX, KML or GeoJSON file, or a list of coordinates, and the device moves along it at the speed you pick, then stays at its last point.": "Importe um arquivo GPX, KML ou GeoJSON, ou uma lista de coordenadas, e o dispositivo o percorre na velocidade que você escolher; no fim, fica no último ponto.",
  "Import a new pairing file": "Importe um novo arquivo de pareamento",

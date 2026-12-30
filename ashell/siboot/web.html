@@ -77,7 +77,6 @@ html[data-theme="original"][data-scheme="dark"] {
   --tint: 96 167 253; --glow: 9 50 143; --shadow: 0 0 0; --scrim: 0 0 0;
   --bar: rgb(5 11 24 / .88);
   --thumb: #1c2a44; --seg: rgb(185 211 249 / .12); --positive-rgb: 76 195 138; --warning-rgb: 229 161 64; --negative-rgb: 229 72 77;
-  color-scheme: dark;
 }
 
 html[data-theme="original"][data-scheme="light"] {
@@ -91,7 +90,6 @@ html[data-theme="original"][data-scheme="light"] {
   --tint: 38 105 237; --glow: 185 211 249; --shadow: 50 90 150; --scrim: 20 40 80;
   --bar: rgb(248 251 255 / .88);
   --thumb: #ffffff; --seg: rgb(120 155 205 / .16); --positive-rgb: 20 122 69; --warning-rgb: 154 91 6; --negative-rgb: 200 30 43;
-  color-scheme: light;
 }
 html[data-theme="mist"][data-scheme="dark"] {
   /* Mist by night: deep bean-paste pink. */
@@ -104,8 +102,13 @@ html[data-theme="mist"][data-scheme="dark"] {
   --tint: 240 168 192; --glow: 176 72 108; --shadow: 0 0 0; --scrim: 0 0 0;
   --bar: rgb(43 28 36 / .88);
   --thumb: #54384a; --seg: rgb(249 205 220 / .12); --positive-rgb: 62 207 142; --warning-rgb: 240 168 64; --negative-rgb: 255 107 107;
-  color-scheme: dark;
 }
+/* Declared by mode, never by the palette shown: following the system
+   names both schemes, so WebKit keeps prefers-color-scheme tracking
+   the system and its change event fires; a single value here pinned
+   it to the palette already shown and the event never came. */
+html[data-scheme="dark"] { color-scheme: dark; }
+html[data-appearance="system"] { color-scheme: light dark; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; background: var(--page); touch-action: manipulation; transition: background-color .3s var(--ease); }
 body {
@@ -303,6 +306,10 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .btn.primary:disabled { background: var(--control); color: var(--muted); opacity: 1; }
 .btn.small { width: auto; min-height: 32px; padding: 4px 12px; border-radius: 8px; font-size: 13px; flex: none; }
 .btn.danger { color: var(--negative); }
+/* A text button beside a boxed one (Sources' Ignore before Get): no frame,
+   theme colour, the tap area still 44 tall inside the row. */
+.btn.small.text { border: 0; background: none; color: var(--accent); min-height: 44px;
+                  margin: -6px 0; padding: 4px 8px; font-size: 14px; }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn, .field, .tool-tile, .row, .round, .linkish, .x {
   transition: transform .22s var(--ease), background-color .3s, color .3s, opacity .3s, border-color .3s, filter .22s;
@@ -312,6 +319,10 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .btns.right { justify-content: flex-end; }
 .btns .btn:not(.small) { flex: 1 1 auto; }
+/* Two buttons sharing one row evenly (a saved theme's Rename/Delete):
+   together as wide as the full-width button under them, same height. */
+.btns.halves { flex-wrap: nowrap; }
+.btns.halves .btn { flex: 1 1 0; min-width: 0; }
 .log-head { display: flex; align-items: center; gap: 6px; }
 .log-head .section-toggle { width: auto; flex: 1; min-width: 0; }
 .log-head .log-chev { flex: none; background: none; border: 0; padding: 6px 2px; display: flex; align-items: center; }
@@ -1360,6 +1371,15 @@ function applyTheme(name, appearance = appearanceNow) {
 /* The system turning under a page that follows it: repaint in the other
    palette at once, and tell siboot so the view's ground follows. A fixed
    mode hears the same event and stays as it is. */
+/* The host pushing the system's turn (bridge.py's traitCollectionDidChange,
+   as a native shell does): the same repaint, whichever notice lands first. */
+window.__sibootScheme = scheme => {
+  if (appearanceNow !== 'system' || (scheme !== 'light' && scheme !== 'dark') || scheme === schemeNow) return;
+  backendScheme = scheme;
+  applyTheme(themeNow, 'system');
+  render();
+  act('scheme', {scheme: schemeNow}, true);
+};
 systemDark.addEventListener('change', () => {
   backendScheme = '';
   if (appearanceNow !== 'system' || schemeFor('system') === schemeNow) return;
@@ -3560,9 +3580,12 @@ function sourcesBody() {
   };
   return [
     taskBox('install'),
-    S.updates.length > 0 && card(sectionTitle('refresh', 'Updates'), h('div', {class: 'rows'}, S.updates.map(u => h('div', {class: 'row', 'data-k': u.bundle_id},
+    S.updates.some(u => !u.ignored) && card(sectionTitle('refresh', 'Updates'),
+      h('div', {class: 'rows'}, S.updates.filter(u => !u.ignored).map(u => h('div', {class: 'row', 'data-k': u.bundle_id},
       h('div', {class: 'grow text'}, h('div', {class: 'strong'}, raw(u.name)),
         h('div', {class: 'meta'}, u.have ? u.have + ' → ' + u.version : 'Version ' + u.version)),
+      secondary('Ignore', () => act('source_ignore', {key: u.key, version: u.version}),
+                {small: true, cls: 'text', disabled: busy()}),
       secondary('Get', () => act('source_get', {key: u.key, url: u.url}), {small: true, disabled: busy()}))))),
     card(sectionTitle('list', 'Apps', S.refreshing && spinner()),
       S.catalog.length ? h('div', {class: 'rows'}, S.catalog.map(appRow))
@@ -4635,9 +4658,9 @@ function lookCard() {
        picked over a saved theme, which pickColor unselects -- gets Save
        as theme. */
     saved
-      ? h('div', {class: 'btns'},
-          secondary('Rename', () => renameSavedTheme(saved), {small: true}),
-          secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true}))
+      ? h('div', {class: 'btns halves'},
+          secondary('Rename', () => renameSavedTheme(saved)),
+          secondary('Delete', () => deleteSavedTheme(saved), {danger: true}))
       : h('div', {class: 'btns'}, primary('Save as theme', saveThemePopup)),
     colorMode() && h('div', {class: 'btns'}, secondary('Restore theme', restoreTheme)));
 }

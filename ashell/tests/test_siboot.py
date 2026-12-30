@@ -1635,6 +1635,9 @@ class Page(unittest.TestCase):
                       "APPEARANCES[appearanceNow]", "THEME_RGB[name][schemeNow].page",
                       ".appearance-seg button", "act('scheme', {scheme: schemeNow}, true)",
                       "appearanceNow === 'system' ? 'light dark' : schemeNow",
+                      'html[data-appearance="system"] { color-scheme: light dark; }',
+                      'html[data-scheme="dark"] { color-scheme: dark; }',
+                      "window.__sibootScheme = scheme => {",
                       "ping(); pollSoon(); repaint(); recheckScheme();",
                       "window.addEventListener('pageshow', () => { repaint(); recheckScheme(); });",
                       "act('scheme_ask', null, true)"):
@@ -1648,6 +1651,7 @@ class Page(unittest.TestCase):
         const document = {documentElement: {dataset: {theme: 'original', appearance: 'system', scheme: 'light'}},
                           querySelector: sel => sel.includes('theme-color') ? themeMeta : meta};
         let renders = 0, backendAnswer = null; const acts = [];
+        const window = {};
         const render = () => renders++;
         const act = (a, args) => { acts.push([a, args]);
           return a === 'scheme_ask' ? {ok: true, scheme: backendAnswer} : {ok: true}; };
@@ -1693,6 +1697,12 @@ class Page(unittest.TestCase):
         assert.strictEqual(schemeNow, 'dark');
         assert.strictEqual(renders, 1);
         assert.deepStrictEqual(acts, [['scheme', {scheme: 'dark'}]]);
+        // The host pushing the turn (traitCollectionDidChange): the
+        // same repaint, and a repeat or a bad value does nothing.
+        systemDarkObj.matches = false; window.__sibootScheme('light');
+        assert.strictEqual(schemeNow, 'light');
+        window.__sibootScheme('light'); window.__sibootScheme('blue');
+        assert.strictEqual(renders, 2);
         // Fixed light and fixed dark ignore the system turning.
         applyTheme('mist', 'light');
         assert.strictEqual(meta.content, 'light');
@@ -1702,7 +1712,10 @@ class Page(unittest.TestCase):
         assert.strictEqual(meta.content, 'dark');
         listeners.forEach(f => f());
         assert.strictEqual(schemeNow, 'dark');
-        assert.strictEqual(acts.length, 1);
+        assert.strictEqual(acts.length, 2);
+        // Fixed mode hears the host push and stays.
+        window.__sibootScheme('light');
+        assert.strictEqual(schemeNow, 'dark');
         (async () => {
           // Back in front with the change event never delivered and the
           // page's own reading pinned light: the window's answer wins.
@@ -1820,15 +1833,19 @@ class Page(unittest.TestCase):
         self.assertEqual((got["saved_themes"], got["saved_theme"]), ([], ""))
         # The page: sideways row with no + ring and no long-press menu;
         # Save as theme while no saved theme is in use, Rename/Delete
-        # instead while one is; the selected one scrolled into view,
+        # instead while one is -- the two sharing the row evenly at the
+        # Restore button's height, not small; the selected one scrolled
+        # into view,
         # dots and rings drawn in the scheme in effect.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         for shown in (".theme-scroll { display: flex;", "overflow-x: auto",
                       "primary('Save as theme', saveThemePopup)",
                       "if (savedThemes().length >= 8) { toast('You can save up to 8 themes.', true); return; }",
-                      "secondary('Rename', () => renameSavedTheme(saved), {small: true})",
-                      "secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true})",
+                      ".btns.halves .btn { flex: 1 1 0; min-width: 0; }",
+                      "h('div', {class: 'btns halves'},",
+                      "secondary('Rename', () => renameSavedTheme(saved))",
+                      "secondary('Delete', () => deleteSavedTheme(saved), {danger: true})",
                       "on.scrollIntoView({block: 'nearest', inline: 'center'})",
                       "shadesOf(t.main_color, t.secondary_color, t.base || 'mist', schemeNow)",
                       "THEME_RGB[name][schemeNow].page",
@@ -1837,7 +1854,9 @@ class Page(unittest.TestCase):
                       "applyTheme('mist');"):
             self.assertIn(shown, page)
         for gone in ("theme-dot add", "savedThemeMenu", "item('save-theme'",
-                     "onpointerdown: hold", "oncontextmenu: hold"):
+                     "onpointerdown: hold", "oncontextmenu: hold",
+                     "secondary('Rename', () => renameSavedTheme(saved), {small: true})",
+                     "secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true})"):
             self.assertNotIn(gone, page)
         # The legacy colours read in both schemes over mist.
         node = shutil.which("node")
@@ -1848,7 +1867,7 @@ class Page(unittest.TestCase):
             const matchMedia = () => systemDarkObj;
             const document = {documentElement: {dataset: {theme: 'mist', appearance: 'system', scheme: 'light'}},
                               querySelector: () => ({content: ''})};
-            const render = () => {}; const act = () => {};
+            const render = () => {}; const act = () => {}; const window = {};
             const assert = require('assert');
             """ + chunk + """
             for (const [main, secondary] of [['C46A84', 'D98AA0'], ['D18A5F', 'E0A878']])

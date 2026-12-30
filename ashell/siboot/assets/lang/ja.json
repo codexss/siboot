@@ -534,6 +534,7 @@
  "identifier": "識別子",
  "If neither connects, import a pairing file exported from iLoader: siboot V can use Loopback, a VPN, with that one.": "どちらでも接続できない場合は、iLoader から書き出したペアリングファイルをインポートしてください。それがあれば siboot V は VPN の Loopback を使えます。",
  "If neither connects, pair this iPhone with itself in Tools › Pairing: siboot V then connects through Loopback, a VPN.": "どちらでも接続できない場合は、「ツール › ペアリング」でこの iPhone を自分自身とペアリングしてください。siboot V が VPN の Loopback を通じて接続します。",
+ "Ignore": "無視",
  "Import": "インポート",
  "Import a GPX, KML or GeoJSON file, or a list of coordinates, and the device moves along it at the speed you pick, then stays at its last point.": "GPX、KML、GeoJSON ファイルや座標のリストを読み込むと、デバイスが選んだ速度でルートに沿って移動し、最後の地点で止まります。",
  "Import a new pairing file": "新しいペアリングファイルをインポート",

@@ -97,7 +97,7 @@ DEFAULTS = {"jit_scripts": {}, "theme": "mist", "appearance": "system", "keepali
             "saved_themes": [], "saved_theme": "",
             "auto_hotspot": False, "hotspot_tip": True, "anisette_client": {},
             "signing_certificate": "", "device_ip": "", "apple_id": "",
-            "side_app": "", "language": ""}
+            "side_app": "", "language": "", "ignored_updates": {}}
 
 _settings_lock = threading.Lock()
 
@@ -197,8 +197,9 @@ def _legacy_theme(s, old_theme):
 
 
 def _clean_settings(s, old_theme=None):
-    for k in ("jit_scripts", "anisette_client"):
-        s[k] = {name: v for name, v in s[k].items() if isinstance(name, str) and isinstance(v, str)}
+    for k in ("jit_scripts", "anisette_client", "ignored_updates"):
+        s[k] = {name: v for name, v in s[k].items()
+                if isinstance(name, str) and name and isinstance(v, str) and v}
     # Ann: only Native and Mist pink stay built in. Whoever is on Warm
     # grey pink or Milk-tea pink keeps it as a saved theme (below);
     # the built-in underneath becomes Mist either way.

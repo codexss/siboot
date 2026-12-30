@@ -213,6 +213,31 @@ class FullScreen(unittest.TestCase):
         self.assertEqual(self.bridge.scheme(), "dark")
         self.assertEqual(ui.sent("setOverrideUserInterfaceStyle:")[-1][2:], (0,))
 
+    def test_trait_turn_pushed_into_the_page(self):
+        # The controller is siboot's own subclass, its
+        # traitCollectionDidChange pushing the system's turn into
+        # the page (no polling); the page's matchMedia is fallback.
+        asked = []
+        self.ui.subclass = lambda *a: asked.append(a) or "SibootViewController"
+        self.assertTrue(self.bridge.present(URL, WINDOW))
+        self.assertEqual(asked[0][:3], ("SibootViewController", "UIViewController",
+                                        "traitCollectionDidChange:"))
+        self.assertEqual(self.ui.made[1].kind, "SibootViewController")
+        web_view, controller = self.ui.made
+        controller.answers["traitCollection"] = Obj("trait", userInterfaceStyle=2)
+        controller.answers["view"].answers["subviews"] = [web_view]
+        web_view.answers["evaluateJavaScript:completionHandler:"] = None
+        self.ui.on_main = True
+        try:
+            bridge._push_scheme(self.ui, controller, Obj("trait", userInterfaceStyle=1))
+            bridge._push_scheme(self.ui, controller, Obj("trait", userInterfaceStyle=2))
+        finally:
+            self.ui.on_main = False
+        self.assertEqual(self.ui.sent("evaluateJavaScript:completionHandler:"),
+                         [("WKWebView", "evaluateJavaScript:completionHandler:",
+                           "window.__sibootScheme&&__sibootScheme('dark')", None)],
+                         "pushed once, on the turn only")
+
     def test_the_window_it_goes_over(self):
         other = "0F000000-0000-4000-8000-000000000000"
         for windows, active, asked, where in (

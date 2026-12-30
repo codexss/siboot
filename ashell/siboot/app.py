@@ -343,9 +343,11 @@ def on_iphone(listed, entries, apps):
     return out
 
 
-def sources_updates(listed, have):
+def sources_updates(listed, have, ignored=None):
     """Updates the sources offer for apps on this iPhone (`on_iphone`'s), on
-    its iOS."""
+    its iOS. One the user ignored (`ignored`: bundle ID -> version) is
+    marked, not dropped: the Updates card leaves it out, the app's row
+    keeps its Update tag, and a newer version is offered again."""
     out = []
     for app in listed:
         bundle_id, version = have.get(app["key"], (None, ""))
@@ -355,7 +357,8 @@ def sources_updates(listed, have):
         offered = catalog.version_numbers(newest["version"])
         if offered and offered > catalog.version_numbers(version):
             out.append({"bundle_id": bundle_id, "key": app["key"], "name": app["name"], "have": version,
-                        "version": newest["version"], "url": newest["url"]})
+                        "version": newest["version"], "url": newest["url"],
+                        "ignored": (ignored or {}).get(app["key"]) == newest["version"]})
     return out
 
 
@@ -491,7 +494,7 @@ class App:
                 "jit_txm": i["jit_txm"], "lc_apps": i["lc_apps"], "settings": state.settings(),
                 "jit_on": [{"bundle_id": a.bundle_id, "name": a.name, "prepared": a.prepared} for a in jit.sessions()],
                 "sources": i["sources"], "suggested": sources.suggested(i["sources"]), "catalog": apps,
-                "catalog_at": apps_at, "refreshing": i["refreshing"], "updates": sources_updates(apps, have),
+                "catalog_at": apps_at, "refreshing": i["refreshing"], "updates": sources_updates(apps, have, state.settings()["ignored_updates"]),
                 "on_iphone": {k: version for k, (_, version) in have.items()},
                 "installed": [e.json() for e in entries], "downloads": downloads,
                 "signing": owncert.listed(i["device"]["udid"]),
@@ -3141,6 +3144,14 @@ class App:
                 self.i["catalog"], self.i["sources"], self.i["refreshing"] = listed, kept, False
 
         threading.Thread(target=fetch, daemon=True, name="sources").start()
+
+    def ignore_update(self, key, version):
+        """Tools > Sources: this version's update card goes away; the app's
+        row keeps its Update tag and a newer version is offered again."""
+        if key and version:
+            ignored = dict(state.settings()["ignored_updates"])
+            ignored[key] = version
+            state.save_settings({"ignored_updates": ignored})
 
     def add_source(self, url):
         url = sources.link_of(url)

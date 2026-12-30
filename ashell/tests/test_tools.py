@@ -490,6 +490,28 @@ class Sources(Case):
                          [("com.a", "1.5", "2.0"), ("com.b", "1.9", "2.0")])
         self.assertEqual(app_mod.sources_updates(listed, {"com.a": ("com.a", "2.0")}), [])
 
+    def test_an_ignored_update_leaves_the_card_but_keeps_its_tag(self):
+        # Ann: Ignore before Get on the Updates card ignores this version
+        # only -- the card goes, the app row keeps its Update tag (the
+        # update stays in the snapshot, marked), and a newer version is
+        # offered again. Each app is ignored on its own.
+        listed = sources.shown(self.parse(
+            {"name": "A", "bundleIdentifier": "com.a", "versions": [version("2.0")]},
+            {"name": "B", "bundleIdentifier": "com.b", "versions": [version("2.0")]}), "27.3", False)
+        have = {"com.a": ("com.a", "1.0"), "com.b": ("com.b", "1.0")}
+        self.act("source_ignore", key="com.a", version="2.0")
+        got = app_mod.sources_updates(listed, have, state.settings()["ignored_updates"])
+        self.assertEqual([(u["key"], u["ignored"]) for u in got],
+                         [("com.a", True), ("com.b", False)])
+        newer = sources.shown(self.parse(
+            {"name": "A", "bundleIdentifier": "com.a", "versions": [version("2.1")]}), "27.3", False)
+        got = app_mod.sources_updates(newer, have, state.settings()["ignored_updates"])
+        self.assertEqual([(u["version"], u["ignored"]) for u in got], [("2.1", False)],
+                         "a newer version is offered again")
+        page = web.page().decode()
+        self.assertIn("secondary('Ignore'", page)
+        self.assertIn("filter(u => !u.ignored)", page)
+
     def test_whats_new_comes_with_the_history(self):
         self.siboot.i["catalog"] = self.parse({"name": "A", "bundleIdentifier": "a", "versions": [
             version("2.0", localizedDescription=" New things. \n"), version("1.0", localizedDescription=" ")]})

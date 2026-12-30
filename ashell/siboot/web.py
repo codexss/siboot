@@ -838,6 +838,9 @@ def action(app, r, web):
             return ok
         if a == "source_history":
             return dict(app.source_history(_s(r, "key")), ok=True)
+        if a == "source_ignore":
+            app.ignore_update(_s(r, "key"), _s(r, "version"))
+            return ok
         if a == "source_get":
             key, url = _s(r, "key"), _s(r, "url")
             return task("install", "Downloading from the source", lambda x: x.source_download(key, url))
