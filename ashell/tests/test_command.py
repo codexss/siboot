@@ -394,6 +394,16 @@ class Serving(Case):
         self.assertTrue(said.endswith("siboot V closed. Type sibootv to open it again.\n"))
         self.assertIsNone(main.Running.load().pid, "it runs no more")
 
+    def test_the_banner_speaks_the_pages_language(self):
+        # Ann, 2026-12-30: commands answered in Chinese, the banner and the
+        # window's own lines stayed English.
+        self.patch(state, "spoken_language", lambda: "zh-Hans")
+        code, said, _ = self.start(View())
+        self.assertEqual(code, 0)
+        self.assertIn("原作 FrizzleM · siboot V 由 vaeann 维护", said)
+        self.assertIn("siboot V 在这个窗口里运行。", said)
+        self.assertTrue(said.endswith("siboot V 已关闭。输入 sibootv 重新打开。\n"))
+
     def test_a_shells_browser_where_that_cant_be(self):
         view = View(works=False)
         code, said, _ = self.start(view)

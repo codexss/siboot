@@ -35,7 +35,6 @@ import queue
 import shlex
 import socket
 import sys
-import textwrap
 import threading
 import time
 
@@ -99,10 +98,10 @@ BOLD, DIM, GREEN, RED, CYAN = "1", "2", "32", "31", "36"
 # Terminal lines are 34 columns at most: the smallest iPhone upright.
 COLUMNS = 34
 
-# The language a command answers in (state.spoken_language), while one runs:
-# say() looks its line up in that language's table (language.py), as the page
-# does. None while siboot serves its page: its window's own lines, and the log
-# a command prints, stay as they are.
+# The language the terminal answers in (state.spoken_language): say() looks
+# its line up in that language's table (language.py), as the page does. The
+# banner and the window's own lines too (Ann, 2026-12-30: they stayed English
+# while commands were translated). Only the log stays as it is (as_is).
 spoken = None
 
 
@@ -163,9 +162,39 @@ def usage():
     return "\n".join(lines)
 
 
+def _width(text):
+    return sum(2 if ord(c) > 0x2E7F else 1 for c in text)
+
+
+def wrapped(text, width=COLUMNS):
+    """`text` in lines of `width` terminal columns: a Chinese character is
+    two, and a line may break between two of them (no spaces to break at)."""
+    out, line = [], ""
+    for word in text.split(" "):
+        while _width(word) > width:
+            cut = 0
+            while cut < len(word) and _width(word[:cut + 1]) <= width:
+                cut += 1
+            if line:
+                out.append(line)
+                line = ""
+            out.append(word[:cut])
+            word = word[cut:]
+        if line and _width(line) + 1 + _width(word) > width:
+            out.append(line)
+            line = word
+        else:
+            line = line + " " + word if line else word
+    if line or not out:
+        out.append(line)
+    return out
+
+
 def lines(text, how=None):
-    for line in textwrap.wrap(text, COLUMNS) or [""]:
-        say(style(how, line) if how else line)
+    if spoken:
+        text = language.translate(text, spoken)
+    for line in wrapped(text):
+        say(style(how, line) if how else line, as_is=True)
 
 
 # What to set once, before the first start: lines of 34 columns at most. The
@@ -181,8 +210,11 @@ def checklist(app=None):
                  ["2. Wi-Fi, and a pairing file",
                   "   made on a computer",
                   "   (siboot V says which)"]
-    keep = textwrap.wrap("Keep %s open while siboot V works. While you pair, a Picture in Picture keeps "
-                         "it running and shows the code." % app, COLUMNS - 3)
+    keep_text = ("Keep %s open while siboot V works. While you pair, a Picture in Picture keeps "
+                 "it running and shows the code." % app)
+    if spoken:
+        keep_text = language.translate(keep_text, spoken)
+    keep = wrapped(keep_text, COLUMNS - 3)
     return ["Before you start:",
             "",
             "1. Developer Mode: On",
@@ -236,7 +268,7 @@ def local_network_first():
         return
     say(style(BOLD + ";" + CYAN, "Local Network"))
     lines("%s needs it: tap Allow, or turn it on in Settings › Privacy & Security › Local Network."
-          % ("Pairing" if record is None else "Connecting to this iPhone"))
+          % ("Pairing" if record is None else "Connecting to this iPhone"))  # %# in the tables
     say()
     say(style(BOLD, "Then press Return."))
     read_line()
@@ -414,8 +446,8 @@ def run(argv, restarted, folder):
     global spoken
     from . import commands
     command = argv[0] if argv else None
-    # A command answers in the page's language; serving the page and printing
-    # the log don't go through say()'s lookup.
+    # A command answers in the page's language; printing the log doesn't go
+    # through say()'s lookup.
     spoken = state.spoken_language() if command not in (None, "--version", "-V", "log") else None
     if command in ("--version", "-V"):
         say("siboot V %s" % VERSION)
@@ -460,8 +492,17 @@ def run(argv, restarted, folder):
 
 def update():
     from . import update as updater
+    said = []
+
+    def progress(step):
+        # The download reports every chunk with the same words; the terminal
+        # says each step once, not once a chunk (Ann, 2026-12-30).
+        if not said or said[-1] != step:
+            said.append(step)
+            say(step)
+
     try:
-        version = updater.run(lambda step: say(step))
+        version = updater.run(progress)
     except RuntimeError as e:
         say(style(RED, "! %s" % e))
         return 1
@@ -776,7 +817,7 @@ def typed(running, line):
     try:
         return _typed(running, line)
     finally:
-        spoken = None
+        spoken = state.spoken_language()
 
 
 def _typed(running, line):
@@ -833,13 +874,17 @@ def serve(saved, restarted, kept, page="", steps=None):
     the one reader of the window's lines (`serving`). `page`, `steps`:
     `open_with`'s."""
     global spoken
-    spoken = None       # the page's window speaks for itself; a command's steps set it again (begin)
+    spoken = state.spoken_language()       # the banner and window lines, in the page's language
     from . import app as app_mod
     from . import bridge as bridge_mod
     from . import sidebyside, web
     if not restarted:
         say(style(BOLD, "siboot V %s" % VERSION))
-        say(style(DIM, "an app by Frizzle"))
+        credit = "By FrizzleM · siboot V maintained by vaeann"
+        if spoken:
+            credit = language.translate(credit, spoken)
+        for line in wrapped(credit):
+            say(style(DIM, line), as_is=True)
         say()
         first_start()
         local_network_first()
@@ -905,7 +950,7 @@ def begin(steps, running):
     except commands.Refused as why:
         say(str(why))
     finally:
-        spoken = None
+        spoken = state.spoken_language()
 
 
 def open_page(bridge, running, restarted, moved, page=""):
@@ -925,9 +970,7 @@ def open_page(bridge, running, restarted, moved, page=""):
     if not restarted:
         say(style(GREEN, "▶") + " " + style(BOLD, "siboot V runs in this window."))
         if not bridge.shown():
-            say(style(DIM, "Type quit to close it, log for"))
-            say(style(DIM, "its log, refresh to refresh your"))
-            say(style(DIM, "apps, help for the rest."))
+            lines("Type quit to close it, log for its log, refresh to refresh your apps, help for the rest.", DIM)
 
 
 def serving(running, events, kept):
@@ -957,7 +1000,7 @@ def serving(running, events, kept):
             if word in ("q", "quit", "exit"):
                 return "quit"
             if word in ("log", "siboot log"):
-                say(state.read_text("siboot.log").rstrip())
+                say(state.read_text("siboot.log").rstrip(), as_is=True)
             else:
                 threading.Thread(target=done_here, args=(running, word), daemon=True, name="typed").start()
     except KeyboardInterrupt:

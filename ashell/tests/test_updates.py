@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_tools import Case  # noqa: E402
-from siboot import VERSION, http, notes, update  # noqa: E402
+from siboot import VERSION, http, main, notes, update  # noqa: E402
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -60,6 +60,23 @@ class Updates(Case):
         self.until(lambda: self.siboot.snapshot()["update"] == "99.0.0")
         self.act("update_dismiss")
         self.assertIsNone(self.siboot.snapshot()["update"])
+
+    def test_the_terminal_says_each_step_once(self):
+        """`sibootv update`: the download reports every chunk, the terminal
+        prints "Downloading siboot V" once, not once a chunk."""
+        said = []
+
+        def run(progress):
+            progress("Checking raw.githubusercontent.com")
+            for _ in range(50):
+                progress("Downloading siboot V")
+            return None
+
+        self.patch(update, "run", run)
+        self.patch(main, "say", said.append)
+        self.assertEqual(main.update(), 0)
+        self.assertEqual(said, ["Checking raw.githubusercontent.com", "Downloading siboot V",
+                                "siboot V %s is the newest." % VERSION])
 
     def test_not_looked_for_from_source(self):
         self.patch(update, "bases", lambda: self.fail("siboot doesn't run from its install here"))

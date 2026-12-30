@@ -21,7 +21,7 @@
 # a-Shell and a-Shell mini name themselves in TERM_PROGRAM, as siboot reads it
 # (siboot/ashell.py). Pasted anywhere else (Open Minis, a computer), the line
 # installs nothing and says where siboot runs (as BariStore 1.3.0's does).
-SHA256=909d4d162f1b4bd270b2d17ad43236c3632d4fbd8e7e1e9c4d455dd621120f48
+SHA256=522e2a59b7c8cdd33433b371e3f71107d6dd87f09d554a60b412f5ba40607979
 VERSION="2.6.0(20)"
 BRANCH=main
 FILE=ashell/bin/siboot.zip
@@ -32,15 +32,15 @@ WORK="$DOCS/.siboot/install"
 ok=1
 installed=0
 if [ "$TERM_PROGRAM" != "a-Shell" ]; then
-  echo "siboot V runs in a-Shell or a-Shell mini, free on the"
-  echo "App Store. Open one of them and paste this line there:"
+  echo "siboot V 在 a-Shell 或 a-Shell mini 里运行，App Store"
+  echo "免费下载。打开其中一个，把这行粘贴进去："
   echo "  curl -fsSL https://raw.githubusercontent.com/vaeann/siboot/$BRANCH/ashell/install.sh | sh"
   ok=0
 fi
 if [ "$ok" = 1 ]; then
   rm -rf "$WORK"
   if ! mkdir -p "$WORK" "$DOCS/bin" 2>/dev/null; then
-    echo "siboot V can't write in $DOCS."
+    echo "siboot V 无法写入 $DOCS。"
     ok=0
   fi
 fi
@@ -61,9 +61,9 @@ if [ "$ok" = 1 ]; then
     'except OSError:' \
     '    data = b""' \
     'if not data:' \
-    '    print("No answer from %s; trying the next." % host)' \
+    '    print("%s 没有响应，换下一个。" % host)' \
     'elif hashlib.sha256(data).hexdigest() != want:' \
-    '    print("The copy from %s is not the build this install line carries." % host)' \
+    '    print("%s 上的包和这条安装命令带的版本对不上。" % host)' \
     'else:' \
     '    for name in [m for m in sys.modules if m == "siboot" or m.startswith("siboot.")]:' \
     '        del sys.modules[name]' \
@@ -72,9 +72,9 @@ if [ "$ok" = 1 ]; then
     '    version = update.place(path, want)' \
     '    with open(done, "w") as f:' \
     '        f.write(version)' \
-    '    print("siboot V %s is installed." % version)' \
+    '    print("siboot V %s 已安装。" % version)' \
     > "$WORK/check.py"
-  echo "Downloading siboot V $VERSION..."
+  echo "正在下载 siboot V $VERSION…"
   # Each copy is checked, and the next host tried, by what check.py leaves
   # (the done file), not by exit statuses.
   for base in $BASES; do
@@ -86,12 +86,12 @@ if [ "$ok" = 1 ]; then
   done
   if [ -f "$WORK/done" ]; then
     installed=1
-    echo "Next time, just type sibootv."
+    echo "下次直接输入 sibootv。"
     echo ""
   else
-    echo "Couldn't download siboot V. Check the internet"
-    echo "connection, wait a few minutes after an"
-    echo "update, and paste the line again."
+    echo "siboot V 下载失败。检查网络连接，"
+    echo "刚更新的话等几分钟，"
+    echo "再粘贴一次这行。"
   fi
   rm -rf "$WORK"
 fi

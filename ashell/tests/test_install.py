@@ -138,7 +138,7 @@ class InstallLine(unittest.TestCase):
                 time.sleep(0.1)
             else:
                 self.fail("siboot didn't start: %s" % lines)
-            self.assertIn("Next time, just type sibootv.", lines)
+            self.assertIn("下次直接输入 sibootv。", lines)
             url = next(l for l in lines if l.startswith("http://127.0.0.1:"))
             self.assertIn(b"<title>siboot V</title>", urllib.request.urlopen(url, timeout=10).read())
             port = url.split(":")[2].split("/")[0]
@@ -157,7 +157,7 @@ class InstallLine(unittest.TestCase):
         r = subprocess.run(["/bin/dash"], input=self.script(), capture_output=True, env=env, timeout=60)
         out = r.stdout.decode()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("siboot V runs in a-Shell or a-Shell mini", out)
+        self.assertIn("siboot V 在 a-Shell 或 a-Shell mini 里运行", out)
         self.assertIn("curl -fsSL https://raw.githubusercontent.com/vaeann/siboot/%s/ashell/install.sh | sh"
                       % siboot.BRANCH, out)
         self.assertEqual(os.listdir(os.path.join(home, "Documents")), [], "nothing is written")
@@ -205,7 +205,7 @@ class InstallLine(unittest.TestCase):
         self.assertIn("curl -fsSL %s/install.sh | sh" % site.url, out)
         out = subprocess.run(["/bin/dash"], input=script, capture_output=True, timeout=60,
                              env=dict(env, SIBOOT_NO_START="1")).stdout.decode()
-        self.assertIn("siboot V 2.6.0-beta.1 is installed.", out)
+        self.assertIn("siboot V 2.6.0-beta.1 已安装。", out)
         self.assertIn("siboot V 2.6.0-beta.1 is the newest.", siboot_says("update"))
         sha = publish("2.6.0-beta.2")
         self.assertIn("Updated to 2.6.0-beta.2.", siboot_says("update"))
@@ -232,9 +232,9 @@ class InstallLine(unittest.TestCase):
         r = self.install(home, self.site.url + "/bad " + self.site.url)
         out = r.stdout.decode()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("The copy from %s is not the build this install line carries." % self.site.url[7:], out)
-        self.assertIn("siboot V %s is installed." % build.version(), out)
-        self.assertIn("Next time, just type sibootv.", out)
+        self.assertIn("%s 上的包和这条安装命令带的版本对不上。" % self.site.url[7:], out)
+        self.assertIn("siboot V %s 已安装。" % build.version(), out)
+        self.assertIn("下次直接输入 sibootv。", out)
         docs = os.path.join(home, "Documents")
         self.assertFalse(os.path.exists(os.path.join(docs, ".siboot", "install")))
         app = os.path.join(docs, ".siboot", "app")
@@ -250,8 +250,8 @@ class InstallLine(unittest.TestCase):
         empty = tempfile.mkdtemp(prefix="siboot-home-")
         os.makedirs(os.path.join(empty, "Documents"))
         r = self.install(empty, self.site.url + "/bad " + self.site.url + "/none")
-        self.assertIn("No answer from %s; trying the next." % self.site.url[7:], r.stdout.decode())
-        self.assertIn("Couldn't download siboot V.", r.stdout.decode())
+        self.assertIn("%s 没有响应，换下一个。" % self.site.url[7:], r.stdout.decode())
+        self.assertIn("siboot V 下载失败。", r.stdout.decode())
         self.assertFalse(os.path.exists(os.path.join(empty, "Documents", "bin", "sibootv")))
 
         # `sibootv update`: the newest, then a newer build in its place.
