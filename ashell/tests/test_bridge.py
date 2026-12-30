@@ -206,6 +206,12 @@ class FullScreen(unittest.TestCase):
         self.assertEqual(ui.sent("setOverrideUserInterfaceStyle:")[-1][2:], (0,))
         self.assertEqual(ui.sent("colorWithRed:green:blue:alpha:")[-1][2:],
                          (5 / 255, 11 / 255, 24 / 255, 1.0))
+        # Asked what the window sees (the page's change event never
+        # came): the override is dropped first, then the trait answers.
+        view = ui.made[1].answers["view"]
+        view.answers["window"].answers["traitCollection"] = Obj("trait", userInterfaceStyle=2)
+        self.assertEqual(self.bridge.scheme(), "dark")
+        self.assertEqual(ui.sent("setOverrideUserInterfaceStyle:")[-1][2:], (0,))
 
     def test_the_window_it_goes_over(self):
         other = "0F000000-0000-4000-8000-000000000000"

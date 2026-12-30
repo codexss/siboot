@@ -395,6 +395,7 @@ class App:
         self.listed = None          # `listing`'s last answer, and what it was made from
         self.crashes = []           # crash logs read from the iPhone (report.crash)
         self.mobile = mobiledata.Mode(self, Cancelled)
+        self.hotspot_decline = threading.Event()   # the hotspot step's own Cancel (not the task's)
         self.developer = devportal.Developer(self)
         self.customizer = customize.Editor(self)
         self.location = location.Location(self)
@@ -404,7 +405,7 @@ class App:
             "mobile": {"on": False, "connecting": False, "note": False},
             "account": {"email": "", "team": "", "team_name": "", "free": None},
             "choice": None, "custom": None, "run": self._run(catalog.SIDEINSTALLER), "task": None,
-            "question": None, "next_id": 0, "pairing": None, "versions": None, "madeira_stable": None,
+            "question": None, "hotspot_step": None, "next_id": 0, "pairing": None, "versions": None, "madeira_stable": None,
             "apps": None, "unused": [], "certs": None, "targets": None, "app_ids": None, "jit_apps": None, "jit_txm": False,
             "lc_apps": None, "portal": None, "update": None, "crashes": None,
             "catalog": sources.cached_catalog(), "sources": sources.sources(), "refreshing": False,
@@ -483,7 +484,7 @@ class App:
                 "builds": builds, "custom": i["custom"], "customized": self.customizer.changed(),
                 "customizable": customizable, "run": i["run"],
                 "task": i["task"],
-                "question": i["question"], "pairing": i["pairing"], "versions": versions, "apps": i["apps"],
+                "question": i["question"], "hotspot_step": i["hotspot_step"], "pairing": i["pairing"], "versions": versions, "apps": i["apps"],
                 "unused": i["unused"],
                 "certs": i["certs"], "targets": i["targets"], "app_ids": i["app_ids"], "portal": i["portal"],
                 "jit_apps": i["jit_apps"],
@@ -735,6 +736,8 @@ class App:
         with self.lock:
             self.i["task"] = {"tool": tool, "title": title, "status": "", "progress": None, "running": True,
                               "error": "", "result": ""}
+            self.i["hotspot_step"] = None
+        self.hotspot_decline.clear()
 
         def run():
             started = time.time()
@@ -802,6 +805,7 @@ class App:
                 self.i["task"] = None
             if not self.i["run"]["running"]:
                 self.i["run"]["done"] = self.i["run"]["error"] = None
+                self.i["hotspot_step"] = None
 
     # ------------------------------------------------------------ the device
 
@@ -1162,6 +1166,9 @@ class App:
                 verify.mark(record, verify.LOCKDOWN, verify.REFUSED)
                 self.stop_not_this_iphone(record)
             if s is not None:
+                with self.lock:
+                    if self.i["hotspot_step"] == PENDING:
+                        self.i["hotspot_step"] = None
                 return s
             if said is not None:
                 raise said
@@ -1186,60 +1193,66 @@ class App:
                 return self._dial_loopback(record, kept)
             ways = self.wait_for_way(record, ways)
 
-    def _hotspot_notice(self, title, seconds):
-        """The hotspot popup's own style, words only, counting down:
-        "Turning Personal Hotspot on soon (3)…" before the hotspot
-        shortcut is run. True when its Cancel was tapped (or the run's or
-        task's was): the shortcut is then not run."""
-        event = threading.Event()
+    def _hotspot_step(self, state):
+        """The hotspot step shown in the install steps (and a refresh's
+        task box) while Personal Hotspot is turned on automatically:
+        active while it opens, done once its bridge is there, None when
+        it isn't part of this run any more. Ann: no countdown wait any
+        more; the step itself is the notice, with its own Cancel."""
         with self.lock:
-            self.i["next_id"] += 1
-            qid = self.i["next_id"]
-            self.answers[qid] = [event, None]
-            self.i["question"] = {"id": qid, "kind": "mobile", "stage": "hotspot", "title": title, "center": True,
-                                  "message": "Personal Hotspot turns itself off after 90 seconds idle",
-                                  "options": [], "steps": [], "notes": [],
-                                  "button": "", "email": "", "waiting": None}
-        cancelled = False
-        try:
-            for left in range(seconds, 0, -1):
-                with self.lock:
-                    if self.i["question"] and self.i["question"]["id"] == qid:
-                        self.i["question"]["title"] = "%s (%d)" % (title, left)
-                if event.wait(1.0) or self.stopped():
-                    cancelled = True
-                    break
-        finally:
-            with self.lock:
-                self.answers.pop(qid, None)
-                if self.i["question"] and self.i["question"]["id"] == qid:
-                    self.i["question"] = None
-        return cancelled
+            self.i["hotspot_step"] = state
+
+    def decline_hotspot(self):
+        """The hotspot step's Cancel: not the task's. The shortcut wait
+        ends and the backup connection takes over, Mobile Data Mode
+        offer and all, as cancelling the hotspot popup always did."""
+        self.hotspot_decline.set()
+
+    def _hotspot_ahead(self):
+        """The hotspot step from the task's start, when it is coming:
+        automatic hotspot on, mobile data alone, no bridge yet, a
+        lockdown record to dial with. Ann: opening is too fast for a
+        Cancel that only appears while it opens, so the step and its
+        Cancel show from the start; cancelling early marks it skipped
+        and the backup connection is used instead."""
+        record = flow.load_record()
+        if (state.settings()["auto_hotspot"] and self.mobile.can_ask()
+                and netinfo.links().mobile_only and not session_mod.direct_endpoints()
+                and record is not None and flow.opens_directly(record)
+                and verify.state_of(record, verify.LOCKDOWN) != verify.REFUSED):
+            self._hotspot_step(PENDING)
 
     def _auto_hotspot(self):
         """Turn Personal Hotspot on automatically, on mobile data alone
-        with no bridge yet: the countdown notice, the hotspot shortcut,
-        then wait for an address to dial from. (Those addresses, False),
-        or ([], True) when it failed -- shortcut missing, or no bridge
-        in time -- so the manual popup that follows can say the
-        shortcut is missing; ([], False) when its countdown was
-        cancelled, which says nothing about the shortcut. Open only,
-        never closed again: iOS lets an idle hotspot sleep by
-        itself."""
+        with no bridge yet: at once, no countdown -- the install steps
+        show it opening, with a Cancel of its own. (Those addresses,
+        False), or ([], True) when it failed -- shortcut missing, or no
+        bridge in time -- so the manual popup that follows can say the
+        shortcut is missing; (None, False) when its Cancel was tapped:
+        the backup connection then, not the manual popup. Open only,
+        never closed again: iOS lets an idle hotspot sleep by itself."""
+        if self.hotspot_decline.is_set():
+            log("device: the hotspot step was cancelled before it came; the backup connection instead")
+            self._hotspot_step(None)
+            return None, False
         log("device: mobile data alone, no hotspot bridge; turning Personal Hotspot on automatically")
-        if self._hotspot_notice("Turning Personal Hotspot on soon",
-                                max(0, min(10, state.settings()["hotspot_delay"]))):
-            log("device: the hotspot countdown was cancelled; the manual popup instead")
-            return [], False
-        ways = self._hotspot_shortcut()
+        self._hotspot_step(ACTIVE)
+        ways = self._hotspot_shortcut(decline=self.hotspot_decline)
+        if ways is None:
+            log("device: the hotspot step was cancelled; the backup connection instead")
+            self._hotspot_step(None)
+            return None, False
         if ways:
+            self._hotspot_step(DONE)
             return ways, False
         log("device: no hotspot bridge after turning it on automatically; the manual popup instead")
         return [], True
 
-    def _hotspot_shortcut(self):
+    def _hotspot_shortcut(self, decline=None):
         """Run the Control Hotspot shortcut and wait for a bridge
-        address to dial from: those addresses, or [] when none came.
+        address to dial from: those addresses, [] when none came, or
+        None when `decline` was set while waiting (the hotspot step's
+        Cancel).
         openurl can report not opened while the shortcut still ran and
         the hotspot came on (seen on device, and the page switching
         away and back too fast to catch): an address appearing is the
@@ -1250,6 +1263,8 @@ class App:
         opened = self.open_app("shortcuts://run-shortcut?name=%E6%8E%A7%E5%88%B6%E7%83%AD%E7%82%B9")
         for _ in range(60 if opened else 10):
             self.check_cancel()
+            if decline is not None and decline.is_set():
+                return None
             ways = session_mod.direct_endpoints()
             if ways:
                 log("device: %s is there now; connecting with no VPN" % netinfo.network_name(ways[0].iface))
@@ -1286,6 +1301,8 @@ class App:
         missing = False
         if state.settings()["auto_hotspot"]:
             ways, missing = self._auto_hotspot()
+            if ways is None:
+                return None
             if ways:
                 return ways
         log("device: mobile data alone, no hotspot bridge; asking for Personal Hotspot")
@@ -1313,7 +1330,10 @@ class App:
             if self.stopped():
                 raise
             log("device: the hotspot popup was cancelled; the backup connection instead")
+            self._hotspot_step(None)
             return None
+        if found:
+            self._hotspot_step(DONE)
         return found
 
     def _open_direct(self, record, ways):
@@ -1349,6 +1369,9 @@ class App:
         alone: it asks for Airplane Mode first (`mobile.prepare`), and once
         more when mobile data came back between the route check and the dial.
         `kept`: the tunnel kept from Airplane Mode has closed."""
+        with self.lock:
+            if self.i["hotspot_step"] == PENDING:
+                self.i["hotspot_step"] = None
         for attempt in (1, 2):
             self.ensure_loopback()
             self.mobile.prepare(again=kept and attempt == 1 and self.mobile.on)
@@ -2015,6 +2038,9 @@ class App:
         with self.lock:
             self.i["run"] = dict(self._run(c["build"]), build=c["build"], name=name, running=True)
             self.i["task"] = None
+            self.i["hotspot_step"] = None
+        self.hotspot_decline.clear()
+        self._hotspot_ahead()
 
         def run():
             self.local.cancel, self.worker = cancel, threading.get_ident()

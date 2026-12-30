@@ -155,6 +155,14 @@ class Bridge:
         system change; only the ground colour follows that."""
         self._ask("couldn't restyle", lambda own: self._restyle(own, scheme))
 
+    def scheme(self):
+        """The scheme the window itself sees, for a page following the
+        system whose change event never came; None with no view of
+        siboot's own (a-Shell's browser, Safari). Restyling first drops
+        any fixed override just left, so the trait read after it is the
+        system's own, and the ground colour lands with it."""
+        return self._ask("couldn't read the scheme", lambda own: self._restyle(own))
+
     def _ask(self, failing, work):
         """What `work(own)` answers on the main thread; None when there's no
         view, or no answer."""
@@ -296,6 +304,7 @@ class Bridge:
         colour = call(ID, o.cls("UIColor"), "colorWithRed:green:blue:alpha:",
                       *((DOUBLE, c / 255) for c in page), (DOUBLE, 1.0))
         call(None, view, "setBackgroundColor:", (ID, colour))
+        return shown
 
     def _dismiss(self, own, terminal):
         """`terminal`: a-Shell's own "hideWebView" first, which gives its

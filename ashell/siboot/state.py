@@ -95,7 +95,7 @@ def read_text(name, default=""):
 DEFAULTS = {"jit_scripts": {}, "theme": "mist", "appearance": "system", "keepalive": True,
             "pause_for_vpn": False, "main_color": "", "secondary_color": "",
             "saved_themes": [], "saved_theme": "",
-            "auto_hotspot": False, "hotspot_tip": True, "hotspot_delay": 5, "anisette_client": {},
+            "auto_hotspot": False, "hotspot_tip": True, "anisette_client": {},
             "signing_certificate": "", "device_ip": "", "apple_id": "",
             "side_app": "", "language": ""}
 
@@ -118,9 +118,11 @@ def ipv4(text):
 
 
 def _saved_themes(value):
-    """The themes saved from picked colours, cleaned: at most 50, each a
-    name, the two colours and the built-in theme they were picked over.
-    Anything else in the file is dropped, never a crash."""
+    """The themes saved from picked colours, cleaned: each a name, the
+    two colours and the built-in theme they were picked over. New saves
+    stop at eight (web.html), but a list saved under the old fifty limit
+    is kept whole, never trimmed down to eight. Anything else in the
+    file is dropped, never a crash."""
     out, seen = [], set()
     if not isinstance(value, list):
         return out
@@ -164,9 +166,10 @@ def _legacy_theme(s, old_theme):
     """`old_theme` (warm/cocoa) as a saved theme, selected: the colours in
     use when there are picked ones, else the old palette's near colours.
     A saved theme already selected is the picture in use, so it stays and
-    nothing is added. Full list (50): nothing is added either."""
+    nothing is added. Full list (eight saved themes): nothing is added
+    either, and the built-in underneath is Mist."""
     legacy = LEGACY_THEMES[old_theme]
-    if s["saved_theme"] or len(s["saved_themes"]) >= 50:
+    if s["saved_theme"] or len(s["saved_themes"]) >= 8:
         return
     lang = s["language"] or read_text("page-language").strip()
     if s["main_color"] or s["secondary_color"]:
@@ -204,9 +207,6 @@ def _clean_settings(s, old_theme=None):
     if s["appearance"] not in ("system", "light", "dark"):
         s["appearance"] = "system"
     s["language"] = s["language"] if s["language"] in language.NAMES else ""
-    if not isinstance(s["hotspot_delay"], (int, float)) or isinstance(s["hotspot_delay"], bool):
-        s["hotspot_delay"] = 5
-    s["hotspot_delay"] = max(0, min(10, s["hotspot_delay"]))
     for k in ("main_color", "secondary_color"):
         s[k] = s[k].upper() if isinstance(s[k], str) and re.fullmatch("[0-9A-Fa-f]{6}", s[k]) else ""
     s["saved_themes"] = _saved_themes(s["saved_themes"])

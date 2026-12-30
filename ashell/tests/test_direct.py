@@ -450,7 +450,7 @@ class Way(unittest.TestCase):
         self.patch(session, "loopback_kind", lambda: session.LOCALDEVVPN)
         settings = app_mod.state.settings
         self.patch(app_mod.state, "settings",
-                   lambda: dict(settings(), auto_hotspot=True, hotspot_delay=0))
+                   lambda: dict(settings(), auto_hotspot=True))
 
         def shortcut(app, url):
             self.net = MOBILE_HOTSPOT
@@ -459,6 +459,42 @@ class Way(unittest.TestCase):
         self.patch(app_mod.App, "open_app", shortcut)
         self.start()
         self.assertEqual((self.ended()["error"], self.dials), ("", [AT_HOTSPOT]))
+        self.assertEqual(self.app.snapshot()["hotspot_step"], "done")
+
+
+    def test_cancelling_the_hotspot_step_leaves_the_backup(self):
+        # No countdown any more: the hotspot opens at once and the step
+        # in the install steps is the notice. Its own Cancel (not the
+        # task's) leaves the backup and its Mobile Data Mode offer,
+        # with no hotspot words sending the user back to it.
+        self.net, self.up = MOBILE, True
+        self.patch(session, "loopback_kind", lambda: session.LOCALDEVVPN)
+        settings = app_mod.state.settings
+        self.patch(app_mod.state, "settings",
+                   lambda: dict(settings(), auto_hotspot=True))
+        self.patch(app_mod.App, "open_app", lambda app, url: True)
+        self.start()
+        self.until(lambda s: s["hotspot_step"] == "active", "the hotspot step")
+        self.app.decline_hotspot()
+        q = self.question(kind="mobile", stage="offer")
+        self.assertNotIn("Hotspot", q["tip"])
+        self.assertEqual(q["other"], "Use Wi-Fi Instead")
+        self.assertIsNone(self.app.snapshot()["hotspot_step"])
+        self.app.answer(q["id"], False)
+        self.assertEqual((self.ended()["error"], self.dials), ("Cancelled.", []))
+
+
+    def test_cancelling_the_hotspot_step_before_it_comes_skips_it(self):
+        # The step and its Cancel show from the task's start; cancelling
+        # then marks the hotspot skipped and the shortcut never runs.
+        app = app_mod.App()
+        opened = []
+        self.patch(app_mod.App, "open_app", lambda a, url: opened.append(url) or True)
+        app._hotspot_step(app_mod.PENDING)
+        app.decline_hotspot()
+        self.assertEqual(app._auto_hotspot(), (None, False))
+        self.assertEqual(opened, [])
+        self.assertIsNone(app.snapshot()["hotspot_step"])
 
     def test_couldnt_connect_waits_for_another_network(self):
         self.fails = {AT_WIFI: session.OpenError("hung up")}

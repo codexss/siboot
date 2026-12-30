@@ -169,6 +169,9 @@ def page(accept=""):
     pages = {"original": {"light": "#eef4ff", "dark": "#050b18"},
              "mist": {"light": "#f7eef1", "dark": "#2b1c24"}}
     scheme = s["appearance"] if s["appearance"] in ("light", "dark") else "light"
+    # Following the system, the declaration names both schemes: a single
+    # value pins the page (and prefers-color-scheme with it) to that one.
+    declared = scheme if s["appearance"] in ("light", "dark") else "light dark"
     colour = pages.get(s["theme"], pages["mist"])[scheme]
     return pkgutil.get_data(__package__, "web.html").replace(
         b'<html lang="en">',
@@ -176,7 +179,7 @@ def page(accept=""):
          % (lang, s["theme"], s["appearance"], scheme,
             s["main_color"], s["secondary_color"])).encode(), 1).replace(
         b'<meta name="color-scheme" content="light">',
-        ('<meta name="color-scheme" content="%s">' % scheme).encode(), 1).replace(
+        ('<meta name="color-scheme" content="%s">' % declared).encode(), 1).replace(
         b'<meta name="theme-color" content="#f7eef1">',
         ('<meta name="theme-color" content="%s">' % colour).encode(), 1).replace(
         b"const WORDS = {};", ("const WORDS = %s;" % words).encode(), 1)
@@ -661,6 +664,9 @@ def action(app, r, web):
         if a == "cancel_task":
             app.cancel_task()
             return ok
+        if a == "hotspot_cancel":
+            app.decline_hotspot()
+            return ok
         if a == "dismiss":
             app.dismiss()
             return ok
@@ -788,6 +794,10 @@ def action(app, r, web):
             # already repainted; the view's ground follows (bridge.py).
             web.bridge.restyle(_s(r, "scheme") or None)
             return ok
+        if a == "scheme_ask":
+            # Back in front, a page following the system asks what the
+            # window itself sees: its change event may never have come.
+            return {"ok": True, "scheme": web.bridge.scheme()}
         if a == "crashes":
             return task("report", "Looking for crash logs", lambda x: x.find_crashes())
         if a == "report":

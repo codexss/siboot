@@ -763,6 +763,10 @@ class Page(unittest.TestCase):
         self.assertIn("entryHead('phone', 'iPhone', reachText(d)", page)
         self.assertIn("class: 'reach-help'", page)
         self.assertIn("icon('help')", page)
+        # SF questionmark.circle proportions, redrawn: round outline,
+        # centred hook into a short stem, solid dot.
+        self.assertIn("help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z"
+                      "M9.4 9.3a2.6 2.5 0 1 1 2.6 2.5v1.9M12 16.6v.01'", page)
         self.assertIn("primary('Got it', closeLocal)", page)
         self.assertEqual(page.count("seconds idle"), 1)
 
@@ -851,6 +855,16 @@ class Page(unittest.TestCase):
         self.assertIn("primary('Add shortcut', () => openLink(HOTSPOT_SHORTCUT))", page)
         self.assertNotIn("Get the Control Hotspot shortcut", page)
         self.assertIn("knobSwitch('Turn Personal Hotspot on automatically', !!(S.settings || {}).auto_hotspot,", page)
+        # Ann: no countdown wait or its setting; the hotspot step in
+        # the install steps is the notice, ? for why, Cancel of its own.
+        self.assertNotIn("hotspot_delay", page)
+        self.assertNotIn("Wait before turning it on", page)
+        self.assertIn("function hotspotStep()", page)
+        self.assertIn("'Turning on Personal Hotspot'", page)
+        self.assertIn("icon: 'help', title: 'Turning on Personal Hotspot'", page)
+        self.assertIn("'Needed with no VPN; cancelling uses Loopback instead'", page)
+        self.assertIn("act('hotspot_cancel')", page)
+        self.assertIn("st !== 'done' && h('button', {class: 'linkish step-cancel'", page)
         self.assertIn("(S.settings || {}).auto_hotspot, (S.settings || {}).hotspot_tip]), requirement)", page)
         # “I understand” on the hotspot card writes the same dismissal
         # the reminder card uses, the card stays away while it holds,
@@ -961,8 +975,11 @@ class Page(unittest.TestCase):
         # Ann: Settings lists “Pair with siboot V” (Side by Side:
         # “Pair with siboot V (Side by Side)”), so every guide —
         # Picture in Picture included — says that, never the old
-        # name without the V. The Lockdown record row's missing
-        # state reads 不支持免回环.
+        # name without the V. The record rows read short (Ann):
+        # 免回环可用 / 免回环不可用 / 回环可用 / 待验证 / 不是本机
+        # (Ann: a standalone 直连 label is unclear; 免回环直连 stays
+        # in explanatory sentences, and the button is 设置免回环),
+        # labels keep 记录, badge stays on the same line.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertIn("L('Tap Pair with siboot V', 34)", page)
@@ -971,12 +988,26 @@ class Page(unittest.TestCase):
         self.assertNotIn("Pair with siboot (Side by Side)", page)
         self.assertNotIn("Pair with siboot again", page)
         self.assertNotIn("Pair with siboot at", page)
-        self.assertIn("'Connects with no VPN · verified on this iPhone', 'Direct connection not supported'", page)
+        self.assertIn("'Direct connection available', 'Direct connection not supported'", page)
+        self.assertIn("'Loopback available', 'No VPN connection'", page)
+        self.assertIn("'Not this iPhone'", page)
+        self.assertIn("'Still to verify'", page)
+        self.assertIn(".row.record-row .k { flex: none; white-space: nowrap; }", page)
+        self.assertIn(".row.record-row .record-mark { flex: none; margin-left: 0; }", page)
         self.assertNotIn("No direct connection", page)
         with open(os.path.join(helpers.ROOT, "siboot", "assets", "lang", "zh-Hans.json"),
                   encoding="utf-8") as f:
             zh = f.read()
-        self.assertIn('"Direct connection not supported": "不支持免回环"', zh)
+        self.assertIn('"Direct connection available": "免回环可用"', zh)
+        self.assertIn('"Direct connection not supported": "免回环不可用"', zh)
+        self.assertIn('"Set up direct connection": "设置免回环"', zh)
+        self.assertNotIn("设置直连", zh)
+        self.assertNotIn("直连可用", zh)
+        self.assertIn('"Loopback available": "回环可用"', zh)
+        self.assertIn('"Still to verify": "待验证"', zh)
+        self.assertIn('"Not this iPhone": "不是本机"', zh)
+        self.assertIn('"Lockdown record": "Lockdown 记录"', zh)
+        self.assertIn('"RemotePairing record": "RemotePairing 记录"', zh)
         self.assertNotIn("不能免回环直连", zh)
         self.assertNotIn("Pair with siboot”", zh)
         self.assertNotIn("Pair with siboot (Side by Side)", zh)
@@ -1602,18 +1633,24 @@ class Page(unittest.TestCase):
         for shown in ("dataset.appearance", "prefers-color-scheme: dark", "appearanceRow()",
                       "segment('Appearance', Object.entries(APPEARANCES), appearanceNow, pickAppearance, false)",
                       "APPEARANCES[appearanceNow]", "THEME_RGB[name][schemeNow].page",
-                      ".appearance-seg button", "act('scheme', {scheme: schemeNow}, true)"):
+                      ".appearance-seg button", "act('scheme', {scheme: schemeNow}, true)",
+                      "appearanceNow === 'system' ? 'light dark' : schemeNow",
+                      "ping(); pollSoon(); repaint(); recheckScheme();",
+                      "window.addEventListener('pageshow', () => { repaint(); recheckScheme(); });",
+                      "act('scheme_ask', null, true)"):
             self.assertIn(shown, page)
         chunk = page[page.index("const THEMES ="):page.index("/** siboot's own pictures")]
         script = """
         let listeners = [];
         const systemDarkObj = {matches: false, addEventListener: (k, f) => listeners.push(f)};
         const matchMedia = () => systemDarkObj;
+        const meta = {content: ''}, themeMeta = {content: ''};
         const document = {documentElement: {dataset: {theme: 'original', appearance: 'system', scheme: 'light'}},
-                          querySelector: () => ({content: ''})};
-        let renders = 0; const acts = [];
+                          querySelector: sel => sel.includes('theme-color') ? themeMeta : meta};
+        let renders = 0, backendAnswer = null; const acts = [];
         const render = () => renders++;
-        const act = (a, args) => acts.push([a, args]);
+        const act = (a, args) => { acts.push([a, args]);
+          return a === 'scheme_ask' ? {ok: true, scheme: backendAnswer} : {ok: true}; };
         const assert = require('assert');
         """ + chunk + """
         const comp = (fg, a, bg) => fg.map((v, i) => Math.round(v * a + bg[i] * (1 - a)));
@@ -1647,22 +1684,42 @@ class Page(unittest.TestCase):
                       `${theme} ${scheme} secondary`);
           }
         }
-        // Following the system: light, then the system turns dark.
+        // Following the system: light, then the system turns dark. The
+        // declaration names both schemes while following, one while fixed.
         applyTheme('original', 'system');
         assert.strictEqual(schemeNow, 'light');
+        assert.strictEqual(meta.content, 'light dark');
         systemDarkObj.matches = true; listeners.forEach(f => f());
         assert.strictEqual(schemeNow, 'dark');
         assert.strictEqual(renders, 1);
         assert.deepStrictEqual(acts, [['scheme', {scheme: 'dark'}]]);
         // Fixed light and fixed dark ignore the system turning.
         applyTheme('mist', 'light');
+        assert.strictEqual(meta.content, 'light');
         systemDarkObj.matches = false; listeners.forEach(f => f());
         assert.strictEqual(schemeNow, 'light');
         applyTheme('mist', 'dark');
+        assert.strictEqual(meta.content, 'dark');
         listeners.forEach(f => f());
         assert.strictEqual(schemeNow, 'dark');
         assert.strictEqual(acts.length, 1);
-        console.log('appearance ok');
+        (async () => {
+          // Back in front with the change event never delivered and the
+          // page's own reading pinned light: the window's answer wins.
+          applyTheme('original', 'system');
+          assert.strictEqual(schemeNow, 'light');
+          backendAnswer = 'dark';
+          await recheckScheme();
+          assert.strictEqual(schemeNow, 'dark');
+          assert.strictEqual(meta.content, 'light dark');
+          // Fixed mode never asks and never moves.
+          applyTheme('mist', 'light');
+          const asked = acts.filter(([a]) => a === 'scheme_ask').length;
+          await recheckScheme();
+          assert.strictEqual(schemeNow, 'light');
+          assert.strictEqual(acts.filter(([a]) => a === 'scheme_ask').length, asked);
+          console.log('appearance ok');
+        })().catch(e => { console.error(e); process.exit(1); });
         """
         done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -1676,21 +1733,29 @@ class Page(unittest.TestCase):
         state.save_settings({"theme": "original", "appearance": "light"})
         page = web.page()
         self.assertIn(b'data-theme="original" data-appearance="light" data-scheme="light"', page)
+        self.assertIn(b'<meta name="color-scheme" content="light">', page)
         self.assertIn(b'<meta name="theme-color" content="#eef4ff">', page)
+        state.save_settings({"appearance": "system"})
+        self.assertIn(b'<meta name="color-scheme" content="light dark">', web.page(),
+                      "following the system declares both, never one pinned value")
         seen = []
         class FakeBridge:
             def restyle(self, scheme=None):
                 seen.append(scheme)
+            def scheme(self):
+                return "dark"
         fake_web = type("W", (), {"bridge": FakeBridge()})()
         self.assertTrue(web.action(None, {"action": "settings",
                                           "settings": {"appearance": "dark"}}, fake_web)["ok"])
         self.assertEqual(state.settings()["appearance"], "dark")
         self.assertTrue(web.action(None, {"action": "scheme", "scheme": "light"}, fake_web)["ok"])
         self.assertEqual(seen, [None, "light"])
+        self.assertEqual(web.action(None, {"action": "scheme_ask"}, fake_web),
+                         {"ok": True, "scheme": "dark"})
 
     def test_saved_themes_and_legacy_migration(self):
         # Ann: picked colours save as a theme in a sideways row; a saved
-        # theme selected shows visible Rename/Delete (not long-press
+        # theme selected shows visible Rename/Delete buttons
         # alone); Warm/Milk-tea users keep their picture as a saved theme.
         target = state.path("settings.json")
         before = None
@@ -1725,7 +1790,23 @@ class Page(unittest.TestCase):
         self.assertEqual([t["id"] for t in got["saved_themes"]], ["mine"])
         self.assertEqual(got["saved_themes"][0]["base"], "mist")
         self.assertEqual(got["saved_theme"], "mine")
-        # Bad data is cleaned, capped at 50, never a crash.
+        # Ann: at most eight saved themes (ten with the two built in).
+        # A legacy theme with eight already saved adds nothing and lands
+        # on Mist; a longer list from the old limit is kept whole and
+        # its selection still shows, only new saves stop.
+        eight = [{"id": "t%d" % i, "name": "T%d" % i, "main_color": "2669ED",
+                  "secondary_color": "EEF4FF", "base": "mist"} for i in range(8)]
+        got = put({"theme": "warm", "appearance": "dark", "saved_themes": eight,
+                   "saved_theme": ""})
+        self.assertEqual((got["theme"], got["saved_theme"]), ("mist", ""))
+        self.assertEqual([t["id"] for t in got["saved_themes"]],
+                         ["t%d" % i for i in range(8)])
+        nine = eight + [{"id": "t8", "name": "T8", "main_color": "2669ED",
+                         "secondary_color": "EEF4FF", "base": "mist"}]
+        got = put({"theme": "mist", "saved_themes": nine, "saved_theme": "t8"})
+        self.assertEqual(len(got["saved_themes"]), 9)
+        self.assertEqual(got["saved_theme"], "t8")
+        # Bad data is cleaned, capped at the old 50, never a crash.
         bad = [{"id": "t%d" % i, "name": "T%d" % i, "main_color": "2669ED",
                 "secondary_color": "EEF4FF", "base": "mist"} for i in range(60)]
         bad += [{"id": "t0", "name": "dup", "main_color": "2669ED", "secondary_color": "EEF4FF"},
@@ -1737,17 +1818,17 @@ class Page(unittest.TestCase):
         self.assertEqual(got["saved_theme"], "")
         got = put({"theme": "mist", "saved_themes": "junk", "saved_theme": 7})
         self.assertEqual((got["saved_themes"], got["saved_theme"]), ([], ""))
-        # The page: sideways row, + and Save as theme, visible Rename/
-        # Delete while a saved theme is selected, long-press kept, the
-        # selected one scrolled into view, dots and rings drawn in the
-        # scheme in effect.
+        # The page: sideways row with no + ring and no long-press menu;
+        # Save as theme while no saved theme is in use, Rename/Delete
+        # instead while one is; the selected one scrolled into view,
+        # dots and rings drawn in the scheme in effect.
         with open(os.path.join(helpers.ROOT, "siboot", "web.html"), encoding="utf-8") as f:
             page = f.read()
         for shown in (".theme-scroll { display: flex;", "overflow-x: auto",
                       "primary('Save as theme', saveThemePopup)",
+                      "if (savedThemes().length >= 8) { toast('You can save up to 8 themes.', true); return; }",
                       "secondary('Rename', () => renameSavedTheme(saved), {small: true})",
                       "secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true})",
-                      "timer = setTimeout(() => { held = true; hold(); }, 550)",
                       "on.scrollIntoView({block: 'nearest', inline: 'center'})",
                       "shadesOf(t.main_color, t.secondary_color, t.base || 'mist', schemeNow)",
                       "THEME_RGB[name][schemeNow].page",
@@ -1755,6 +1836,9 @@ class Page(unittest.TestCase):
                       "saved_theme: ''});",
                       "applyTheme('mist');"):
             self.assertIn(shown, page)
+        for gone in ("theme-dot add", "savedThemeMenu", "item('save-theme'",
+                     "onpointerdown: hold", "oncontextmenu: hold"):
+            self.assertNotIn(gone, page)
         # The legacy colours read in both schemes over mist.
         node = shutil.which("node")
         if node:

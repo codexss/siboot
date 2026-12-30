@@ -15,7 +15,8 @@
   var scheme = d.appearance === 'light' || d.appearance === 'dark' ? d.appearance
     : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   d.scheme = scheme;
-  document.querySelector('meta[name="color-scheme"]').content = scheme;
+  document.querySelector('meta[name="color-scheme"]').content =
+    d.appearance === 'light' || d.appearance === 'dark' ? scheme : 'light dark';
   document.querySelector('meta[name="theme-color"]').content =
     (pages[d.theme] || pages.mist)[scheme === 'dark' ? 1 : 0];
 })();
@@ -376,9 +377,9 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .acct-check .icon { width: 16px; height: 16px; stroke-width: 2.4; }
 .row.choice.account.add { padding: 10px 14px; background: none; border: 1px solid var(--hairline);
                           border-radius: var(--r-control); color: var(--accent); font-weight: 600; }
-/* Ann: built-in themes, the saved ones and a + to save the colours in
-   use, in one row that scrolls sideways -- more themes never make the
-   card taller. Each item is a fixed width; a long name truncates. */
+/* Ann: built-in themes and the saved ones in one row that scrolls
+   sideways -- more themes never make the card taller. Each item is a
+   fixed width; a long name truncates. */
 .theme-scroll { display: flex; gap: 2px; overflow-x: auto; padding: 6px 2px 8px;
                 scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .theme-scroll::-webkit-scrollbar { display: none; }
@@ -392,8 +393,6 @@ select.pick { appearance: none; -webkit-appearance: none; font: inherit; font-si
 .theme-dot { flex: none; width: 30px; height: 30px; border-radius: 50%;
              border: 1px solid var(--hairline2); }
 .theme-item.on .theme-dot { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
-.theme-dot.add { display: grid; place-items: center; border-style: dashed; color: var(--accent); }
-.theme-dot.add .icon { width: 17px; height: 17px; }
 .appearance-seg button { min-width: 0; padding: 7px 4px; line-height: 1.2; overflow-wrap: anywhere; }
 button.switch { width: 51px; height: 31px; border-radius: 999px; flex: none; padding: 0; position: relative;
                 background: var(--control); border: 1px solid var(--hairline2); transition: background .25s; }
@@ -410,6 +409,10 @@ button.switch:disabled { opacity: .4; }
 .record-mark.off { color: var(--negative); }
 .record-mark.wait { color: var(--warning); }
 .row.record-missing .v { color: var(--muted); }
+.row.record-row .k { flex: none; white-space: nowrap; }
+.row.record-row .v { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.row.record-row .record-mark { flex: none; margin-left: 0; }
+@media (max-width: 360px) { .row.record-row { font-size: 14px; gap: 8px; padding-left: 10px; padding-right: 10px; } }
 .cmd { font: 600 15px/1.35 var(--mono); overflow-wrap: anywhere; }
 .cmd-copy { color: var(--accent); font-size: 13px; flex: none; }
 .row.off .strong { color: var(--muted); }
@@ -479,6 +482,12 @@ textarea.input { display: block; resize: none; font-family: inherit; line-height
 .step:not(:last-child)::after { content: ""; position: absolute; left: 10.25px; top: 29px; height: 10px; width: 1.5px;
                                 background: var(--hairline2); transition: background-color .4s; }
 .step.done:not(:last-child)::after { background: rgb(76 195 138 / .5); }
+.step .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.step-help { flex: none; width: 44px; height: 44px; margin: -11px 0 -11px -11px; border: 0; padding: 0;
+             background: none; color: var(--accent); display: grid; place-items: center; }
+.step-help .icon { width: 20px; height: 20px; }
+.step-help:active { opacity: .6; }
+.step-cancel { flex: none; padding: 12px 4px; margin: -12px 0; }
 .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .progress-actions { display: flex; align-items: center; gap: 12px; flex: none; }
 .status { display: flex; flex-direction: column; gap: 8px; }
@@ -950,7 +959,9 @@ const ICONS = {
   install: 'M12 4v10M7.5 9.5 12 14l4.5-4.5M4.5 14.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.5',
   tools: 'M3.5 9.5h17v10h-17zM9 9.5V7a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 7v2.5M3.5 14h17M10.5 14v1.5h3V14',
   about: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.01',
-  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.2a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.8-1.1 1.7M12 16.8v.01',
+  // SF questionmark.circle proportions: a round outline, a centred
+  // hook that curves into a short stem, and a solid round dot.
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.4 9.3a2.6 2.5 0 1 1 2.6 2.5v1.9M12 16.6v.01',
   back: 'M14.5 5.5 8 12l6.5 6.5',
   chevron: 'M9.5 5.5 16 12l-6.5 6.5',
   updown: 'M8 9.5l4-4 4 4M8 14.5l4 4 4-4',
@@ -1327,26 +1338,55 @@ let themeNow = THEMES[document.documentElement.dataset.theme] ? document.documen
 let appearanceNow = APPEARANCES[document.documentElement.dataset.appearance]
   ? document.documentElement.dataset.appearance : 'system';
 let schemeNow = document.documentElement.dataset.scheme === 'dark' ? 'dark' : 'light';
+/* What siboot's window itself sees (bridge.py), asked when the page comes
+   back in front: the change event below doesn't always reach a page
+   behind Control Center or Settings, and a single-value color-scheme
+   used to pin prefers-color-scheme to the palette already shown. The
+   backend's answer wins over the page's own reading until the next
+   change event or check. */
+let backendScheme = '';
 const schemeFor = appearance => appearance === 'light' || appearance === 'dark'
-  ? appearance : systemDark.matches ? 'dark' : 'light';
+  ? appearance : backendScheme || (systemDark.matches ? 'dark' : 'light');
 function applyTheme(name, appearance = appearanceNow) {
   themeNow = THEMES[name] ? name : 'mist';
   appearanceNow = APPEARANCES[appearance] ? appearance : 'system';
   schemeNow = schemeFor(appearanceNow);
   const d = document.documentElement.dataset;
   d.theme = themeNow; d.appearance = appearanceNow; d.scheme = schemeNow;
-  document.querySelector('meta[name="color-scheme"]').content = schemeNow;
+  document.querySelector('meta[name="color-scheme"]').content =
+    appearanceNow === 'system' ? 'light dark' : schemeNow;
   document.querySelector('meta[name="theme-color"]').content = THEME_META[themeNow][schemeNow];
 }
 /* The system turning under a page that follows it: repaint in the other
    palette at once, and tell siboot so the view's ground follows. A fixed
    mode hears the same event and stays as it is. */
 systemDark.addEventListener('change', () => {
+  backendScheme = '';
   if (appearanceNow !== 'system' || schemeFor('system') === schemeNow) return;
   applyTheme(themeNow, 'system');
   render();
   act('scheme', {scheme: schemeNow}, true);
 });
+/* Back in front (Control Center put away, Settings left): read the system
+   again instead of trusting an event that may never have come, then ask
+   siboot what its window sees and take that over the page's reading.
+   Fixed light/dark never asks and never moves. */
+async function recheckScheme() {
+  if (appearanceNow !== 'system' || document.hidden) return;
+  backendScheme = '';
+  if (schemeFor('system') !== schemeNow) {
+    applyTheme(themeNow, 'system');
+    render();
+    act('scheme', {scheme: schemeNow}, true);
+  }
+  const j = await act('scheme_ask', null, true);
+  if (appearanceNow !== 'system' || !j || (j.scheme !== 'light' && j.scheme !== 'dark')) return;
+  backendScheme = j.scheme;
+  if (schemeNow !== backendScheme) {
+    applyTheme(themeNow, 'system');
+    render();
+  }
+}
 
 // ----------------------------------------------------------------- colors
 // The two colors picked in Settings, drawn as SideInstaller 2.7.0 does, but over Ann's themes: nothing picked
@@ -1939,7 +1979,7 @@ function ping() { if (!document.hidden) fetch('api/use', {method: 'POST'}).catch
 setInterval(ping, 45000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  ping(); pollSoon(); repaint();
+  ping(); pollSoon(); repaint(); recheckScheme();
   // Back from Settings or WireGuard: what's on may have changed.
   if (S && !busy()) act('check', {backup: !!(ui.local && ui.local.closeWhenOn)}, true);
 });
@@ -1947,7 +1987,7 @@ document.addEventListener('visibilitychange', () => {
 const hidden = () => { try { navigator.sendBeacon('api/hidden'); } catch (e) { /* no beacon */ } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) hidden(); });
 window.addEventListener('pagehide', hidden);
-window.addEventListener('pageshow', () => repaint());
+window.addEventListener('pageshow', () => { repaint(); recheckScheme(); });
 
 /** Back in front, WebKit sometimes leaves part of the page unpainted until it's touched: painted again (BariStore). */
 function repaint() {
@@ -2740,6 +2780,22 @@ function stepMark(state) {
  *  the app is installed. */
 const stepsLeft = d => !!d && !!(d.trust || d.lc_certificate || d.notes.length);
 
+/** Ann: no countdown before the hotspot opens any more; the step
+ * itself is the notice, in the install steps and a refresh's task
+ * box, with a Cancel of its own that leaves the backup connection. */
+function hotspotStep() {
+  const st = S.hotspot_step;
+  if (!st) return null;
+  return h('li', {class: 'step ' + st, 'data-k': 'hotspot'}, stepMark(st),
+    h('span', {class: 'grow'}, h('span', null, 'Turning on Personal Hotspot'),
+      h('button', {class: 'step-help', type: 'button', 'aria-label': 'Turning on Personal Hotspot',
+        onclick: () => localPopup({build: () => popup({icon: 'help', title: 'Turning on Personal Hotspot',
+          body: h('p', {class: 'msg'}, 'Needed with no VPN; cancelling uses Loopback instead'),
+          actions: primary('Got it', closeLocal)})})}, icon('help'))),
+    st !== 'done' && h('button', {class: 'linkish step-cancel', type: 'button',
+      onclick: () => act('hotspot_cancel')}, 'Cancel'));
+}
+
 function progressCard(r) {
   const stopped = cancelled(r.error);
   const title = r.running ? 'Installing ' + r.name : r.done ? r.done.title : stopped ? 'Cancelled' : 'Stopped';
@@ -2751,7 +2807,8 @@ function progressCard(r) {
                       h('button', {class: 'linkish', type: 'button', onclick: () => { ui.runPopup = true; render(); }},
                         r.error ? 'Details' : 'Installation details'),
                     h('button', {class: 'x', type: 'button', 'aria-label': 'Close', onclick: dismissRun}, icon('close')))),
-    h('ol', {class: 'steps'}, r.steps.map(s => h('li', {class: 'step ' + s.state, 'data-k': s.key}, stepMark(s.state), h('span', null, s.title)))),
+    h('ol', {class: 'steps'}, r.steps.flatMap((s, i) => [h('li', {class: 'step ' + s.state, 'data-k': s.key}, stepMark(s.state), h('span', null, s.title)),
+      i === 1 && hotspotStep()])),
     r.running && h('div', {class: 'status'}, meta(r.status || 'Working'), bar(r.progress)),
     !r.running && r.error && !stopped && h('p', {class: 'error'}, r.error),
     r.done && r.done.open && h('div', {class: 'btns'},
@@ -3149,7 +3206,9 @@ function taskBox(tool) {
     const stoppable = ['pairing', 'jit', 'location', 'install', 'about', 'signing'].includes(tool);
     return h('div', {class: tool === 'portal' ? 'task running centered' : 'task running', 'data-k': 'task'}, h('div', {class: 'line'}, spinner(), h('div', {class: 'grow text'},
       h('div', {class: 'strong'}, t.title), t.status && h('div', {class: 'meta'}, t.status)),
-      stoppable && secondary('Cancel', () => act('cancel_task'), {small: true})), t.progress != null && bar(t.progress));
+      stoppable && secondary('Cancel', () => act('cancel_task'), {small: true})),
+      S.hotspot_step && h('ol', {class: 'steps'}, hotspotStep()),
+      t.progress != null && bar(t.progress));
   }
   const ok = !t.error;
   return h('div', {class: 'task ' + (ok ? 'ok' : 'bad'), 'data-k': 'task'}, h('div', {class: 'line'},
@@ -3334,18 +3393,18 @@ function recordRows(d) {
   const row = (name, present, verdict, yes, no) => {
     const text = !present ? no
       : verdict === 'verified' ? yes
-      : verdict === 'refused' ? 'Not this iPhone · can’t be used'
-      : 'Record held · still to verify';
+      : verdict === 'refused' ? 'Not this iPhone'
+      : 'Still to verify';
     const tone = !present || verdict === 'refused' ? 'off' : verdict === 'verified' ? 'on' : 'wait';
-    return h('div', {class: 'row' + (present ? '' : ' record-missing'), 'data-k': name},
+    return h('div', {class: 'row record-row' + (present ? '' : ' record-missing'), 'data-k': name},
       h('span', {class: 'k'}, name),
       h('span', {class: 'v'}, text,
         h('span', {class: 'record-mark ' + tone}, recordMark(present, verdict))));
   };
   return [row('Lockdown record', records.lockdown, verdictOf(d, 'lockdown'),
-              'Connects with no VPN · verified on this iPhone', 'Direct connection not supported'),
+              'Direct connection available', 'Direct connection not supported'),
           row('RemotePairing record', records.remote, verdictOf(d, 'remote'),
-              'Connects through the VPN · verified on this iPhone', 'No VPN connection')];
+              'Loopback available', 'No VPN connection')];
 }
 function pairingBody() {
   const d = S.device, t = S.targets, own = S.self_pair;
@@ -4182,7 +4241,8 @@ function sideRun(r) {
       h('div', {class: 'strong'}, t.running ? 'Installing ' + r.name + ' on their iPhone' : stopped ? 'Cancelled' : 'Install stopped'),
       t.running && secondary('Cancel', () => act('cancel_task'), {small: true})),
     r.their && meta(raw(r.their)),
-    h('ol', {class: 'steps'}, r.steps.map(s => h('li', {class: 'step ' + s.state, 'data-k': s.key}, stepMark(s.state), h('span', null, s.title)))),
+    h('ol', {class: 'steps'}, r.steps.flatMap((s, i) => [h('li', {class: 'step ' + s.state, 'data-k': s.key}, stepMark(s.state), h('span', null, s.title)),
+      i === 1 && hotspotStep()])),
     t.running && h('div', {class: 'status'}, meta(t.status || 'Working'), bar(t.progress)),
     !t.running && error && !stopped && [h('p', {class: 'error'}, error), steps(r.advice)],
     !t.running && h('div', {class: 'btns'}, primary('Try again', startSide, {small: true, icon: 'refresh', disabled: busy()}),
@@ -4427,9 +4487,16 @@ function pickSavedTheme(t) {
   saveColors({theme: t.base || 'mist', main_color: t.main_color,
               secondary_color: t.secondary_color, saved_theme: t.id});
 }
-function pickAppearance(appearance) {
+async function pickAppearance(appearance) {
   applyTheme(themeNow, appearance);
   saveColors({appearance});
+  if (appearance !== 'system') return;
+  /* Leaving a fixed scheme, the page's own reading is still pinned by the
+     override being left: save at once (the view drops its override),
+     then ask the window what the system is and paint that, not the
+     pinned reading, without waiting for a change event. */
+  await act('settings', {settings: {theme: themeNow, appearance}}, true);
+  await recheckScheme();
 }
 const restoreTheme = () => saveColors({main_color: '', secondary_color: '', saved_theme: ''});
 /** `name`, or the first free “name 2”, “name 3”… among the saved themes. */
@@ -4440,7 +4507,7 @@ function uniqueThemeName(name, exceptId) {
   return unique;
 }
 function saveThemePopup() {
-  if (savedThemes().length >= 50) { toast('You can save up to 50 themes.', true); return; }
+  if (savedThemes().length >= 8) { toast('You can save up to 8 themes.', true); return; }
   const main = colorNow('main_color'), secondary = colorNow('secondary_color');
   localPopup({icon: 'palette', title: 'Save as theme', ok: 'Save',
     input: {type: 'text', value: uniqueThemeName(tr('My theme')), placeholder: 'Name',
@@ -4479,15 +4546,6 @@ function deleteSavedTheme(t) {
       } else saveColors({saved_themes: list});
     }});
 }
-/** A saved theme held down: rename or delete, for whoever finds the hold.
- *  The same two buttons sit under the row while one is selected, for
- *  whoever doesn't. */
-function savedThemeMenu(t) {
-  localPopup({build: () => popup({icon: 'palette', title: raw(t.name), body: null,
-    actions: [secondary('Rename', () => renameSavedTheme(t)),
-              secondary('Delete', () => deleteSavedTheme(t), {danger: true}),
-              closing('Close', closeLocal)]})});
-}
 function appearanceRow() {
   return h('div', {class: 'color-group appearance-seg'},
     h('div', {class: 'subhead'}, 'Appearance'),
@@ -4501,19 +4559,10 @@ const themeDot = (page, fill) => h('span', {class: 'theme-dot', 'aria-hidden': '
   style: `background:linear-gradient(135deg,rgb(${page.join(' ')}) 50%,rgb(${fill.join(' ')}) 50%)`});
 function themeRow() {
   const saved = selectedSaved();
-  const item = (key, label, dot, on, onclick, hold) => {
-    let timer = null, held = false;
-    const stop = () => clearTimeout(timer);
-    return h('button', {class: 'theme-item' + (on ? ' on' : ''), type: 'button', 'data-k': key,
-                        role: 'radio', 'aria-checked': String(on),
-                        onclick: () => { if (!held) onclick(); held = false; },
-                        onpointerdown: hold ? () => { held = false; stop();
-                          timer = setTimeout(() => { held = true; hold(); }, 550); } : null,
-                        onpointerup: hold ? stop : null, onpointercancel: hold ? stop : null,
-                        onpointerleave: hold ? stop : null,
-                        oncontextmenu: hold ? e => { e.preventDefault(); hold(); } : null},
+  const item = (key, label, dot, on, onclick) =>
+    h('button', {class: 'theme-item' + (on ? ' on' : ''), type: 'button', 'data-k': key,
+                 role: 'radio', 'aria-checked': String(on), onclick},
       dot, h('span', {class: 'theme-name'}, label));
-  };
   const row = h('div', {class: 'theme-scroll', role: 'radiogroup', 'aria-label': 'Theme'},
     Object.entries(THEMES).map(([name, label]) =>
       item(name, label, themeDot(THEME_RGB[name][schemeNow].page, THEME_RGB[name][schemeNow].fill),
@@ -4521,16 +4570,10 @@ function themeRow() {
     savedThemes().map(t => {
       const sh = shadesOf(t.main_color, t.secondary_color, t.base || 'mist', schemeNow);
       return item('saved-' + t.id, raw(t.name), themeDot(sh.page, sh.fill),
-                  !!saved && saved.id === t.id, () => pickSavedTheme(t), () => savedThemeMenu(t));
-    }),
-    item('save-theme', 'Save',
-         h('span', {class: 'theme-dot add', 'aria-hidden': 'true'}, icon('plus')),
-         false, saveThemePopup));
+                  !!saved && saved.id === t.id, () => pickSavedTheme(t));
+    }));
   return h('div', {class: 'color-group'},
-    h('div', {class: 'subhead'}, 'Theme'), row,
-    saved && h('div', {class: 'btns'},
-      secondary('Rename', () => renameSavedTheme(saved), {small: true}),
-      secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true})));
+    h('div', {class: 'subhead'}, 'Theme'), row);
 }
 function colorRows(key, title) {
   const now = colorNow(key), picked = colorMode();
@@ -4587,7 +4630,15 @@ function lookCard() {
     appearanceRow(),
     colorRows('main_color', 'Main color · Buttons and links'),
     colorRows('secondary_color', 'Secondary color · Page and card backgrounds'),
-    h('div', {class: 'btns'}, primary('Save as theme', saveThemePopup)),
+    /* One button row, by what's in use: a saved theme gets Rename/Delete
+       (the only way to them), anything else -- a built-in, or colours
+       picked over a saved theme, which pickColor unselects -- gets Save
+       as theme. */
+    saved
+      ? h('div', {class: 'btns'},
+          secondary('Rename', () => renameSavedTheme(saved), {small: true}),
+          secondary('Delete', () => deleteSavedTheme(saved), {small: true, danger: true}))
+      : h('div', {class: 'btns'}, primary('Save as theme', saveThemePopup)),
     colorMode() && h('div', {class: 'btns'}, secondary('Restore theme', restoreTheme)));
 }
 /** Every command, as `sibootv --help` has them; a tap copies the line. */
@@ -4654,10 +4705,6 @@ const keepaliveRow = () => switchNoteRow('Background keep-alive',
   'Keeps running for 10 minutes in the background', 'keepalive');
 function hotspotRows() {
   const on = !!(S.settings || {}).auto_hotspot;
-  const delay = Math.max(0, Math.min(10, (S.settings || {}).hotspot_delay ?? 5));
-  const step = by => h('button', {class: 'x', type: 'button', 'aria-label': by > 0 ? 'Longer' : 'Shorter',
-    disabled: delay + by < 0 || delay + by > 10,
-    onclick: () => saveSetting({hotspot_delay: delay + by})}, icon(by > 0 ? 'plus' : 'minus'));
   return [h('div', {class: 'row', 'data-k': 'auto_hotspot'},
       h('div', {class: 'grow text'}, h('div', null, 'Turn Personal Hotspot on automatically'),
         h('div', {class: 'meta'}, mix('On mobile data alone, runs the %@ shortcut',
@@ -4665,11 +4712,7 @@ function hotspotRows() {
             onclick: () => openLink(HOTSPOT_SHORTCUT)},
             'Control Hotspot')))),
       knobSwitch('Turn Personal Hotspot on automatically', on, v => saveSetting({auto_hotspot: v}))),
-    switchNoteRow('Turn on hotspot tip', null, 'hotspot_tip'),
-    on && h('div', {class: 'row', 'data-k': 'hotspot_delay'},
-      h('span', {class: 'grow'}, 'Wait before turning it on'),
-      h('div', {class: 'progress-actions'}, step(-1),
-        h('span', {class: 'meta'}, delay + ' s'), step(1)))];
+    switchNoteRow('Turn on hotspot tip', null, 'hotspot_tip')];
 }
 function downloadsCard() {
   const all = S.downloads;
